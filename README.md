@@ -47,7 +47,7 @@ LoanServ works like TMO's company databases: each **company** is a separate comp
 - **Database upgrades:** new columns are added automatically on start.
 - **Upgrading from 1.0.x:** the existing database becomes the first company on first start, keeping its name from Settings, and existing users keep their access. Admins become super admins.
 
-## Importing from TMO
+## Private-lending features
 
 | Area | What it does |
 |---|---|
@@ -57,35 +57,42 @@ LoanServ works like TMO's company databases: each **company** is a separate comp
 | **Property & insurance** | Multiple properties per loan. Insurance policies with expiration tracking, an expiring/expired report, and automatic renewal emails to the borrower and agent. |
 | **Trust account** | Custodial ledger that records itself as money moves: payments in; draws, escrow, refunds and investor payouts out; investor funding in. Manual entries, cleared/uncleared, and bank-statement reconciliation. |
 | **Investor statements & portal** | Statements show each position's beginning and ending funded balance, new funding, draws and transfers, principal returned, interest, servicing fees, net earned, what was paid out and what's still owed, and year-to-date taxable interest. Run them for every investor at once (or automatically each month); they're saved and emailed as PDFs. Investors can sign in at `/investor` to see positions and loan status, distributions, saved statements and their 1099-INT PDFs. |
-| **1099-INT** | Interest paid to each investor by check/ACH date, a CSV with TINs for e-filing, and recipient PDFs. Checked against TMO's own filed 1099s: identical for 2015–2017, 2019 and 2020. |
+| **1099-INT** | Interest paid to each investor by check/ACH date, a CSV with TINs for e-filing, and recipient PDFs. Calculated the same way as TMO's 1099 figures, so imported history produces matching amounts. |
 | **Notes & documents** | Per-loan notes and file uploads. |
 
 ## Importing from The Mortgage Office
 
 A `.TMO` file is a Microsoft Access (Jet 4) database. LoanServ reads it directly with mdbtools, which is included in the image.
 
-1. Copy the file to `/opt/loanserv/data/imports/` (easier than uploading a large file through a reverse proxy).
-2. Go to **Import from TMO**, pick the file and start the import. A 400 MB file takes about 40 seconds.
+1. Get the file into LoanServ: upload it on **Import from TMO**, or for large files copy it into the data volume:
+   `docker compose cp YourCompany.TMO loanserv:/data/imports/`
+2. On **Import from TMO** (or when creating a company: "then import a TMO company file"), pick the file and start. A 400 MB file takes under a minute.
 3. Every TMO loan is boarded **frozen** (read-only) at TMO's own balances: principal, unpaid interest, late charges and charges owed. All history comes across as read-only records: borrower payments, monthly billing statements, draws and investor funding/transfers, investor distributions (with check numbers), trust-account entries, old NACHA files, properties, insurance, notes and the attachment index.
-4. The importer checks that every loan's history adds up to TMO's principal balance.
-5. Attachments: TMO keeps the PDFs outside the database. Copy its attachment folder to `data/files/tmo_attachments/` and re-run the import with "replace" to link them.
+4. The importer checks that every loan's history adds up to TMO's principal balance and reports any that don't.
+5. Attachments: TMO keeps the PDFs outside the database. Copy its attachment folder to `/data/files/<company short-name>/tmo_attachments/` (e.g. with `docker compose cp`) and re-run the import with "replace" to link them.
 
-CLI alternative: `docker exec loanserv python -m app.importers.tmo /data/imports/company.TMO --company <short-name> [--replace]`, or `--create "Company name"` to import into a new company.
+Command-line alternative:
+`docker compose exec loanserv python -m app.importers.tmo /data/imports/YourCompany.TMO --company <short-name> [--replace]`, or `--create "Company name"` to import into a new company.
 
 ## Deploy
 
+Requirements: Docker with Compose v2.24 or newer.
+
 ```bash
-mkdir -p /opt/loanserv && cd /opt/loanserv
-# copy docker-compose.yml and .env.example here
-cp .env.example .env   # fill in SECRET_KEY, ENCRYPTION_KEY, admin, SMTP, BASE_URL
-docker compose up -d   # or: build: . instead of the ghcr image
+mkdir loanserv && cd loanserv
+curl -fsSLO https://raw.githubusercontent.com/mstras/LoanServ/main/docker-compose.yml
+docker compose up -d
 ```
 
-Then open `http://your-server:8085` and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Fill in **Settings → Company** and **Settings → NACHA** using your bank's ACH origination setup sheet. To expose it, point your reverse proxy at port 8085 and set `SECURE_COOKIES=true`.
+That's all: Docker creates the `loanserv-data` and `loanserv-db` volumes, and LoanServ creates its folders and a random secret key on first start. Open `http://<server>:8080` and sign in with **admin@example.com / change-me**, then change the password on *Users & access*.
 
-The GitHub Actions workflow (`.github/workflows/docker.yml`) runs the tests and pushes `ghcr.io/<owner>/loanserv:latest`.
+Optional configuration — copy [`.env.example`](.env.example) to `.env` next to `docker-compose.yml` to set the admin login used on first start, the port (`LOANSERV_PORT`), `BASE_URL` for portal links, SMTP for email, and `SECURE_COOKIES=true` when serving over HTTPS behind a reverse proxy. Then fill in **Settings → Company** and **Settings → NACHA** from your bank's ACH origination setup sheet.
 
-**Back up `ENCRYPTION_KEY` and the `/data` volume.** Without the key, stored bank and TIN numbers can't be decrypted.
+Prefer SQLite? Remove the `db` service, the `DATABASE_URL` line and `depends_on` from the compose file; data then lives entirely in the `loanserv-data` volume.
+
+**Backups:** back up both volumes (for example `docker run --rm -v loanserv_loanserv-data:/d -v "$PWD":/b alpine tar czf /b/loanserv-data.tgz -C /d .`, and `pg_dump` for the database). The data volume holds the generated secret key that encrypts stored bank and tax ID numbers — without it they can't be decrypted. To manage the key yourself, set `SECRET_KEY` / `ENCRYPTION_KEY` in `.env`.
+
+The GitHub Actions workflow (`.github/workflows/docker.yml`) runs the tests and publishes `ghcr.io/<owner>/loanserv` images (`latest`, and version tags on releases).
 
 ## Ledger engine
 

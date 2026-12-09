@@ -9,7 +9,7 @@ from ..models import AuditLog, EmailLog, Setting
 log = logging.getLogger("loanserv")
 
 DEFAULTS = {
-    "company_name": "Example Lending LLC",
+    "company_name": "My Company",
     "company_address": "",
     "company_phone": "",
     "company_email": "",

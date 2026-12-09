@@ -12,7 +12,7 @@ from ..deps import flash, portal_investor, redirect, render
 from ..models import Distribution, Investor, InvestorStatement
 from ..security import check_password, hash_password
 from ..services import investor_statements as ist
-from ..services import servicing
+from ..services import bank, servicing
 from ..services import notifications as nt
 from ..services.common import audit, get_settings
 from ..services.investors import investor_rate
@@ -122,7 +122,8 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
     return render(request, "investor_portal/home.html", s=get_settings(db), b=inv, inv=inv, positions=positions,
                   funded=sum((x["balance"] for x in positions), ZERO), ytd_net=ytd_net, paid_ytd=paid_ytd, owed=owed,
                   recent=recent, stmts=stmts, years=years, today=today,
-                  notices=nt.portal_notices(db, investor_id=inv.id), **CTX)
+                  notices=nt.portal_notices(db, investor_id=inv.id),
+                  bank_mode=get_settings(db).get("investor_bank_changes") or "review", **CTX)
 
 
 @router.get("/statements/{sid}.pdf")
@@ -176,3 +177,33 @@ def notice_attachment(rid: int, db=Depends(get_db), inv=Depends(portal_investor)
         raise HTTPException(404)
     return Response(p.read_bytes(), media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{p.name.split("_", 1)[-1]}"'})
+
+
+@router.post("/bank")
+async def change_bank(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
+    _enabled(db)
+    f = await request.form()
+    try:
+        if not check_password(f.get("password") or "", inv.portal_password_hash):
+            raise ValueError("Your portal password is incorrect")
+        routing, acct = bank.clean(f.get("routing"), f.get("account"), f.get("account2"))
+        if f.get("agree") != "1":
+            raise ValueError("Please check the authorization box")
+        status = bank.investor_portal_change(db, inv, routing, acct, f.get("account_type") or "checking",
+                                             request.client.host if request.client else "")
+        db.commit()
+        flash(request, "Your new deposit account is saved." if status == "applied" else
+              "Thanks — we'll confirm the new account with you before sending any payment to it."
+              + (" Until then, deposits continue to your current account." if inv.account_last4 else ""))
+    except Exception as ex:  # noqa: BLE001
+        db.rollback()
+        flash(request, str(ex), "err")
+    return redirect("/investor#bank")
+
+
+@router.post("/bank/cancel")
+def cancel_bank(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
+    bank.reject_pending(db, inv, f"investor portal:{inv.email}")
+    db.commit()
+    flash(request, "Bank change request cancelled")
+    return redirect("/investor#bank")

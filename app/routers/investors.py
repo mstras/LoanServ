@@ -8,7 +8,7 @@ from ..db import get_db
 from ..deps import current_user, fdate, flash, redirect, render
 from ..models import Distribution, Investor
 from ..security import encrypt
-from ..services import ach, nacha
+from ..services import ach, bank
 from ..services.common import audit, get_settings
 
 router = APIRouter(prefix="/investors")
@@ -128,23 +128,40 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
     if tin:
         i.tin_enc = encrypt(tin)
         i.tin_last4 = tin[-4:]
-    i.account_type = f.get("account_type") or "checking"
-    routing = (f.get("routing") or "").strip()
-    acct = (f.get("account") or "").strip()
-    if routing:
-        if not nacha.valid_routing(routing):
-            flash(request, "Routing number failed the ABA checksum — bank info not saved", "err")
-        else:
-            i.routing = routing
-    if acct:
-        i.account_enc = encrypt(acct)
-        i.account_last4 = acct[-4:]
     if not iid:
         db.add(i)
     db.flush()
+    routing = (f.get("routing") or "").strip()
+    acct = (f.get("account") or "").strip()
+    atype = f.get("account_type") or "checking"
+    if acct or (routing and routing != i.routing):
+        try:
+            if not acct:  # new routing on the existing account number
+                from ..security import decrypt
+                acct = decrypt(i.account_enc) if i.account_enc else ""
+            routing, acct = bank.clean(routing or i.routing, acct)
+            bank.set_investor_bank(db, i, routing, acct, atype, user.email)
+        except ValueError as e:
+            flash(request, f"Bank info not saved: {e}", "err")
+    elif atype != i.account_type and i.account_enc:
+        i.account_type = atype
     audit(db, user.email, "investor.save", "investor", i.id, i.name)
     db.commit()
     return redirect(f"/investors/{i.id}")
+
+
+@router.post("/{iid}/bank-pending")
+async def bank_pending(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
+    i = db.get(Investor, iid)
+    f = await request.form()
+    if f.get("action") == "approve":
+        bank.approve_pending(db, i, user.email)
+        flash(request, f"New deposit account ••••{i.account_last4} approved")
+    else:
+        bank.reject_pending(db, i, user.email)
+        flash(request, "Bank change rejected — the current account stays in place", "warn")
+    db.commit()
+    return redirect(f"/investors/{iid}")
 
 
 @router.post("/{iid}/paid")

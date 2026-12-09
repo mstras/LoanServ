@@ -16,7 +16,7 @@ from ..services.jobs import run_daily
 router = APIRouter(prefix="/settings")
 CHECKBOXES = {"auto_statements", "payment_reminders", "late_notices", "payment_receipts", "portal_enabled",
               "portal_ach_enabled", "nacha_balanced", "nacha_crlf", "insurance_notices",
-              "investor_portal_enabled", "auto_investor_statements"}
+              "investor_portal_enabled", "auto_investor_statements", "portal_bank_accounts", "portal_autopay"}
 
 
 @router.get("")

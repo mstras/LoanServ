@@ -19,5 +19,21 @@
 <div><h2>Recent distributions</h2><div class="tablewrap"><table><tr><th>Date</th><th>Loan</th><th class="n">Interest</th><th class="n">Principal</th><th class="n">Net</th><th>Paid</th></tr>
 {% for d in recent %}<tr><td>{{ d.effective_date|d }}</td><td>{{ d.loan.loan_number if d.loan else '' }}</td><td class="n">{{ d.interest|usd(true) }}</td><td class="n">{{ d.principal|usd(true) }}</td><td class="n">{{ d.net|usd }}</td><td class="small">{{ d.paid_date|d if d.paid else 'pending' }}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No distributions yet.</td></tr>{% endfor %}</table></div></div>
+<h2 id="bank">Deposit account</h2><div class="card">
+<p style="margin-top:0">Distributions and returns of capital are deposited to: {% if inv.account_last4 %}<b>{{ inv.account_type|capitalize }} account ending {{ inv.account_last4 }}</b>{% else %}<b>no account on file</b> — we pay you by check until you add one{% endif %}</p>
+{% if inv.pending_account_enc %}<div class="flash warn">You asked to change this to the {{ inv.pending_type }} account ending {{ inv.pending_last4 }} on {{ inv.pending_at|d }}. We'll confirm with you before sending any payment there.
+<form method="post" action="/investor/bank/cancel" class="inline"><button class="btn secondary sm">Cancel request</button></form></div>{% endif %}
+{% if bank_mode == 'off' %}<p class="small muted" style="margin-bottom:0">To change your deposit account, please call us at {{ s.company_phone }}.</p>
+{% else %}<details class="box" style="margin-bottom:0"><summary>{{ 'Change' if inv.account_last4 else 'Add' }} deposit account</summary>
+<form method="post" action="/investor/bank" style="margin-top:10px" autocomplete="off">
+<div class="row"><div class="field"><label>Routing number</label><input name="routing" inputmode="numeric" maxlength="9" required placeholder="9 digits"></div>
+<div class="field"><label>Account number</label><input name="account" inputmode="numeric" maxlength="17" required></div>
+<div class="field"><label>Confirm account number</label><input name="account2" inputmode="numeric" maxlength="17" required onpaste="return false"></div>
+<div class="field"><label>Account type</label><select name="account_type"><option value="checking">Checking</option><option value="savings">Savings</option></select></div></div>
+<div class="row" style="max-width:420px"><div class="field"><label>Your portal password (to confirm it's you)</label><input type="password" name="password" required autocomplete="current-password"></div></div>
+<label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="agree" value="1" required> I own this account and authorize {{ s.company_name }} to deposit my distributions to it{% if bank_mode == 'review' %}. I understand {{ s.company_name }} will confirm the change with me before using it{% endif %}.</label>
+<div style="margin-top:10px"><button class="btn">{{ 'Submit for approval' if bank_mode == 'review' else 'Save account' }}</button></div>
+<p class="small muted" style="margin-bottom:0">We'll email you to confirm. If you ever get a confirmation you didn't expect, call us right away.</p></form></details>{% endif %}
+</div>
 <details class="box"><summary>Change password</summary><form method="post" action="/investor/password" class="row" style="margin-top:10px"><div class="field"><label>Current</label><input type="password" name="current"></div><div class="field"><label>New (10+)</label><input type="password" name="new"></div><div class="field" style="flex:0"><button class="btn secondary">Change</button></div></form></details>
 {% endblock %}

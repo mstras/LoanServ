@@ -4,7 +4,7 @@
 <div class="tablewrap"><table><tr><th></th><th>Investor</th><th class="n">Items</th><th class="n">Principal</th><th class="n">Interest</th><th class="n">Servicing fee</th><th class="n">Net due</th><th>Bank</th><th></th></tr>
 {% for r in rows %}<tr><td>{% if r.has_bank and r.net > 0 %}<input type="checkbox" name="inv_{{ r.investor.id }}" value="1" checked>{% endif %}</td><td><a href="/investors/{{ r.investor.id }}">{{ r.investor.name }}</a></td><td class="n">{{ r.dists|length }}</td>
 <td class="n">{{ r.dists|sum(attribute='principal')|usd }}</td><td class="n">{{ r.dists|sum(attribute='interest')|usd }}</td><td class="n">{{ r.dists|sum(attribute='servicing_fee')|usd }}</td><td class="n"><b>{{ r.net|usd }}</b></td>
-<td>{% if r.has_bank %}••••{{ r.investor.account_last4 }}{% else %}<span class="badge warn">no bank info</span>{% endif %}</td>
+<td>{% if r.has_bank %}••••{{ r.investor.account_last4 }}{% else %}<span class="badge warn">no bank info</span>{% endif %}{% if r.investor.pending_account_enc %} <a href="/investors/{{ r.investor.id }}" class="badge warn" title="Requested in the portal — approve or reject on the investor's page">change pending</a>{% endif %}</td>
 <td><details><summary class="small" style="cursor:pointer">paid by check/wire…</summary><div style="min-width:230px;margin-top:6px">
 <select name="method" form="paid{{ r.investor.id }}" style="margin-bottom:4px"><option value="check">Check</option><option value="wire">Wire</option></select>
 <input name="reference" form="paid{{ r.investor.id }}" placeholder="Check # / wire ref" style="margin-bottom:4px">

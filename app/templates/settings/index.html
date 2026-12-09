@@ -24,7 +24,7 @@
 <button class="btn">Save</button></form></div>
 
 <div class="card" id="automation"><h3 style="margin-top:0">Automation &amp; borrower portal</h3>
-<form method="post" action="/settings"><input type="hidden" name="section" value="automation"><input type="hidden" name="section_keys" value="auto_statements payment_reminders late_notices payment_receipts portal_enabled portal_ach_enabled insurance_notices investor_portal_enabled auto_investor_statements">
+<form method="post" action="/settings"><input type="hidden" name="section" value="automation"><input type="hidden" name="section_keys" value="auto_statements payment_reminders late_notices payment_receipts portal_enabled portal_ach_enabled portal_bank_accounts portal_autopay insurance_notices investor_portal_enabled auto_investor_statements">
 {{ cb('auto_statements', 'Automatically generate and email statements each month') }}
 <div class="row" style="max-width:500px"><div class="field"><label>on day of month</label><input name="auto_statement_day" value="{{ s.auto_statement_day }}"></div></div>
 {{ cb('payment_reminders', 'Email payment reminders') }}<div class="row" style="max-width:500px"><div class="field"><label>days before due</label><input name="reminder_days" value="{{ s.reminder_days }}"></div></div>
@@ -33,8 +33,11 @@
 {{ cb('insurance_notices', 'Email borrower + agent when an insurance policy is about to expire') }}<div class="row" style="max-width:500px"><div class="field"><label>days before expiration</label><input name="insurance_lead_days" value="{{ s.insurance_lead_days }}"></div></div>
 {{ cb('portal_enabled', 'Borrower portal enabled (/portal)') }}
 {{ cb('portal_ach_enabled', 'Borrowers can schedule one-time ACH payments in the portal (WEB entries)') }}
+{{ cb('portal_bank_accounts', 'Borrowers can save and remove their own bank accounts in the portal') }}
+{{ cb('portal_autopay', 'Borrowers can sign up for automatic monthly payments in the portal') }}
 <div class="row" style="max-width:640px"><div class="field"><label>Investor deposit notices (ACH distributions &amp; returns of funds)</label><select name="deposit_notices"><option value="upload" {{ 'selected' if s.deposit_notices=='upload' }}>Email when the credit file is marked uploaded to the bank</option><option value="generate" {{ 'selected' if s.deposit_notices=='generate' }}>Email when the credit file is generated</option><option value="manual" {{ 'selected' if s.deposit_notices=='manual' }}>Only when I click "Send deposit notices"</option></select></div></div>
 {{ cb('investor_portal_enabled', 'Investor portal enabled (/investor) — positions, distributions, statements, 1099s') }}
+<div class="row" style="max-width:640px"><div class="field"><label>Investors changing their deposit account in the portal</label><select name="investor_bank_changes"><option value="review" {{ 'selected' if s.investor_bank_changes=='review' }}>Allowed, held until staff approve (recommended)</option><option value="immediate" {{ 'selected' if s.investor_bank_changes=='immediate' }}>Allowed, takes effect immediately</option><option value="off" {{ 'selected' if s.investor_bank_changes=='off' }}>Not allowed — investors must contact us</option></select></div></div>
 {{ cb('auto_investor_statements', 'Automatically generate and email last month\'s investor statements') }}
 <div class="row" style="max-width:500px"><div class="field"><label>on day of month</label><input name="auto_investor_statement_day" value="{{ s.auto_investor_statement_day }}"></div></div>
 <button class="btn">Save</button></form>

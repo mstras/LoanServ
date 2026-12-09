@@ -9,7 +9,7 @@ from ..db import get_db, money
 from ..deps import fdate, fdec, flash, portal_borrower, redirect, render
 from ..models import AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
 from ..security import check_password, encrypt, hash_password
-from ..services import nacha, servicing
+from ..services import bank, nacha, servicing
 from ..services import notifications as nt
 from ..services.common import audit, get_settings
 
@@ -109,7 +109,10 @@ def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
         loans.append({"loan": loan, "ad": ad, "due": due, "txns": txns, "stmts": stmts, "auths": auths,
                       "pending": pending, "payoff": servicing.payoff_quote(loan, today) if loan.status == "active" else None})
     notices = nt.portal_notices(db, borrower_id=b.id)
-    return render(request, "portal/home.html", s=get_settings(db), b=b, loans=loans, today=today, notices=notices)
+    accounts = [a for loan in b.loans for a in loan.ach_authorizations if a.active and loan.status == "active"]
+    return render(request, "portal/home.html", s=get_settings(db), b=b, loans=loans, today=today, notices=notices,
+                  accounts=sorted(accounts, key=lambda a: (a.account_last4, a.loan.loan_number)),
+                  active_loans=[x["loan"] for x in loans if x["loan"].status == "active" and not x["loan"].frozen])
 
 
 @router.get("/statements/{sid}.pdf")
@@ -192,3 +195,42 @@ def notice_attachment(rid: int, db=Depends(get_db), b=Depends(portal_borrower)):
         raise HTTPException(404)
     return Response(p.read_bytes(), media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{p.name.split("_", 1)[-1]}"'})
+
+
+@router.post("/bank")
+async def add_bank(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
+    s = get_settings(db)
+    if s.get("portal_bank_accounts") != "1":
+        raise HTTPException(404)
+    f = await request.form()
+    try:
+        routing, acct = bank.clean(f.get("routing"), f.get("account"), f.get("account2"))
+        loans = [_own_loan(db, b, int(k[5:])) for k in f.keys() if k.startswith("loan_")]
+        loans = [l for l in loans if l.status == "active" and not l.frozen]
+        autopay = f.get("autopay") == "1" and s.get("portal_autopay") == "1"
+        if f.get("agree") != "1":
+            raise ValueError("Please check the authorization box")
+        bank.add_borrower_account(db, b, loans, name=f.get("account_name") or b.name, routing=routing, account=acct,
+                                  account_type=f.get("account_type") or "checking", autopay=autopay,
+                                  draft_day=int(f.get("draft_day") or 1),
+                                  ip=request.client.host if request.client else "")
+        db.commit()
+        flash(request, f"Account ending {acct[-4:]} saved" + (" — automatic payments are set up" if autopay else ""))
+    except Exception as ex:  # noqa: BLE001
+        db.rollback()
+        flash(request, str(ex), "err")
+    return redirect("/portal#bank")
+
+
+@router.post("/bank/{aid}/remove")
+def remove_bank(request: Request, aid: int, db=Depends(get_db), b=Depends(portal_borrower)):
+    a = db.get(AchAuthorization, aid)
+    if not a or a.loan.borrower_id != b.id or not a.active:
+        raise HTTPException(404)
+    pending = db.query(AchEntry).filter(AchEntry.authorization_id == a.id, AchEntry.status == "queued").count()
+    bank.remove_borrower_account(db, b, a)
+    db.commit()
+    flash(request, f"Account ending {a.account_last4} removed from loan {a.loan.loan_number}"
+          + (f". {pending} payment(s) already scheduled from it will still be drafted — call us to cancel them."
+             if pending else ""))
+    return redirect("/portal#bank")

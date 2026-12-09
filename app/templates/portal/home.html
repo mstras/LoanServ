@@ -23,5 +23,26 @@
 <div><h2>Statements</h2><div class="tablewrap"><table><tr><th>Date</th><th>Due</th><th class="n">Amount due</th></tr>
 {% for st in x.stmts %}<tr><td><a target="_blank" href="/portal/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No statements yet.</td></tr>{% endfor %}</table></div></div></div>
 {% else %}<div class="card">No loans to show.</div>{% endfor %}
+{% if s.portal_bank_accounts == '1' and active_loans %}<h2 id="bank">Bank accounts{% if s.portal_autopay == '1' %} &amp; automatic payments{% endif %}</h2>
+<div class="tablewrap"><table><tr><th>Account</th><th>Loan</th><th>Used for</th><th></th></tr>
+{% for a in accounts %}<tr><td>{{ a.account_name }} — {{ a.account_type }} ending {{ a.account_last4 }}</td><td>{{ a.loan.loan_number }}</td>
+<td>{% if a.recurring %}<span class="badge blue">Automatic payment on day {{ a.draft_day }}</span>{% else %}Online payments{% endif %}</td>
+<td class="n"><form method="post" action="/portal/bank/{{ a.id }}/remove" class="inline" onsubmit="return confirm('{{ 'Stop automatic payments and remove' if a.recurring else 'Remove' }} this account from loan {{ a.loan.loan_number }}?')"><button class="btn secondary sm">{{ 'Stop autopay' if a.recurring else 'Remove' }}</button></form></td></tr>
+{% else %}<tr><td colspan="4" class="muted">No bank accounts saved yet.</td></tr>{% endfor %}</table></div>
+<details class="box" {{ 'open' if not accounts }}><summary>Add a bank account</summary>
+<form method="post" action="/portal/bank" style="margin-top:10px" autocomplete="off">
+<div class="row"><div class="field"><label>Name on the account</label><input name="account_name" value="{{ b.name }}" required></div>
+<div class="field"><label>Account type</label><select name="account_type"><option value="checking">Checking</option><option value="savings">Savings</option></select></div></div>
+<div class="row"><div class="field"><label>Routing number</label><input name="routing" inputmode="numeric" maxlength="9" required placeholder="9 digits"></div>
+<div class="field"><label>Account number</label><input name="account" inputmode="numeric" maxlength="17" required></div>
+<div class="field"><label>Confirm account number</label><input name="account2" inputmode="numeric" maxlength="17" required onpaste="return false"></div></div>
+{% if active_loans|length > 1 %}<label>Use this account for</label><div style="margin-bottom:10px">{% for l in active_loans %}<label style="font-weight:400;color:var(--ink);display:inline-block;margin-right:14px"><input type="checkbox" name="loan_{{ l.id }}" value="1" checked> Loan {{ l.loan_number }}</label>{% endfor %}</div>
+{% else %}<input type="hidden" name="loan_{{ active_loans[0].id }}" value="1">{% endif %}
+{% if s.portal_autopay == '1' %}<div class="card" style="background:#f8fafc;margin:0 0 10px"><label style="font-weight:600;color:var(--ink)"><input type="checkbox" name="autopay" value="1" id="autopay" onchange="document.getElementById('apd').style.display=this.checked?'':'none'"> Pay automatically each month</label>
+<div id="apd" style="display:none"><div class="row" style="max-width:320px"><div class="field"><label>Draft on day of the month</label><select name="draft_day">{% for d in range(1, 29) %}<option value="{{ d }}" {{ 'selected' if d == active_loans[0].next_due_date.day }}>{{ d }}</option>{% endfor %}</select></div></div>
+<div class="small muted">Your regular payment amount due will be drafted. This replaces any automatic payment already set up on the loan{{ 's' if active_loans|length > 1 }} you selected. You can stop it here at any time.</div></div></div>{% endif %}
+<label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="agree" value="1" required> I am an authorized signer on this account. I authorize {{ s.company_name }} to debit it for the payments I schedule{% if s.portal_autopay == '1' %} and, if I chose automatic payments, for my regular payment each month until I cancel{% endif %}. I can cancel by removing the account here or by calling {{ s.company_phone }} at least 3 business days before a draft.</label>
+<div style="margin-top:10px"><button class="btn">Save bank account</button></div></form></details>
+{% endif %}
 <details class="box"><summary>Change password</summary><form method="post" action="/portal/password" class="row" style="margin-top:10px"><div class="field"><label>Current</label><input type="password" name="current"></div><div class="field"><label>New (10+)</label><input type="password" name="new"></div><div class="field" style="flex:0"><button class="btn secondary">Change</button></div></form></details>
 {% endblock %}

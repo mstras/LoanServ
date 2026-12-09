@@ -181,3 +181,44 @@ def test_selected_borrowers_audience(db):
     rows = nt.borrower_audience(db, "selected", borrower_ids=[b2.id])
     assert [(b.name, [l.loan_number for l in ls]) for b, ls in rows] == [("No Email LLC", ["N2"])]
     _ = (Participation, AchEntry, timedelta)
+
+
+def test_investor_bank_change_review_and_immediate(db):
+    from app.security import decrypt
+    from app.services import bank
+    loans, a, z, *_ = setup(db)
+    with pytest.raises(ValueError):
+        bank.clean("123456789", "12345678")  # bad checksum
+    with pytest.raises(ValueError):
+        bank.clean("021000021", "12345678", "12345679")  # mismatch
+    r, acct = bank.clean("011000015", "5550001234", "5550001234")
+    assert bank.investor_portal_change(db, a, r, acct, "savings", "1.2.3.4") == "pending"
+    assert a.account_last4 == "7766" and a.pending_last4 == "1234"  # old account still used
+    bank.approve_pending(db, a, "staff")
+    assert a.routing == "011000015" and decrypt(a.account_enc) == "5550001234" and a.account_type == "savings"
+    assert not a.pending_account_enc and a.bank_updated_by == "staff"
+    set_setting(db, "investor_bank_changes", "immediate")
+    assert bank.investor_portal_change(db, z, r, "999988887", "checking", "ip") == "applied"
+    assert z.account_last4 == "8887"
+    set_setting(db, "investor_bank_changes", "off")
+    with pytest.raises(ValueError):
+        bank.investor_portal_change(db, z, r, acct, "checking", "ip")
+
+
+def test_borrower_portal_account_and_autopay(db):
+    from app.models import AchAuthorization
+    from app.services import bank
+    loans, a, z, b1, b2 = setup(db)
+    old = AchAuthorization(loan_id=loans[0].id, account_name="x", routing="021000021", account_enc=encrypt("1"),
+                           account_last4="0001", recurring=True, draft_day=1)
+    db.add(old)
+    db.flush()
+    r, acct = bank.clean("011000015", "4440001111", "4440001111")
+    new = bank.add_borrower_account(db, b1, [loans[0]], name="Flip Co", routing=r, account=acct,
+                                    account_type="checking", autopay=True, draft_day=31, ip="ip")
+    assert not old.active and new[0].recurring and new[0].draft_day == 28 and new[0].sec_code == "WEB"
+    bank.remove_borrower_account(db, b1, new[0])
+    assert not new[0].active
+    with pytest.raises(ValueError):
+        bank.add_borrower_account(db, b1, [], name="", routing=r, account=acct, account_type="checking",
+                                  autopay=False, draft_day=1, ip="")

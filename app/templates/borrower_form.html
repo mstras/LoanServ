@@ -23,4 +23,11 @@
 <div class="field"><label>Or set a password directly</label><input name="password" type="password" autocomplete="new-password"></div><div class="field" style="flex:0"><button class="btn secondary">Set</button></div></form>
 {% if b.portal_password_hash %}<form method="post" action="/borrowers/{{ b.id }}/portal"><input type="hidden" name="action" value="disable"><button class="btn danger sm">Disable portal access</button></form>{% endif %}
 </div>{% endif %}</div>
+{% if b %}{% set accts = [] %}{% for l in b.loans %}{% for a in l.ach_authorizations %}{% if a.active %}{% set _ = accts.append(a) %}{% endif %}{% endfor %}{% endfor %}
+<div class="card" id="bank"><h3 style="margin-top:0">Bank accounts on file</h3><p class="small muted" style="margin-top:-6px">Bank accounts are kept per loan (they're ACH authorizations). Add or change them on each loan's ACH tab; borrowers can also add their own in the portal.</p>
+<div class="tablewrap"><table><tr><th>Loan</th><th>Account</th><th>Routing</th><th>Use</th><th>Added</th></tr>
+{% for a in accts %}<tr><td><a href="/loans/{{ a.loan_id }}?tab=ach">{{ a.loan.loan_number }}</a></td><td>{{ a.account_name }} — {{ a.account_type }} ••••{{ a.account_last4 }}</td><td>{{ a.routing }}</td>
+<td>{% if a.recurring %}<span class="badge blue">autopay, day {{ a.draft_day }}</span>{% else %}one-time payments{% endif %}</td><td class="small">{{ a.authorized_at|d }} via {{ a.authorized_via }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No bank accounts on file.</td></tr>{% endfor %}</table></div>
+{% if b.loans %}<div class="actions" style="margin-top:8px">{% for l in b.loans if l.status == 'active' %}<a class="btn secondary sm" href="/loans/{{ l.id }}?tab=ach">Add account to {{ l.loan_number }}</a>{% endfor %}</div>{% endif %}</div>{% endif %}
 {% endblock %}

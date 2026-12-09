@@ -174,6 +174,33 @@ SYSTEM: dict[str, dict] = {
              "Set your password here: {{ invite_link }}\n\n" + SIGN,
         fields=[("invite_link", "One-time link to set a password")],
         sample=dict(invite_link="https://loans.example.com/portal/invite/abc123")),
+    "bank_change_borrower": dict(
+        name="Bank account change (borrower)", audience="borrower", setting="",
+        when="When a borrower adds or removes a bank account, or sets up or stops autopay, in the portal.",
+        subject="{{ 'Bank account removed' if removed else 'Bank account added' }} — {{ company_name }}",
+        body="Hello {{ name }},\n\n{% if removed %}The {{ account_type }} account ending {{ account_last4 }} was removed from "
+             "loan {{ loan_numbers }}{% if autopay %} and automatic payments from it have stopped{% endif %}.\n"
+             "{% else %}The {{ account_type }} account ending {{ account_last4 }} was added to loan {{ loan_numbers }}."
+             "{% if autopay %}\nYour regular payment will be drafted automatically on day {{ draft_day }} of each month."
+             "{% endif %}\n{% endif %}\nIf you did not make this change, call us right away at {{ company_phone }}.\n\n"
+             "{{ company_name }}\n",
+        fields=[("account_last4", "Last 4 of the account"), ("account_type", "checking / savings"),
+                ("loan_numbers", "Loan number(s)"), ("autopay", "True if automatic payments were set up / stopped"),
+                ("draft_day", "Day of month for autopay"), ("removed", "True if the account was removed")],
+        sample=dict(account_last4="4421", account_type="checking", loan_numbers="HL-2401", autopay=True, draft_day=1,
+                    removed=False)),
+    "bank_change_investor": dict(
+        name="Deposit account change (investor)", audience="investor", setting="",
+        when="When an investor changes their deposit account in the investor portal.",
+        subject="Your deposit account {{ 'change request' if pending else 'was changed' }} — {{ company_name }}",
+        body="Hello {{ name }},\n\n{% if pending %}We received a request to send your distributions to the "
+             "{{ account_type }} account ending {{ account_last4 }}. We'll confirm before any payment goes there; until "
+             "then, deposits continue to your current account.{% else %}Your distributions will now be deposited to the "
+             "{{ account_type }} account ending {{ account_last4 }}.{% endif %}\n\nIf you did not make this change, "
+             "call us right away at {{ company_phone }}.\n\n{{ company_name }}\n",
+        fields=[("account_last4", "Last 4 of the new account"), ("account_type", "checking / savings"),
+                ("pending", "True when the change is waiting for approval")],
+        sample=dict(account_last4="7766", account_type="checking", pending=True)),
     "deposit_notice": dict(
         name="Deposit notice", audience="investor", setting="",
         when="Investor ACH credit files (distributions and returns of capital) and check/wire payments — timing set in Settings.",

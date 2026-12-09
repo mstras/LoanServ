@@ -25,7 +25,10 @@ DEFAULTS = {
     "portal_enabled": "1",
     "portal_ach_enabled": "1",
     "investor_portal_enabled": "1",
-    "deposit_notices": "upload",  # when to email investors about ACH deposits: generate|upload|manual
+    "deposit_notices": "upload",
+    "portal_bank_accounts": "1",  # borrowers can save bank accounts in the portal
+    "portal_autopay": "1",  # ...and sign up for automatic monthly payments
+    "investor_bank_changes": "review",  # investor portal bank changes: review|immediate|off  # when to email investors about ACH deposits: generate|upload|manual
     "auto_investor_statements": "0",
     "auto_investor_statement_day": "5",
     "nsf_fee": "25.00",

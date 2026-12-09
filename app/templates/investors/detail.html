@@ -8,7 +8,13 @@
 <div class="row"><div class="field"><label>City</label><input name="city" value="{{ i.city if i }}"></div><div class="field"><label>State</label><input name="state" value="{{ i.state if i }}"></div><div class="field"><label>ZIP</label><input name="zip" value="{{ i.zip if i }}"></div></div>
 <div class="row"><div class="field"><label>Routing #</label><input name="routing" value="{{ i.routing if i }}"></div><div class="field"><label>Account #{% if i and i.account_last4 %} (on file ••••{{ i.account_last4 }}){% endif %}</label><input name="account" autocomplete="off"></div>
 <div class="field"><label>Type</label><select name="account_type"><option {{ 'selected' if i and i.account_type=='checking' }}>checking</option><option {{ 'selected' if i and i.account_type=='savings' }}>savings</option></select></div></div>
-<div class="field"><label>Notes</label><textarea name="notes">{{ i.notes if i }}</textarea></div><button class="btn">Save</button></form></div>
+{% if i and i.bank_updated_at %}<p class="small muted" style="margin-top:-4px">Bank account last changed {{ i.bank_updated_at|d('%m/%d/%Y') }} by {{ i.bank_updated_by }}</p>{% endif %}
+<div class="field"><label>Notes</label><textarea name="notes">{{ i.notes if i }}</textarea></div><button class="btn">Save</button></form>
+{% if i and i.pending_account_enc %}<div class="flash warn" style="margin-top:14px"><b>Bank change requested in the investor portal</b> on {{ i.pending_at|d('%m/%d/%Y %H:%M') }}{% if i.pending_from %} from {{ i.pending_from }}{% endif %}:<br>
+{{ i.pending_type }} account ••••{{ i.pending_last4 }} at routing {{ i.pending_routing }} (currently {% if i.account_last4 %}••••{{ i.account_last4 }}{% else %}none{% endif %}).<br>
+<span class="small">Confirm with the investor by phone at a number you already have on file before approving. Distributions keep going to the current account until you do.</span>
+<form method="post" action="/investors/{{ i.id }}/bank-pending" style="margin-top:8px" class="actions"><button class="btn sm" name="action" value="approve" onclick="return confirm('Send future distributions to ••••{{ i.pending_last4 }}?')">Approve new account</button><button class="btn secondary sm" name="action" value="reject">Reject</button></form></div>{% endif %}
+</div>
 {% if i %}<div><div class="card"><h3 style="margin-top:0">Positions</h3><div style="max-height:320px;overflow:auto"><table><tr><th>Loan</th><th>Status</th><th class="n">Rate</th><th class="n">Funded</th></tr>
 {% for p, rate in positions %}<tr><td><a href="/loans/{{ p.loan_id }}?tab=investors">{{ p.loan.loan_number }}</a> <span class="small">{{ p.loan.borrower.name }}</span></td><td class="small">{{ p.loan.status.replace('_',' ') }}</td><td class="n">{{ rate|pct }}</td><td class="n">{{ p.balance|usd }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No open positions.</td></tr>{% endfor %}</table></div></div>
 <div class="card" id="statements"><h3 style="margin-top:0">Statements</h3>

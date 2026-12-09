@@ -8,7 +8,7 @@
 {% for e in b.entries %}<tr><td><code>{{ e.trace_number }}</code></td><td>{% if e.loan %}<a href="/loans/{{ e.loan_id }}?tab=ledger">{{ e.loan.loan_number }}</a> {{ e.loan.borrower.name }}{% else %}<a href="/investors/{{ e.investor_id }}">{{ e.name }}</a>{% endif %}</td>
 <td>{{ e.name }} {{ e.routing }} ••••{{ e.account_last4 }} {{ e.account_type }}</td><td>{{ e.sec_code }}</td><td class="n">{{ e.amount|usd }}</td>
 <td><span class="badge {{ 'ok' if e.status in ('posted','paid') else 'err' if e.status in ('returned','cancelled') else 'warn' }}">{{ e.status }}{{ ' ' ~ e.return_code if e.return_code }}</span></td>
-<td>{% if b.kind=='debit' and e.status in ('pending','posted') %}<form method="post" action="/ach/entries/{{ e.id }}/return" class="row" style="gap:4px;flex-wrap:nowrap"><select name="code" style="width:190px">{% for c, d in codes.items() %}<option value="{{ c }}">{{ c }} {{ d }}</option>{% endfor %}</select>
+<td>{% if b.kind=='debit' and e.status in ('pending','posted') %}<form method="post" action="/ach/entries/{{ e.id }}/return" class="row tight"><select name="code" style="width:190px">{% for c, d in codes.items() %}<option value="{{ c }}">{{ c }} {{ d }}</option>{% endfor %}</select>
 <label style="font-weight:400;white-space:nowrap"><input type="checkbox" name="fee" value="1" checked> NSF fee</label><button class="btn danger sm">Return</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
 <details class="box"><summary>File contents</summary><pre class="nacha">{{ b.content }}</pre></details>
 {% endblock %}

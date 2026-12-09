@@ -519,7 +519,7 @@ class Importer:
     def attachments(self):
         if "APP Attachments" not in self.names:
             return
-        folder = config.STORAGE_DIR / "tmo_attachments"
+        folder = config.company_storage() / "tmo_attachments"
         items = []
         for r in rows(self.path, "APP Attachments"):
             lid, iid = self.loan_ids.get(r["OwnerRecID"]), self.inv_ids.get(r["OwnerRecID"])
@@ -602,15 +602,15 @@ def run_import(db, path, actor="tmo-import", replace=False, log=print) -> dict:
     return {"counts": counts, "warnings": imp.warnings}
 
 
-def log_path(run_id: int) -> Path:
-    return config.DATA_DIR / "imports" / f"import_{run_id}.log"
+def log_path(run_id: int, slug: str = "") -> Path:
+    return config.DATA_DIR / "imports" / f"import_{slug or 'default'}_{run_id}.log"
 
 
-def run_import_job(run_id: int, path: str, actor: str, replace: bool):
+def run_import_job(run_id: int, path: str, actor: str, replace: bool, db_key: str, slug: str):
     """Background-thread entry point used by the web UI. Progress goes to a log file (the import holds a
     single database transaction, so it can't also write progress rows); the final log is stored on the run."""
-    from ..db import SessionLocal
-    lp = log_path(run_id)
+    from ..db import company_session
+    lp = log_path(run_id, slug)
     lp.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
 
@@ -619,7 +619,7 @@ def run_import_job(run_id: int, path: str, actor: str, replace: bool):
         with open(lp, "a") as fh:
             fh.write(msg + "\n")
 
-    db = SessionLocal()
+    db = company_session(db_key, slug)
     try:
         res = run_import(db, path, actor, replace, log)
         db.commit()
@@ -631,7 +631,7 @@ def run_import_job(run_id: int, path: str, actor: str, replace: bool):
         status = "error"
     finally:
         db.close()
-    s2 = SessionLocal()
+    s2 = company_session(db_key, slug)
     try:
         r = s2.get(ImportRun, run_id)
         r.status = status
@@ -645,14 +645,33 @@ def run_import_job(run_id: int, path: str, actor: str, replace: bool):
 if __name__ == "__main__":
     import argparse
 
-    from ..db import Base, SessionLocal, engine
+    from ..companies import bootstrap, create_company
+    from ..db import SystemSession, company_session
+    from ..system_models import Company
 
-    ap = argparse.ArgumentParser(description="Import a TMO .TMO company file into LoanServ")
+    ap = argparse.ArgumentParser(description="Import a TMO .TMO company file into a LoanServ company")
     ap.add_argument("path")
-    ap.add_argument("--replace", action="store_true", help="remove a previous TMO import first")
+    ap.add_argument("--company", help="short name (slug) of the target company")
+    ap.add_argument("--create", metavar="NAME", help="create a new company with this name and import into it")
+    ap.add_argument("--replace", action="store_true", help="remove a previous TMO import from that company first")
     a = ap.parse_args()
-    Base.metadata.create_all(engine)
-    session = SessionLocal()
+    bootstrap()
+    sdb = SystemSession()
+    if a.create:
+        comp = create_company(sdb, a.create)
+        sdb.commit()
+    elif a.company:
+        comp = sdb.query(Company).filter(Company.slug == a.company).first()
+    else:
+        comps = sdb.query(Company).all()
+        comp = comps[0] if len(comps) == 1 else None
+    if comp is None:
+        sdb.close()
+        raise SystemExit("Choose a company with --company SLUG or create one with --create NAME")
+    db_key, slug, name = comp.db_key, comp.slug, comp.name
+    sdb.close()
+    print(f"Importing into {name} ({slug})")
+    session = company_session(db_key, slug)
     try:
         result = run_import(session, a.path, replace=a.replace)
         session.commit()

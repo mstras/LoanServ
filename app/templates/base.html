@@ -1,8 +1,13 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}LoanServ{% endblock %}</title><link rel="stylesheet" href="/static/style.css"></head>
+<title>{% block title %}LoanServ{% endblock %}{% if company %} · {{ company.name }}{% endif %}</title><link rel="stylesheet" href="/static/style.css"></head>
 <body><div class="layout">
 <nav class="side">
   <div class="logo">Loan<span>Serv</span></div>
+  {% if user and company %}<div class="switcher">
+    {% if user.company_list|length > 1 %}<form method="post" action="/switch-company"><label class="sw-label">Company</label>
+    <div class="sw-row"><span class="dot" style="background:{{ company.color }}"></span><select name="slug" onchange="this.form.submit()" aria-label="Switch company">{% for c, r in user.company_list %}<option value="{{ c.slug }}" {{ 'selected' if c.id == company.id }}>{{ c.name }}</option>{% endfor %}</select></div></form>
+    {% else %}<label class="sw-label">Company</label><div class="sw-row"><span class="dot" style="background:{{ company.color }}"></span><span class="sw-name">{{ company.name }}</span></div>{% endif %}
+    <div class="sw-role">{{ 'read-only' if user.role=='readonly' else user.role }}</div></div>{% endif %}
   {% set p = request.url.path %}
   <a href="/" class="{{ 'on' if p == '/' }}">Dashboard</a>
   <a href="/loans" class="{{ 'on' if p.startswith('/loans') }}">Loans</a>
@@ -15,6 +20,7 @@
   <a href="/trust" class="{{ 'on' if p.startswith('/trust') }}">Trust account</a>
   <a href="/reports" class="{{ 'on' if p.startswith('/reports') }}">Reports</a>
   {% if user and user.role == 'admin' %}<a href="/settings" class="{{ 'on' if p == '/settings' }}">Settings</a><a href="/settings/import" class="{{ 'on' if p.startswith('/settings/import') }}">Import from TMO</a>{% endif %}
+  {% if user and user.is_superadmin %}<div class="sep"></div><a href="/admin/companies" class="{{ 'on' if p.startswith('/admin/companies') }}">Companies</a><a href="/admin/users" class="{{ 'on' if p.startswith('/admin/users') }}">Users &amp; access</a>{% endif %}
   <div class="sep"></div>
   {% if user %}<div class="who">{{ user.email }}</div><a href="/logout">Sign out</a>{% endif %}
   <div class="who" style="margin-top:8px">LoanServ v{{ version }}</div>

@@ -4,8 +4,9 @@ from decimal import Decimal, InvalidOperation
 from fastapi import Depends, Request
 from fastapi.responses import RedirectResponse
 
-from .db import get_db
-from .models import Borrower, User
+from .db import SystemSession, get_db, resolve_company
+from .models import Borrower
+from .system_models import Company, Membership, User
 from .templating import templates
 
 
@@ -18,19 +19,55 @@ class Forbidden(Exception):
     pass
 
 
-def current_user(request: Request, db=Depends(get_db)) -> User:
+def user_companies(sdb, user: User) -> list[tuple[Company, str]]:
+    if user.is_superadmin:
+        roles = {m.company_id: m.role for m in user.memberships}
+        return [(c, roles.get(c.id, "admin")) for c in
+                sdb.query(Company).filter(Company.active.is_(True)).order_by(Company.name)]
+    return sorted([(m.company, m.role) for m in user.memberships if m.company.active], key=lambda x: x[0].name.lower())
+
+
+def current_user(request: Request) -> User:
     uid = request.session.get("uid")
-    user = db.get(User, uid) if uid else None
-    if not user or not user.active:
-        raise LoginRequired()
-    if request.method == "POST" and user.role == "readonly":
+    sdb = SystemSession()
+    try:
+        user = sdb.get(User, uid) if uid else None
+        if not user or not user.active:
+            raise LoginRequired()
+        comp = getattr(request.state, "company", None)
+        if comp is None:
+            resolve_company(request)
+            comp = request.state.company
+        companies = user_companies(sdb, user)
+        role = next((r for c, r in companies if c.id == comp.id), None)
+        if role is None:  # selected company no longer allowed: fall back to the first allowed one
+            if not companies:
+                raise LoginRequired()
+            request.session["company"] = companies[0][0].slug
+            raise SwitchedCompany()
+        user.role = role
+        user.company_list = companies
+        request.state.user = user
+        request.state.role = role
+    finally:
+        sdb.close()
+    if request.method == "POST" and role == "readonly":
         raise Forbidden()
-    request.state.user = user
     return user
+
+
+class SwitchedCompany(Exception):
+    pass
 
 
 def admin_only(user: User = Depends(current_user)) -> User:
     if user.role != "admin":
+        raise Forbidden()
+    return user
+
+
+def superadmin_only(user: User = Depends(current_user)) -> User:
+    if not user.is_superadmin:
         raise Forbidden()
     return user
 
@@ -50,6 +87,7 @@ def flash(request: Request, msg: str, kind: str = "ok"):
 def render(request: Request, name: str, **ctx):
     msgs = request.session.pop("flash", [])
     return templates.TemplateResponse(request, name, {"flashes": msgs, "user": getattr(request.state, "user", None),
+                                                      "company": getattr(request.state, "company", None),
                                                       **ctx})
 
 

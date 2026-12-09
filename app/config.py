@@ -8,7 +8,12 @@ def _bool(name: str, default: bool = False) -> bool:
 
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'loanserv.db'}")
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///")  # sqlite (default) or postgresql+psycopg://…
+if DATABASE_URL.startswith("sqlite"):
+    DATABASE_URL = "sqlite:///"
+SYSTEM_DATABASE_URL = f"sqlite:///{DATA_DIR / 'system.db'}"
+COMPANIES_DIR = DATA_DIR / "companies"
+LEGACY_DB = DATA_DIR / "loanserv.db"  # single-company database from v1.0.x
 SECRET_KEY = os.getenv("SECRET_KEY", "change-me-please")
 # Fernet key used to encrypt bank account / TIN numbers at rest. If unset it is derived
 # from SECRET_KEY. Back it up: without it stored account numbers cannot be decrypted.
@@ -32,3 +37,17 @@ DAILY_JOB_HOUR = int(os.getenv("DAILY_JOB_HOUR", "2"))
 SECURE_COOKIES = _bool("SECURE_COOKIES", False)
 
 STORAGE_DIR = DATA_DIR / "files"
+
+
+def company_storage():
+    """Per-company folder for statements, uploads and TMO attachments."""
+    from .db import current_company
+    slug = current_company.get() or "default"
+    return STORAGE_DIR / slug
+
+
+def portal_url(path: str = "") -> str:
+    """Borrower-portal link for the current company (the ?c= tells the portal which company file to open)."""
+    from .db import current_company
+    slug = current_company.get()
+    return f"{BASE_URL}/portal{path}" + (f"?c={slug}" if slug else "")

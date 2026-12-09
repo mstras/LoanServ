@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><div><h1>Companies</h1><div class="sub">Each company is a separate company file with its own loans, borrowers, investors, settings, trust account and ACH setup — like company databases in TMO.</div></div>
+<a class="btn secondary" href="/admin/users">Users &amp; access</a></div>
+<div class="tablewrap"><table><tr><th>Company</th><th>Short name</th><th class="n">Active loans</th><th class="n">Unpaid principal</th><th class="n">All loans</th><th class="n">Investors</th><th>Users</th><th>Status</th><th></th></tr>
+{% for c in comps %}{% set st = stats[c.id] %}<tr class="{{ 'muted' if not c.active }}">
+<td><span class="dot" style="background:{{ c.color }}"></span> <b>{{ c.name }}</b>{% if company and c.id == company.id %} <span class="badge blue">current</span>{% endif %}</td><td><code>{{ c.slug }}</code></td>
+<td class="n">{{ st.active }}</td><td class="n">{{ st.upb|usd }}</td><td class="n">{{ st.total }}</td><td class="n">{{ st.investors }}</td><td>{{ c.memberships|length }}</td>
+<td>{{ '<span class="badge ok">active</span>'|safe if c.active else '<span class="badge">inactive</span>'|safe }}</td>
+<td class="actions">{% if c.active and (not company or c.id != company.id) %}<form method="post" action="/switch-company" class="inline"><input type="hidden" name="slug" value="{{ c.slug }}"><button class="btn sm">Open</button></form>{% endif %}
+<details><summary class="small" style="cursor:pointer">edit</summary><form method="post" action="/admin/companies" style="min-width:240px;margin-top:6px"><input type="hidden" name="id" value="{{ c.id }}">
+<input name="name" value="{{ c.name }}" style="margin-bottom:4px"><input type="color" name="color" value="{{ c.color }}" style="height:32px;margin-bottom:4px">
+<label style="font-weight:400"><input type="checkbox" name="active" value="1" {{ 'checked' if c.active }}> active</label><button class="btn sm">Save</button></form></details></td></tr>
+{% endfor %}</table></div>
+<div class="grid g2"><div class="card"><h3 style="margin-top:0">New company</h3>
+<form method="post" action="/admin/companies"><div class="field"><label>Company name</label><input name="name" required placeholder="Example Lending LLC"></div>
+<label style="font-weight:400;color:var(--ink)"><input type="radio" name="then" value="setup" checked> Start empty, then go to its settings</label>
+<label style="font-weight:400;color:var(--ink)"><input type="radio" name="then" value="import"> Then import a TMO company file into it</label>
+<div style="margin-top:10px"><button class="btn">Create company</button></div></form></div>
+<div class="card small"><h3 style="margin-top:0">How it works</h3><p>Switch companies from the selector at the top of the sidebar. Every screen, report, statement, ACH file and nightly job works on the company you're in; nothing is shared between company files except user accounts.</p>
+<p>Give people access per company — admin, staff or read-only — on <a href="/admin/users">Users &amp; access</a>, or from each company's Settings.</p>
+<p>Borrower portal links include the company (<code>/portal?c=short-name</code>), and invitation and statement emails add it automatically.</p></div></div>
+{% endblock %}

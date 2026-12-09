@@ -1,10 +1,11 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Request
 
-from ..db import get_db
-from ..deps import redirect, render
-from ..models import User
+from ..db import get_sysdb
+from ..deps import current_user, flash, redirect, render, user_companies
 from ..security import check_password
-from ..services.common import audit
+from ..system_models import Company, User
 
 router = APIRouter()
 
@@ -15,21 +16,27 @@ def login_page(request: Request, next: str = "/"):
 
 
 @router.post("/login")
-async def login(request: Request, db=Depends(get_db)):
+async def login(request: Request, sdb=Depends(get_sysdb)):
     f = await request.form()
     email = (f.get("email") or "").strip().lower()
-    user = db.query(User).filter(User.email == email).first()
+    user = sdb.query(User).filter(User.email == email).first()
     nxt = f.get("next") or "/"
     if not nxt.startswith("/") or nxt.startswith("//"):
         nxt = "/"
     if not user or not user.active or not check_password(f.get("password") or "", user.password_hash):
-        audit(db, email, "auth.failed")
-        db.commit()
         return render(request, "login.html", next=nxt, error="Invalid email or password")
+    companies = user_companies(sdb, user)
+    if not companies and not user.is_superadmin:
+        return render(request, "login.html", next=nxt, error="Your account has no company access yet. Ask an administrator.")
     request.session.clear()
     request.session["uid"] = user.id
-    audit(db, user.email, "auth.login")
-    db.commit()
+    pick = next((c for c, _ in companies if c.slug == user.last_company), None) or (companies[0][0] if companies else None)
+    if pick:
+        request.session["company"] = pick.slug
+    user.last_login = datetime.now(timezone.utc).replace(tzinfo=None)
+    sdb.commit()
+    if not companies:
+        return redirect("/admin/companies")
     return redirect(nxt)
 
 
@@ -37,3 +44,20 @@ async def login(request: Request, db=Depends(get_db)):
 def logout(request: Request):
     request.session.clear()
     return redirect("/login")
+
+
+@router.post("/switch-company")
+async def switch_company(request: Request, sdb=Depends(get_sysdb)):
+    f = await request.form()
+    uid = request.session.get("uid")
+    user = sdb.get(User, uid) if uid else None
+    if not user:
+        return redirect("/login")
+    slug = f.get("slug") or ""
+    allowed = {c.slug: c for c, _ in user_companies(sdb, user)}
+    if slug in allowed:
+        request.session["company"] = slug
+        user.last_company = slug
+        sdb.commit()
+        flash(request, f"Switched to {allowed[slug].name}")
+    return redirect("/")

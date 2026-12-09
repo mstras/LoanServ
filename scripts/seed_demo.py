@@ -1,6 +1,6 @@
 """Seed a fictional demo portfolio (used for the README screenshots).
 
-    DATA_DIR=/tmp/demo python scripts/seed_demo.py
+    DATA_DIR=/tmp/demo python scripts/seed_demo.py ["Company name"]
 
 Every name, address and account number here is made up.
 """
@@ -11,10 +11,12 @@ from decimal import Decimal as D
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.db import Base, SessionLocal, engine  # noqa: E402
+from app.companies import bootstrap, create_company  # noqa: E402
+from app.db import SystemSession, company_session  # noqa: E402
 from app.models import (AchAuthorization, Borrower, EscrowItem, InsurancePolicy, Investor, Property,  # noqa: E402
-                        TrustAccount, User)
+                        TrustAccount)
 from app.security import encrypt, hash_password  # noqa: E402
+from app.system_models import Company, Membership, User  # noqa: E402
 from app.services import draws, servicing  # noqa: E402
 from app.services.boarding import board_loan  # noqa: E402
 from app.services.common import set_setting  # noqa: E402
@@ -26,11 +28,23 @@ def months_ago(n):
     return servicing.add_months(TODAY.replace(day=1), -n)
 
 
-def main():
-    Base.metadata.create_all(engine)
-    db = SessionLocal()
-    if not db.query(User).first():
-        db.add(User(email="demo@example.com", name="Demo", password_hash=hash_password("demo"), role="admin"))
+def main(name="Harborline Capital LLC"):
+    bootstrap()
+    sdb = SystemSession()
+    user = sdb.query(User).filter(User.email == "demo@example.com").first()
+    if not user:
+        user = User(email="demo@example.com", name="Demo", password_hash=hash_password("demo"), is_superadmin=True)
+        sdb.add(user)
+        sdb.flush()
+    comp = sdb.query(Company).filter(Company.name == name).first()
+    blank = sdb.query(Company).filter(Company.slug == "default", Company.name == "My Company").first()
+    if comp is None and blank is not None:  # reuse the empty company created on first start
+        blank.name, comp = name, blank
+    comp = comp or create_company(sdb, name)
+    if not sdb.query(Membership).filter_by(user_id=user.id, company_id=comp.id).first():
+        sdb.add(Membership(user_id=user.id, company_id=comp.id, role="admin"))
+    sdb.commit()
+    db = company_session(comp.db_key, comp.slug)
     for k, v in {
         "company_name": "Harborline Capital LLC", "company_phone": "(555) 010-2040",
         "company_email": "servicing@harborline.example", "company_address": "100 Example Way\nSpringfield, NJ 07000",
@@ -141,4 +155,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:2])

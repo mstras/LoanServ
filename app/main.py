@@ -7,12 +7,10 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__, config
-from .db import Base, SessionLocal, engine
-from .deps import Forbidden, LoginRequired
-from .models import User
-from .routers import (ach, auth, borrowers, dashboard, draws, investors, loans, portal, reports, settings, statements,
-                      trust)
-from .security import hash_password
+from .db import NoCompany
+from .deps import Forbidden, LoginRequired, SwitchedCompany
+from .routers import (admin, ach, auth, borrowers, dashboard, draws, investors, loans, portal, reports, settings,
+                      statements, trust)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("loanserv")
@@ -24,13 +22,28 @@ app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cook
                    same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
-for r in (auth, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal):
+for r in (auth, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal):
     app.include_router(r.router)
 
 
 @app.exception_handler(LoginRequired)
 async def _login(request: Request, exc: LoginRequired):
     return RedirectResponse("/portal/login" if exc.portal else f"/login?next={request.url.path}", status_code=303)
+
+
+@app.exception_handler(NoCompany)
+async def _no_company(request: Request, exc: NoCompany):
+    if exc.portal:
+        return HTMLResponse("<h3>Borrower portal</h3><p>Please use the portal link your lender sent you.</p>",
+                            status_code=404)
+    if not request.session.get("uid"):
+        return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
+    return RedirectResponse("/admin/companies", status_code=303)
+
+
+@app.exception_handler(SwitchedCompany)
+async def _switched(request: Request, exc):
+    return RedirectResponse("/", status_code=303)
 
 
 @app.exception_handler(Forbidden)
@@ -52,17 +65,9 @@ def healthz():
 
 @app.on_event("startup")
 def startup():
+    from .companies import bootstrap
     config.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-    Base.metadata.create_all(engine)
-    db = SessionLocal()
-    try:
-        if not db.query(User).first():
-            db.add(User(email=config.ADMIN_EMAIL.lower(), name="Administrator",
-                        password_hash=hash_password(config.ADMIN_PASSWORD), role="admin"))
-            db.commit()
-            log.info("created initial admin %s", config.ADMIN_EMAIL)
-    finally:
-        db.close()
+    bootstrap()
     if config.ENABLE_SCHEDULER:
         from .services.jobs import start_scheduler
         app.state.scheduler = start_scheduler()

@@ -3,7 +3,6 @@ import logging
 from datetime import date, timedelta
 
 from .. import config
-from ..db import SessionLocal
 from ..models import AchAuthorization, InsurancePolicy, Loan
 from . import servicing
 from .common import audit, get_settings, send_email
@@ -27,7 +26,7 @@ def run_daily(db, today: date | None = None) -> dict:
                        f"Hello {b.name},\n\nWe have not received your payment due "
                        f"{loan.next_due_date:%m/%d/%Y} on loan {loan.loan_number}. A late charge of "
                        f"${sum(f.amount for f in fees):,.2f} has been assessed.\n\nTotal amount now due: ${total:,.2f}\n\n"
-                       f"Pay online at {config.BASE_URL}/portal or contact us at {s['company_phone']}.\n\n"
+                       f"Pay online at {config.portal_url()} or contact us at {s['company_phone']}.\n\n"
                        f"{s['company_name']}", "late_notice", loan.id)
             out["late_notices"] += 1
         if s.get("payment_reminders") == "1" and b.email:
@@ -38,7 +37,7 @@ def run_daily(db, today: date | None = None) -> dict:
                 amt = servicing.amount_due(loan, loan.next_due_date)["total"]
                 if amt > 0:
                     note = ("This amount will be drafted automatically from your bank account on file."
-                            if autopay else f"Pay online at {config.BASE_URL}/portal.")
+                            if autopay else f"Pay online at {config.portal_url()}.")
                     send_email(db, b.email, f"Payment reminder — loan {loan.loan_number}",
                                f"Hello {b.name},\n\nThis is a reminder that your payment of ${amt:,.2f} on loan "
                                f"{loan.loan_number} is due {loan.next_due_date:%m/%d/%Y}.\n\n{note}\n\n"
@@ -80,16 +79,25 @@ def insurance_notices(db, today: date, s: dict) -> int:
 
 
 def scheduled_job():
-    db = SessionLocal()
+    """Run the nightly work for every active company, each in its own database."""
+    from ..db import SystemSession, company_session
+    from ..system_models import Company
+    sdb = SystemSession()
     try:
-        res = run_daily(db)
-        db.commit()
-        log.info("daily job: %s", res)
-    except Exception:  # noqa: BLE001
-        db.rollback()
-        log.exception("daily job failed")
+        companies = [(c.db_key, c.slug, c.name) for c in sdb.query(Company).filter(Company.active.is_(True))]
     finally:
-        db.close()
+        sdb.close()
+    for db_key, slug, name in companies:
+        db = company_session(db_key, slug)
+        try:
+            res = run_daily(db)
+            db.commit()
+            log.info("daily job [%s]: %s", name, res)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("daily job failed for %s", name)
+        finally:
+            db.close()
 
 
 def start_scheduler():

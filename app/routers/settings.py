@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, Request
 from .. import config
 from ..db import get_db
 from ..deps import admin_only, flash, redirect, render
-from ..models import User
+from ..system_models import ROLES, Membership, User
+from ..db import SystemSession
 from ..security import encrypt, hash_password
 from ..services import nacha
 from ..services.common import DEFAULTS, audit, get_settings, set_setting, smtp_configured
@@ -19,7 +20,16 @@ CHECKBOXES = {"auto_statements", "payment_reminders", "late_notices", "payment_r
 
 @router.get("")
 def settings_page(request: Request, db=Depends(get_db), user=Depends(admin_only)):
-    return render(request, "settings/index.html", s=get_settings(db), users=db.query(User).order_by(User.email).all(),
+    sdb = SystemSession()
+    try:
+        comp = request.state.company
+        members = [(m.user, m.role) for m in sdb.query(Membership).filter(Membership.company_id == comp.id)]
+        members.sort(key=lambda x: x[0].email)
+        members = [({"id": u.id, "email": u.email, "name": u.name, "active": u.active, "super": u.is_superadmin}, r)
+                   for u, r in members]
+    finally:
+        sdb.close()
+    return render(request, "settings/index.html", s=get_settings(db), members=members, roles=ROLES,
                   smtp=smtp_configured(), smtp_from=config.SMTP_FROM, smtp_host=config.SMTP_HOST)
 
 
@@ -46,26 +56,53 @@ async def save_settings(request: Request, db=Depends(get_db), user=Depends(admin
 
 
 @router.post("/users")
-async def save_user(request: Request, db=Depends(get_db), user=Depends(admin_only)):
+async def save_member(request: Request, user=Depends(admin_only)):
+    """Company admins add people to (or change their role in) the current company."""
     f = await request.form()
     email = (f.get("email") or "").strip().lower()
-    u = db.query(User).filter(User.email == email).first()
-    if not u:
-        if not f.get("password"):
-            flash(request, "Password required for a new user", "err")
-            return redirect("/settings#users")
-        u = User(email=email, password_hash="")
-        db.add(u)
-    u.name = f.get("name") or u.name
-    u.role = f.get("role") or "staff"
-    u.active = f.get("active") == "1"
-    if f.get("password"):
-        u.password_hash = hash_password(f["password"])
-    if u.id == user.id:
-        u.active, u.role = True, "admin"
-    audit(db, user.email, "user.save", "user", email, u.role)
-    db.commit()
-    flash(request, f"User {email} saved")
+    role = f.get("role") if f.get("role") in ROLES else "staff"
+    comp = request.state.company
+    sdb = SystemSession()
+    try:
+        u = sdb.query(User).filter(User.email == email).first()
+        if u is None:
+            if not f.get("password"):
+                flash(request, "New users need a password", "err")
+                return redirect("/settings#users")
+            u = User(email=email, name=f.get("name") or "", password_hash=hash_password(f["password"]))
+            sdb.add(u)
+            sdb.flush()
+        elif f.get("password") and not u.is_superadmin and len(u.memberships) <= 1:
+            u.password_hash = hash_password(f["password"])  # only for users who belong to this company alone
+        if u.id == user.id:
+            role = "admin"
+        m = sdb.query(Membership).filter_by(user_id=u.id, company_id=comp.id).first()
+        if m:
+            m.role = role
+        else:
+            sdb.add(Membership(user_id=u.id, company_id=comp.id, role=role))
+        sdb.commit()
+    finally:
+        sdb.close()
+    flash(request, f"{email} can now access {comp.name} as {role}")
+    return redirect("/settings#users")
+
+
+@router.post("/users/{uid}/remove")
+def remove_member(request: Request, uid: int, user=Depends(admin_only)):
+    comp = request.state.company
+    if uid == user.id:
+        flash(request, "You can't remove yourself", "err")
+        return redirect("/settings#users")
+    sdb = SystemSession()
+    try:
+        m = sdb.query(Membership).filter_by(user_id=uid, company_id=comp.id).first()
+        if m:
+            sdb.delete(m)
+            sdb.commit()
+    finally:
+        sdb.close()
+    flash(request, "Access removed")
     return redirect("/settings#users")
 
 
@@ -79,7 +116,7 @@ def run_daily_now(request: Request, db=Depends(get_db), user=Depends(admin_only)
 
 
 # ---------------------------------------------------------------- TMO import
-IMPORT_DIR = config.DATA_DIR / "imports"
+IMPORT_DIR = config.DATA_DIR / "imports"  # shared drop folder: copy .TMO files here
 
 
 @router.get("/import")
@@ -122,8 +159,9 @@ async def start_import(request: Request, db=Depends(get_db), user=Depends(admin_
     db.add(run)
     audit(db, user.email, "import.tmo", "import", name, f"replace={f.get('replace') == '1'}")
     db.commit()
-    threading.Thread(target=run_import_job, args=(run.id, str(dest), user.email, f.get("replace") == "1"),
-                     daemon=True).start()
+    comp = request.state.company
+    threading.Thread(target=run_import_job, args=(run.id, str(dest), user.email, f.get("replace") == "1",
+                                                  comp.db_key, comp.slug), daemon=True).start()
     return redirect(f"/settings/import/{run.id}")
 
 
@@ -133,6 +171,7 @@ def import_status(request: Request, rid: int, db=Depends(get_db), user=Depends(a
     from ..models import ImportRun
     run = db.get(ImportRun, rid)
     log = run.log
-    if run.status == "running" and log_path(rid).exists():
-        log = log_path(rid).read_text()
+    lp = log_path(rid, request.state.company.slug)
+    if run.status == "running" and lp.exists():
+        log = lp.read_text()
     return render(request, "settings/import_run.html", run=run, log=log)

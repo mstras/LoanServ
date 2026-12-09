@@ -1,0 +1,17 @@
+<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
+<h1>{{ s.company_name }}</h1><div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }} {{ s.company_email }}</div>
+<p style="margin-top:20px">{{ issued|d('%B %-d, %Y') }}</p>
+<p>{{ b.name }}<br>{% for l in b.address_lines %}{{ l }}<br>{% endfor %}</p>
+<p><b>Re: Payoff statement — Loan {{ loan.loan_number }}</b>{% if loan.collateral %}<br>Collateral: {{ loan.collateral }}{% endif %}</p>
+<p>As requested, the amount required to pay the above loan in full is shown below. These figures are good through <b>{{ good_through|d }}</b>.</p>
+<table style="width:70%"><tr><td>Principal balance</td><td class="n">{{ q['items'].principal|usd }}</td></tr>
+<tr><td>Interest through {{ q.date|d }} ({{ loan.note_rate|pct }}, {{ loan.interest_method }})</td><td class="n">{{ q['items'].interest|usd }}</td></tr>
+{% if q['items'].late_fees %}<tr><td>Unpaid late charges</td><td class="n">{{ q['items'].late_fees|usd }}</td></tr>{% endif %}
+{% if q['items'].fees %}<tr><td>Other fees</td><td class="n">{{ q['items'].fees|usd }}</td></tr>{% endif %}
+{% if q['items'].prepayment_penalty %}<tr><td>Prepayment premium</td><td class="n">{{ q['items'].prepayment_penalty|usd }}</td></tr>{% endif %}
+{% if q['items'].escrow_credit %}<tr><td>Less escrow balance</td><td class="n">{{ q['items'].escrow_credit|usd }}</td></tr>{% endif %}
+{% if q['items'].suspense_credit %}<tr><td>Less unapplied funds</td><td class="n">{{ q['items'].suspense_credit|usd }}</td></tr>{% endif %}
+<tr class="tot"><td>Total payoff amount</td><td class="n">{{ q.total|usd }}</td></tr></table>
+<p>If funds are received after {{ q.date|d }}, add per diem interest of <b>{{ q.per_diem|usd }}</b> for each additional day. Payoff funds must be received in certified funds or by wire. Any overpayment will be refunded. Figures are subject to final verification; any returned or reversed payment received prior to payoff will be added.</p>
+<p>Wire / payment instructions: please contact {{ s.company_phone or s.company_email }} to confirm instructions by phone before sending funds.</p>
+<p style="margin-top:30px">Sincerely,<br><br>{{ s.company_name }}</p></body></html>

@@ -1,0 +1,234 @@
+"""ACH orchestration: build debit batches from authorizations, settle, handle returns,
+and build credit batches for investor distributions."""
+import string
+from collections import defaultdict
+from datetime import date, datetime
+from decimal import Decimal
+
+from ..db import money
+from ..models import AchAuthorization, AchBatch, AchEntry, Distribution, Investor, Loan, Transaction
+from ..security import decrypt
+from . import nacha, servicing, trust
+from .common import audit, get_settings, send_email
+
+ZERO = Decimal("0.00")
+
+RETURN_CODES = {
+    "R01": "Insufficient funds", "R02": "Account closed", "R03": "No account / unable to locate",
+    "R04": "Invalid account number", "R05": "Unauthorized debit to consumer account (CCD)",
+    "R07": "Authorization revoked", "R08": "Payment stopped", "R09": "Uncollected funds",
+    "R10": "Customer advises not authorized", "R16": "Account frozen", "R20": "Non-transaction account",
+    "R29": "Corporate customer advises not authorized",
+}
+
+
+def originator(s: dict, credit=False) -> nacha.Originator:
+    missing = [k for k in ("nacha_immediate_destination", "nacha_immediate_origin", "nacha_company_name",
+                           "nacha_company_id") if not s.get(k)]
+    if missing:
+        raise nacha.NachaError("Configure NACHA settings first: " + ", ".join(m.replace("nacha_", "") for m in missing))
+    return nacha.Originator(
+        immediate_destination=s["nacha_immediate_destination"], destination_name=s["nacha_destination_name"],
+        immediate_origin=s["nacha_immediate_origin"], origin_name=s["nacha_origin_name"] or s["nacha_company_name"],
+        company_name=s["nacha_company_name"], company_id=s["nacha_company_id"],
+        entry_description=s["nacha_credit_description"] if credit else s["nacha_entry_description"],
+        balanced=s.get("nacha_balanced") == "1", offset_routing=s.get("nacha_offset_routing", ""),
+        offset_account=decrypt(s["nacha_offset_account_enc"]) if s.get("nacha_offset_account_enc") else "",
+        offset_account_type=s.get("nacha_offset_account_type", "checking"),
+        line_ending="\r\n" if s.get("nacha_crlf") == "1" else "\n",
+    )
+
+
+def regular_amount(loan: Loan, eff: date) -> Decimal:
+    """What a recurring draft should pull: the installment due on/after the draft date window."""
+    due = servicing.statement_due_date(loan, eff)
+    ad = servicing.amount_due(loan, due)
+    return ad["total"]
+
+
+def preview_debits(db, eff: date, include_all=False) -> list[dict]:
+    rows = []
+    auths = (db.query(AchAuthorization).join(Loan).filter(AchAuthorization.active.is_(True),
+                                                           AchAuthorization.recurring.is_(True),
+                                                           Loan.status == "active").all())
+    month_start = eff.replace(day=1)
+    for a in auths:
+        if not include_all and a.draft_day != eff.day:
+            continue
+        loan = a.loan
+        amt = a.fixed_amount if a.amount_mode == "fixed" else regular_amount(loan, eff)
+        dup = (db.query(AchEntry).join(AchBatch)
+               .filter(AchEntry.authorization_id == a.id, AchBatch.effective_date >= month_start,
+                       AchEntry.status.in_(["pending", "posted"])).first())
+        rows.append({"auth": a, "loan": loan, "amount": money(amt), "duplicate": dup is not None,
+                     "selected": amt > 0 and dup is None})
+    return rows
+
+
+def queued_entries(db, kind="debit"):
+    return db.query(AchEntry).filter(AchEntry.batch_id.is_(None), AchEntry.status == "queued",
+                                     AchEntry.kind == kind).all()
+
+
+def _file_modifier(db) -> str:
+    today = datetime.now().date()
+    n = sum(1 for b in db.query(AchBatch).all() if b.created_at and b.created_at.date() == today)
+    return (string.ascii_uppercase + string.digits)[n % 36]
+
+
+def _finalize(db, kind, eff, entries: list[AchEntry], actor, credit=False) -> AchBatch:
+    s = get_settings(db)
+    orig = originator(s, credit=credit)
+    nentries = []
+    for e in entries:
+        nentries.append(nacha.Entry(name=e.name, routing=e.routing, account=decrypt(e.account_enc),
+                                    account_type=e.account_type, amount=e.amount, direction=kind,
+                                    individual_id=(e.loan.loan_number if e.loan else f"INV{e.investor_id}"),
+                                    sec_code=e.sec_code, ref=e))
+    f = nacha.build(orig, nentries, eff, file_id_modifier=_file_modifier(db))
+    batch = AchBatch(kind=kind, effective_date=eff, content=f.text, entry_count=len(entries),
+                     total=sum((e.amount for e in entries), ZERO), created_by=actor,
+                     file_name=f"ACH_{kind.upper()}_{eff:%Y%m%d}_{datetime.now():%H%M%S}.txt")
+    db.add(batch)
+    db.flush()
+    for ne in nentries:
+        e = ne.ref
+        e.batch_id = batch.id
+        e.trace_number = ne.trace
+        e.status = "pending"
+    audit(db, actor, f"ach.{kind}_batch", "ach_batch", batch.id, f"{len(entries)} entries, {batch.total}")
+    return batch
+
+
+def create_debit_batch(db, eff: date, selections: list[tuple[int, Decimal]], queued_ids: list[int], actor) -> AchBatch:
+    entries = []
+    for auth_id, amt in selections:
+        a = db.get(AchAuthorization, auth_id)
+        if not a or amt <= 0:
+            continue
+        e = AchEntry(kind="debit", loan_id=a.loan_id, authorization_id=a.id, name=a.account_name,
+                     routing=a.routing, account_enc=a.account_enc, account_last4=a.account_last4,
+                     account_type=a.account_type, sec_code=a.sec_code, amount=money(amt), source="recurring")
+        db.add(e)
+        entries.append(e)
+    for qid in queued_ids:
+        e = db.get(AchEntry, qid)
+        if e and e.batch_id is None and e.status == "queued":
+            entries.append(e)
+    if not entries:
+        raise nacha.NachaError("Nothing selected")
+    db.flush()
+    for e in entries:
+        db.refresh(e)
+    return _finalize(db, "debit", eff, entries, actor)
+
+
+def settle_batch(db, batch: AchBatch, actor) -> int:
+    n = 0
+    for e in batch.entries:
+        if batch.kind == "debit" and e.status == "pending" and e.loan_id:
+            loan = db.get(Loan, e.loan_id)
+            t = servicing.post(db, loan, actor, type="payment", amount=e.amount, effective_date=batch.effective_date,
+                               method="ach", reference=e.trace_number, memo=f"ACH batch {batch.id}")
+            e.transaction_id = t.id
+            e.status = "posted"
+            n += 1
+            _receipt(db, loan, t)
+        elif batch.kind == "credit" and e.status == "pending":
+            e.status = "paid"
+            n += 1
+            trust.record(db, -e.amount, batch.effective_date, reference=e.trace_number, payee=e.name,
+                         memo=f"Investor distribution (ACH batch {batch.id})", investor_id=e.investor_id, actor=actor)
+    batch.status = "settled"
+    audit(db, actor, "ach.settle", "ach_batch", batch.id, f"{n} entries")
+    return n
+
+
+def _receipt(db, loan: Loan, t: Transaction):
+    s = get_settings(db)
+    if s.get("payment_receipts") != "1" or not loan.borrower.email:
+        return
+    body = (f"Hello {loan.borrower.name},\n\nWe received your payment of ${t.amount:,.2f} on "
+            f"{t.effective_date:%m/%d/%Y} for loan {loan.loan_number}.\n\nPrincipal: ${t.principal:,.2f}\n"
+            f"Interest: ${t.interest:,.2f}\nEscrow: ${t.escrow:,.2f}\nFees: ${t.late_fee + t.fees:,.2f}\n\n"
+            f"Remaining principal balance: ${loan.principal_balance:,.2f}\nNext payment due: "
+            f"{loan.next_due_date:%m/%d/%Y}\n\n{s['company_name']}\n{s['company_phone']}")
+    send_email(db, loan.borrower.email, f"Payment received — loan {loan.loan_number}", body, "receipt", loan.id)
+
+
+def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
+    if e.status == "returned":
+        return
+    loan = db.get(Loan, e.loan_id) if e.loan_id else None
+    if e.transaction_id and loan:
+        t = db.get(Transaction, e.transaction_id)
+        if t and not t.reversed:
+            servicing.reverse(db, loan, t, actor, f"ACH return {code} {RETURN_CODES.get(code, '')}")
+    e.status = "returned"
+    e.return_code = code
+    if loan and charge_fee:
+        fee = money(get_settings(db).get("nsf_fee") or 0)
+        if fee > 0:
+            servicing.post(db, loan, actor, type="fee", amount=fee, effective_date=date.today(),
+                           memo=f"Returned payment fee ({code})")
+    if code in ("R02", "R03", "R04", "R07", "R10", "R16", "R20", "R29") and e.authorization_id:
+        a = db.get(AchAuthorization, e.authorization_id)
+        if a:
+            a.active = False
+    if loan and loan.borrower.email:
+        s = get_settings(db)
+        send_email(db, loan.borrower.email, f"Returned payment — loan {loan.loan_number}",
+                   f"Hello {loan.borrower.name},\n\nYour ACH payment of ${e.amount:,.2f} was returned by your bank "
+                   f"({code}: {RETURN_CODES.get(code, 'returned')}). Please contact us to arrange payment.\n\n"
+                   f"{s['company_name']}\n{s['company_phone']}", "ach_return", loan.id)
+    audit(db, actor, "ach.return", "ach_entry", e.id, code)
+
+
+def pending_distributions(db) -> list[dict]:
+    rows = defaultdict(lambda: {"net": ZERO, "dists": []})
+    for d in db.query(Distribution).filter(Distribution.paid.is_(False)).all():
+        r = rows[d.investor_id]
+        r["net"] += d.net
+        r["dists"].append(d)
+    out = []
+    for inv_id, r in rows.items():
+        inv = db.get(Investor, inv_id)
+        out.append({"investor": inv, "net": r["net"], "dists": r["dists"],
+                    "has_bank": bool(inv.routing and inv.account_enc)})
+    return sorted(out, key=lambda x: x["investor"].name)
+
+
+def create_credit_batch(db, eff: date, investor_ids: list[int], actor) -> AchBatch:
+    entries = []
+    pend = {r["investor"].id: r for r in pending_distributions(db)}
+    for iid in investor_ids:
+        r = pend.get(iid)
+        if not r or r["net"] <= 0 or not r["has_bank"]:
+            continue
+        inv = r["investor"]
+        e = AchEntry(kind="credit", investor_id=inv.id, name=inv.name, routing=inv.routing,
+                     account_enc=inv.account_enc, account_last4=inv.account_last4, account_type=inv.account_type,
+                     sec_code="CCD", amount=r["net"], source="distribution")
+        db.add(e)
+        db.flush()
+        for d in r["dists"]:
+            d.paid = True
+            d.paid_date = eff
+            d.ach_entry_id = e.id
+        entries.append(e)
+    if not entries:
+        raise nacha.NachaError("No payable investors selected (need positive balance and bank info)")
+    return _finalize(db, "credit", eff, entries, actor, credit=True)
+
+
+def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, reference: str = ""):
+    total = ZERO
+    for d in db.query(Distribution).filter(Distribution.investor_id == investor_id, Distribution.paid.is_(False)):
+        d.paid = True
+        d.paid_date = paid_date
+        d.reference = reference or d.reference
+        total += d.net
+    inv = db.get(Investor, investor_id)
+    trust.record(db, -total, paid_date, reference=reference, payee=inv.name if inv else "",
+                 memo="Investor distribution (check/wire)", investor_id=investor_id, actor=actor)
+    audit(db, actor, "investor.paid_manual", "investor", investor_id, str(paid_date))

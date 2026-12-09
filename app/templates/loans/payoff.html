@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block content %}
+<h1>Payoff quote — loan {{ loan.loan_number }}</h1><div class="sub">{{ loan.borrower.name }}</div>
+<form class="row card" style="max-width:640px"><div class="field"><label>Payoff date</label><input type="date" name="on" value="{{ on }}"></div><div class="field" style="flex:0"><button class="btn secondary">Recalculate</button></div></form>
+<div class="card" style="max-width:640px"><dl class="kv">
+<dt>Principal balance</dt><dd>{{ q['items'].principal|usd }}</dd>
+<dt>Interest through {{ on|d }}</dt><dd>{{ q['items'].interest|usd }}</dd>
+<dt>Unpaid late charges</dt><dd>{{ q['items'].late_fees|usd }}</dd>
+<dt>Other fees</dt><dd>{{ q['items'].fees|usd }}</dd>
+<dt>Prepayment penalty</dt><dd>{{ q['items'].prepayment_penalty|usd }}</dd>
+<dt>Less escrow balance</dt><dd>{{ q['items'].escrow_credit|usd }}</dd>
+<dt>Less suspense / unapplied</dt><dd>{{ q['items'].suspense_credit|usd }}</dd>
+<dt style="font-weight:700;color:var(--ink)">Total to pay off</dt><dd style="font-weight:700">{{ q.total|usd }}</dd>
+<dt>Per diem after {{ on|d }}</dt><dd>{{ q.per_diem|usd }}</dd></dl>
+<div class="actions" style="margin-top:14px"><a class="btn" href="/loans/{{ loan.id }}/payoff.pdf?on={{ on }}" target="_blank">Payoff letter (PDF)</a><a class="btn secondary" href="/loans/{{ loan.id }}">Back to loan</a></div></div>
+{% endblock %}

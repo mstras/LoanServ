@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% block content %}
+<h1>Settings</h1>
+{% macro cb(key, label) %}<label style="font-weight:400;color:var(--ink);margin-bottom:6px"><input type="checkbox" name="{{ key }}" value="1" {{ 'checked' if s[key]=='1' }}> {{ label }}</label>{% endmacro %}
+<div class="card" id="company"><h3 style="margin-top:0">Company (appears on statements and letters)</h3>
+<form method="post" action="/settings"><input type="hidden" name="section" value="company">
+<div class="row"><div class="field"><label>Company name</label><input name="company_name" value="{{ s.company_name }}"></div><div class="field"><label>Phone</label><input name="company_phone" value="{{ s.company_phone }}"></div><div class="field"><label>Email</label><input name="company_email" value="{{ s.company_email }}"></div></div>
+<div class="row"><div class="field"><label>Company address (multi-line)</label><textarea name="company_address">{{ s.company_address }}</textarea></div><div class="field"><label>Remit payments to (if different)</label><textarea name="remit_address">{{ s.remit_address }}</textarea></div></div>
+<div class="field"><label>Statement message</label><textarea name="statement_message">{{ s.statement_message }}</textarea></div>
+<div class="row"><div class="field"><label>Returned payment (NSF) fee $</label><input name="nsf_fee" value="{{ s.nsf_fee }}"></div><div></div><div></div></div>
+<button class="btn">Save</button></form></div>
+
+<div class="card" id="nacha"><h3 style="margin-top:0">NACHA / ACH origination</h3>
+<p class="small muted">Get these values from your bank's ACH origination setup sheet. Immediate destination is usually your bank's routing number; immediate origin and company ID are often "1" + your EIN.</p>
+<form method="post" action="/settings"><input type="hidden" name="section" value="nacha"><input type="hidden" name="section_keys" value="nacha_balanced nacha_crlf">
+<div class="row"><div class="field"><label>Immediate destination (ODFI routing)</label><input name="nacha_immediate_destination" value="{{ s.nacha_immediate_destination }}" maxlength="9"></div><div class="field"><label>Destination name (bank)</label><input name="nacha_destination_name" value="{{ s.nacha_destination_name }}" maxlength="23"></div>
+<div class="field"><label>Immediate origin</label><input name="nacha_immediate_origin" value="{{ s.nacha_immediate_origin }}" maxlength="10"></div><div class="field"><label>Origin name</label><input name="nacha_origin_name" value="{{ s.nacha_origin_name }}" maxlength="23"></div></div>
+<div class="row"><div class="field"><label>Company name (16)</label><input name="nacha_company_name" value="{{ s.nacha_company_name }}" maxlength="16"></div><div class="field"><label>Company ID (10)</label><input name="nacha_company_id" value="{{ s.nacha_company_id }}" maxlength="10"></div>
+<div class="field"><label>Debit entry description (10)</label><input name="nacha_entry_description" value="{{ s.nacha_entry_description }}" maxlength="10"></div><div class="field"><label>Credit entry description (10)</label><input name="nacha_credit_description" value="{{ s.nacha_credit_description }}" maxlength="10"></div></div>
+{{ cb('nacha_balanced', 'Balanced file — add an offsetting entry to our settlement account (only if your bank requires it)') }}
+<div class="row"><div class="field"><label>Offset routing</label><input name="nacha_offset_routing" value="{{ s.nacha_offset_routing }}"></div><div class="field"><label>Offset account{% if s.nacha_offset_account_enc %} (on file){% endif %}</label><input name="nacha_offset_account" autocomplete="off"></div>
+<div class="field"><label>Offset account type</label><select name="nacha_offset_account_type"><option {{ 'selected' if s.nacha_offset_account_type=='checking' }}>checking</option><option {{ 'selected' if s.nacha_offset_account_type=='savings' }}>savings</option></select></div></div>
+{{ cb('nacha_crlf', 'Use Windows (CRLF) line endings') }}
+<button class="btn">Save</button></form></div>
+
+<div class="card" id="automation"><h3 style="margin-top:0">Automation &amp; borrower portal</h3>
+<form method="post" action="/settings"><input type="hidden" name="section" value="automation"><input type="hidden" name="section_keys" value="auto_statements payment_reminders late_notices payment_receipts portal_enabled portal_ach_enabled insurance_notices">
+{{ cb('auto_statements', 'Automatically generate and email statements each month') }}
+<div class="row" style="max-width:500px"><div class="field"><label>on day of month</label><input name="auto_statement_day" value="{{ s.auto_statement_day }}"></div></div>
+{{ cb('payment_reminders', 'Email payment reminders') }}<div class="row" style="max-width:500px"><div class="field"><label>days before due</label><input name="reminder_days" value="{{ s.reminder_days }}"></div></div>
+{{ cb('late_notices', 'Email a past-due notice when a late charge is assessed') }}
+{{ cb('payment_receipts', 'Email receipts for ACH payments') }}
+{{ cb('insurance_notices', 'Email borrower + agent when an insurance policy is about to expire') }}<div class="row" style="max-width:500px"><div class="field"><label>days before expiration</label><input name="insurance_lead_days" value="{{ s.insurance_lead_days }}"></div></div>
+{{ cb('portal_enabled', 'Borrower portal enabled (/portal)') }}
+{{ cb('portal_ach_enabled', 'Borrowers can schedule one-time ACH payments in the portal (WEB entries)') }}
+<button class="btn">Save</button></form>
+<form method="post" action="/settings/run-daily" style="margin-top:12px"><button class="btn secondary sm">Run nightly job now</button> <span class="small muted">Issues monthly daily-balance bills, assesses late charges, sends notices, reminders and insurance renewals.</span></form></div>
+
+<div class="card"><h3 style="margin-top:0">Email (SMTP)</h3>{% if smtp %}<p>Sending as <b>{{ smtp_from }}</b> via {{ smtp_host }}.</p>{% else %}<p class="flash warn">Not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM in the container environment.</p>{% endif %}</div>
+
+<div class="card" id="users"><h3 style="margin-top:0">Staff users</h3>
+<table><tr><th>Email</th><th>Name</th><th>Role</th><th>Active</th></tr>{% for u in users %}<tr><td>{{ u.email }}</td><td>{{ u.name }}</td><td>{{ u.role }}</td><td>{{ 'yes' if u.active else 'no' }}</td></tr>{% endfor %}</table>
+<form method="post" action="/settings/users" class="row" style="margin-top:12px"><div class="field"><label>Email (existing = update)</label><input name="email" type="email" required></div><div class="field"><label>Name</label><input name="name"></div>
+<div class="field"><label>Role</label><select name="role"><option value="staff">staff</option><option value="admin">admin</option><option value="readonly">read-only</option></select></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="new-password"></div>
+<div class="field" style="flex:0"><label>&nbsp;</label><label style="font-weight:400"><input type="checkbox" name="active" value="1" checked> active</label></div><div class="field" style="flex:0"><button class="btn">Save user</button></div></form></div>
+{% endblock %}

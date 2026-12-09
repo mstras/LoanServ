@@ -1,0 +1,34 @@
+<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
+<table class="two"><tr><td><h1>{{ s.company_name }}</h1><div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }} {{ s.company_email }}</div></td>
+<td style="text-align:right"><div class="big">Loan Statement</div><div>Statement date: {{ statement_date|d }}</div><div>Loan number: <b>{{ loan.loan_number }}</b></div></td></tr></table>
+<table class="two" style="margin-top:14px"><tr><td><div class="muted small">Borrower</div><b>{{ b.name }}</b>{% if b.co_borrower %}<br>{{ b.co_borrower }}{% endif %}<br>{% for l in b.address_lines %}{{ l }}<br>{% endfor %}
+{% if loan.collateral %}<div class="muted small" style="margin-top:6px">Property / collateral</div>{{ loan.collateral }}{% endif %}</td>
+<td><div class="box hl"><table><tr><td>Payment due date</td><td class="n"><b>{{ due_date|d }}</b></td></tr><tr><td>Amount due</td><td class="n big">{{ ad.total|usd }}</td></tr>
+<tr><td colspan="2" class="small">If received after {{ late_after|d }}, a late charge of {{ late_fee_if_late|usd }} may be assessed.</td></tr></table></div></td></tr></table>
+{% if days_delinquent %}<div class="box" style="margin-top:10px;border-color:#a8322d;color:#a8322d"><b>Delinquency notice:</b> your loan is {{ days_delinquent }} days past due. Past-due amount: {{ (ad.past_due_amount + ad.late_fees + ad.fees)|usd }}. Failure to bring your loan current may result in fees and further action. Please contact us{{ ' at ' ~ s.company_phone if s.company_phone }}.</div>{% endif %}
+<table class="two" style="margin-top:6px"><tr><td style="padding-right:10px">
+<h2>Explanation of amount due</h2><table>
+{% if ad.current %}<tr><td>Principal</td><td class="n">{{ ad.current.principal|usd }}</td></tr><tr><td>Interest</td><td class="n">{{ ad.current.interest|usd }}</td></tr>{% if ad.current.escrow %}<tr><td>Escrow (taxes &amp; insurance)</td><td class="n">{{ ad.current.escrow|usd }}</td></tr>{% endif %}
+<tr><td><b>Regular monthly payment</b></td><td class="n"><b>{{ ad.current.total|usd }}</b></td></tr>{% endif %}
+{% if ad.past_due_amount %}<tr><td>Past-due installments ({{ ad.past_due_installments|length }})</td><td class="n">{{ ad.past_due_amount|usd }}</td></tr>{% endif %}
+{% if ad.late_fees %}<tr><td>Unpaid late charges</td><td class="n">{{ ad.late_fees|usd }}</td></tr>{% endif %}
+{% if ad.fees %}<tr><td>Other fees</td><td class="n">{{ ad.fees|usd }}</td></tr>{% endif %}
+{% if ad.suspense %}<tr><td>Less unapplied funds</td><td class="n">-{{ ad.suspense|usd }}</td></tr>{% endif %}
+<tr class="tot"><td>Total amount due</td><td class="n">{{ ad.total|usd }}</td></tr></table></td>
+<td><h2>Account information</h2><table>
+<tr><td>Principal balance</td><td class="n">{{ loan.principal_balance|usd }}</td></tr><tr><td>Interest rate</td><td class="n">{{ loan.note_rate|pct }}</td></tr>
+<tr><td>Maturity date</td><td class="n">{{ loan.maturity_date|d }}</td></tr>{% if loan.escrow_payment or loan.escrow_balance %}<tr><td>Escrow balance</td><td class="n">{{ loan.escrow_balance|usd }}</td></tr>{% endif %}
+{% if loan.suspense_balance %}<tr><td>Unapplied funds</td><td class="n">{{ loan.suspense_balance|usd }}</td></tr>{% endif %}
+<tr><td>Interest paid year to date</td><td class="n">{{ ytd.interest|usd }}</td></tr><tr><td>Principal paid year to date</td><td class="n">{{ ytd.principal|usd }}</td></tr>
+{% if ytd.escrow %}<tr><td>Escrow paid year to date</td><td class="n">{{ ytd.escrow|usd }}</td></tr>{% endif %}</table></td></tr></table>
+<h2>Transaction activity {{ period_start|d }} – {{ statement_date|d }}</h2>
+<table><tr><th>Date</th><th>Description</th><th class="n">Total</th><th class="n">Principal</th><th class="n">Interest</th><th class="n">Escrow</th><th class="n">Fees</th><th class="n">Unapplied</th></tr>
+{% for t in activity %}<tr><td>{{ t.effective_date|d }}</td><td>{{ t.type.replace('_',' ')|capitalize }}{% if t.reversed %} (reversed){% endif %}{% if t.memo and t.type != 'payment' %} — {{ t.memo }}{% endif %}</td>
+<td class="n">{{ t.amount|usd }}</td><td class="n">{{ t.principal|usd(true) }}</td><td class="n">{{ t.interest|usd(true) }}</td><td class="n">{{ t.escrow|usd(true) }}</td><td class="n">{{ (t.late_fee + t.fees)|usd(true) }}</td><td class="n">{{ t.suspense|usd(true) }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No activity this period.</td></tr>{% endfor %}</table>
+{% if s.statement_message %}<p style="margin-top:12px">{{ s.statement_message }}</p>{% endif %}
+<div class="coupon"><table class="two"><tr><td><b>{{ s.company_name }}</b><br><span class="small">Remit to:<br>{{ (s.remit_address or s.company_address)|replace('\n','<br>')|safe }}</span><br><br><span class="small muted">Please return this portion with your payment. Make checks payable to {{ s.company_name }} and write your loan number on the check.</span></td>
+<td><table><tr><td>Loan number</td><td class="n"><b>{{ loan.loan_number }}</b></td></tr><tr><td>Borrower</td><td class="n">{{ b.name }}</td></tr><tr><td>Due date</td><td class="n">{{ due_date|d }}</td></tr>
+<tr><td>Amount due</td><td class="n"><b>{{ ad.total|usd }}</b></td></tr><tr><td>After {{ late_after|d }} pay</td><td class="n">{{ (ad.total + late_fee_if_late)|usd }}</td></tr>
+<tr><td>Additional principal</td><td class="n">$ __________</td></tr><tr><td>Total enclosed</td><td class="n">$ __________</td></tr></table></td></tr></table></div>
+</body></html>

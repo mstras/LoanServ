@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<h1>Draws</h1><div class="sub">Construction and rehab draw requests across the portfolio.</div>
+<h2>Awaiting decision</h2><div class="tablewrap"><table><tr><th>Loan</th><th>#</th><th>Requested</th><th class="n">Amount</th><th>Lines</th><th>Status</th></tr>
+{% for r in pending %}<tr><td><a href="/loans/{{ r.loan_id }}?tab=draws">{{ r.loan.loan_number }}</a> {{ r.loan.borrower.name }}</td><td>{{ r.number }}</td><td>{{ r.requested_date|d }} <span class="small muted">({{ (today - r.requested_date).days }}d)</span></td><td class="n">{{ r.amount|usd }}</td>
+<td class="small">{% for a in r.allocations %}{{ a.line.category }} {{ a.amount|usd }}{{ ', ' if not loop.last }}{% endfor %}</td><td><span class="badge warn">{{ r.status }}</span></td></tr>
+{% else %}<tr><td colspan="6" class="muted">No pending draws.</td></tr>{% endfor %}</table></div>
+<h2>Open facilities</h2><div class="tablewrap"><table><tr><th>Loan</th><th class="n">Commitment</th><th class="n">Advanced</th><th class="n">Holdback</th><th class="n">Budget remaining</th></tr>
+{% for f in facilities %}<tr><td><a href="/loans/{{ f.loan.id }}?tab=draws">{{ f.loan.loan_number }}</a> {{ f.loan.borrower.name }}</td><td class="n">{{ f.loan.commitment|usd }}</td><td class="n">{{ f.drawn|usd }}</td><td class="n">{{ f.holdback|usd }}</td><td class="n">{{ f.budget.remaining|usd }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No loans with a commitment.</td></tr>{% endfor %}</table></div>
+<h2>Recently funded</h2><div class="tablewrap"><table><tr><th>Funded</th><th>Loan</th><th>#</th><th class="n">Amount</th></tr>
+{% for r in recent %}<tr><td>{{ r.funded_date|d }}</td><td><a href="/loans/{{ r.loan_id }}?tab=draws">{{ r.loan.loan_number }}</a></td><td>{{ r.number }}</td><td class="n">{{ r.amount|usd }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

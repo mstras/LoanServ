@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><h1>Borrowers</h1><div class="actions"><form><input name="q" value="{{ q }}" placeholder="Search name or email"></form><a class="btn" href="/borrowers/new">New borrower</a></div></div>
+<div class="tablewrap"><table><tr><th>Name</th><th>Email</th><th>Phone</th><th>Loans</th><th>Portal</th></tr>
+{% for b in borrowers %}<tr><td><a href="/borrowers/{{ b.id }}">{{ b.name }}</a>{% if b.co_borrower %} <span class="muted">& {{ b.co_borrower }}</span>{% endif %}</td><td>{{ b.email }}</td><td>{{ b.phone }}</td>
+<td>{% for l in b.loans %}<a href="/loans/{{ l.id }}">{{ l.loan_number }}</a> {% endfor %}</td><td>{% if b.portal_password_hash %}<span class="badge ok">active</span>{% elif b.portal_invite_token %}<span class="badge warn">invited</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No borrowers yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

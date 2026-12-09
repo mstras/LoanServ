@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><div><h1>Portfolio</h1><div class="sub">{{ today|d('%A, %B %-d, %Y') }}</div></div>
+<div class="actions"><a class="btn" href="/loans/new">Board a loan</a><a class="btn secondary" href="/ach">Build ACH file</a></div></div>
+<div class="grid g4">
+ <div class="card stat"><div class="label">Active loans</div><div class="value">{{ active|length }}</div></div>
+ <div class="card stat"><div class="label">Unpaid principal</div><div class="value">{{ upb|usd }}</div></div>
+ <div class="card stat"><div class="label">Weighted avg rate</div><div class="value">{{ wac|pct(3) }}</div></div>
+ <div class="card stat"><div class="label">Collected this month</div><div class="value">{{ collected|usd }}</div><div class="small muted">{{ pay_count }} payments</div></div>
+</div>
+<div class="grid g5">
+ {% for k, items in buckets.items() %}
+ <div class="card stat"><div class="label">{{ k }}{% if k != 'Current' %} days{% endif %}</div>
+ <div class="value sm" style="{% if k != 'Current' and items %}color:var(--err){% endif %}">{{ items|length }}</div>
+ <div class="small muted">{{ items|sum(attribute='0.principal_balance')|usd }}</div></div>
+ {% endfor %}
+</div>
+<div class="grid g2">
+<div>
+<h2>Due in the next 14 days</h2>
+<div class="tablewrap"><table><tr><th>Loan</th><th>Borrower</th><th>Due</th><th class="n">Installment</th></tr>
+{% for l in due_soon %}<tr><td><a href="/loans/{{ l.id }}">{{ l.loan_number }}</a></td><td>{{ l.borrower.name }}</td><td>{{ l.next_due_date|d }}</td><td class="n">{{ (l.pi_payment + l.escrow_payment)|usd }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">Nothing due.</td></tr>{% endfor %}</table></div>
+<h2>Delinquent</h2>
+<div class="tablewrap"><table><tr><th>Loan</th><th>Borrower</th><th>Due since</th><th class="n">Days</th></tr>
+{% for k, items in buckets.items() if k != 'Current' %}{% for l, d in items %}<tr><td><a href="/loans/{{ l.id }}">{{ l.loan_number }}</a></td><td>{{ l.borrower.name }}</td><td>{{ l.next_due_date|d }}</td><td class="n">{{ d }}</td></tr>{% endfor %}{% endfor %}
+</table></div>
+</div>
+<div>
+<h2>Work queue</h2>
+<div class="card"><dl class="kv">
+<dt>Portal payments waiting for a NACHA file</dt><dd><a href="/ach">{{ queued }}</a></dd>
+<dt>ACH files awaiting settlement</dt><dd><a href="/ach">{{ open_batches }}</a></dd>
+<dt>Undistributed investor funds</dt><dd><a href="/ach/distributions">{{ undistributed|usd }}</a></dd>
+<dt>Draw requests awaiting decision</dt><dd><a href="/draws">{{ draws_pending }}</a></dd>
+<dt>Insurance expired / expiring (30 days)</dt><dd><a href="/reports/insurance">{{ ins_due }}</a></dd>
+<dt>Loans maturing within 90 days</dt><dd><a href="/reports/maturity">{{ maturing|length }}</a></dd>
+</dl></div>
+<h2>Escrow items due (45 days)</h2>
+<div class="tablewrap"><table><tr><th>Due</th><th>Loan</th><th>Payee</th><th class="n">Amount</th></tr>
+{% for i in escrow_due %}<tr><td>{{ i.next_due|d }}</td><td><a href="/loans/{{ i.loan_id }}?tab=escrow">{{ i.loan.loan_number }}</a></td><td>{{ i.kind }} — {{ i.payee }}</td><td class="n">{{ i.amount|usd }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</table></div>
+<h2>Recent payments</h2>
+<div class="tablewrap"><table><tr><th>Date</th><th>Loan</th><th>Method</th><th class="n">Amount</th></tr>
+{% for t in recent %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td><a href="/loans/{{ t.loan_id }}?tab=ledger">{{ t.loan.loan_number }}</a></td><td>{{ t.method }}</td><td class="n">{{ t.amount|usd }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">No payments yet.</td></tr>{% endfor %}</table></div>
+</div></div>
+{% endblock %}

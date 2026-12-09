@@ -1,0 +1,83 @@
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from fastapi import Depends, Request
+from fastapi.responses import RedirectResponse
+
+from .db import get_db
+from .models import Borrower, User
+from .templating import templates
+
+
+class LoginRequired(Exception):
+    def __init__(self, portal=False):
+        self.portal = portal
+
+
+class Forbidden(Exception):
+    pass
+
+
+def current_user(request: Request, db=Depends(get_db)) -> User:
+    uid = request.session.get("uid")
+    user = db.get(User, uid) if uid else None
+    if not user or not user.active:
+        raise LoginRequired()
+    if request.method == "POST" and user.role == "readonly":
+        raise Forbidden()
+    request.state.user = user
+    return user
+
+
+def admin_only(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise Forbidden()
+    return user
+
+
+def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
+    bid = request.session.get("borrower_id")
+    b = db.get(Borrower, bid) if bid else None
+    if not b:
+        raise LoginRequired(portal=True)
+    return b
+
+
+def flash(request: Request, msg: str, kind: str = "ok"):
+    request.session.setdefault("flash", []).append([kind, msg])
+
+
+def render(request: Request, name: str, **ctx):
+    msgs = request.session.pop("flash", [])
+    return templates.TemplateResponse(request, name, {"flashes": msgs, "user": getattr(request.state, "user", None),
+                                                      **ctx})
+
+
+def redirect(url: str):
+    return RedirectResponse(url, status_code=303)
+
+
+# form parsing helpers
+def fdec(v, default="0") -> Decimal:
+    v = (v or "").replace(",", "").replace("$", "").strip()
+    try:
+        return Decimal(v or default)
+    except InvalidOperation:
+        raise ValueError(f"'{v}' is not a number")
+
+
+def fpct(v, default="0") -> Decimal:
+    """Percent entered as 10.5 -> 0.105"""
+    return fdec((v or "").replace("%", ""), default) / 100
+
+
+def fdate(v, default: date | None = None) -> date | None:
+    v = (v or "").strip()
+    if not v:
+        return default
+    return date.fromisoformat(v)
+
+
+def fint(v, default=0) -> int:
+    v = (v or "").strip()
+    return int(v) if v else default

@@ -1,0 +1,174 @@
+"""Borrower self-service portal."""
+from datetime import date, timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
+
+from ..db import get_db, money
+from ..deps import fdate, fdec, flash, portal_borrower, redirect, render
+from ..models import AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
+from ..security import check_password, encrypt, hash_password
+from ..services import nacha, servicing
+from ..services.common import audit, get_settings
+
+router = APIRouter(prefix="/portal")
+
+
+def _enabled(db):
+    if get_settings(db).get("portal_enabled") != "1":
+        raise HTTPException(404)
+
+
+def _own_loan(db, b: Borrower, loan_id: int) -> Loan:
+    loan = db.get(Loan, loan_id)
+    if not loan or loan.borrower_id != b.id:
+        raise HTTPException(404)
+    return loan
+
+
+@router.get("/login")
+def login_page(request: Request, db=Depends(get_db)):
+    _enabled(db)
+    return render(request, "portal/login.html", s=get_settings(db), error="")
+
+
+@router.post("/login")
+async def login(request: Request, db=Depends(get_db)):
+    _enabled(db)
+    f = await request.form()
+    email = (f.get("email") or "").strip().lower()
+    b = db.query(Borrower).filter(Borrower.email.ilike(email)).first() if email else None
+    if not b or not check_password(f.get("password") or "", b.portal_password_hash):
+        audit(db, f"portal:{email}", "portal.login_failed")
+        db.commit()
+        return render(request, "portal/login.html", s=get_settings(db), error="Invalid email or password")
+    request.session.clear()
+    request.session["borrower_id"] = b.id
+    audit(db, f"portal:{b.email}", "portal.login", "borrower", b.id)
+    db.commit()
+    return redirect("/portal")
+
+
+@router.get("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return redirect("/portal/login")
+
+
+@router.get("/invite/{tok}")
+def invite(request: Request, tok: str, db=Depends(get_db)):
+    _enabled(db)
+    b = db.query(Borrower).filter(Borrower.portal_invite_token == tok).first() if len(tok) > 20 else None
+    if not b:
+        raise HTTPException(404)
+    return render(request, "portal/invite.html", s=get_settings(db), b=b, tok=tok, error="")
+
+
+@router.post("/invite/{tok}")
+async def accept_invite(request: Request, tok: str, db=Depends(get_db)):
+    b = db.query(Borrower).filter(Borrower.portal_invite_token == tok).first() if len(tok) > 20 else None
+    if not b:
+        raise HTTPException(404)
+    f = await request.form()
+    pw = f.get("password") or ""
+    if len(pw) < 10 or pw != f.get("confirm"):
+        return render(request, "portal/invite.html", s=get_settings(db), b=b, tok=tok,
+                      error="Passwords must match and be at least 10 characters")
+    b.portal_password_hash = hash_password(pw)
+    b.portal_invite_token = ""
+    audit(db, f"portal:{b.email}", "portal.password_set", "borrower", b.id)
+    db.commit()
+    request.session.clear()
+    request.session["borrower_id"] = b.id
+    return redirect("/portal")
+
+
+@router.get("")
+def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
+    today = date.today()
+    loans = []
+    for loan in b.loans:
+        if loan.status not in ("active", "paid_off"):
+            continue
+        due = servicing.statement_due_date(loan, today) if loan.status == "active" else None
+        ad = servicing.amount_due(loan, due) if due else None
+        txns = (db.query(Transaction).filter(Transaction.loan_id == loan.id, Transaction.type == "payment")
+                .order_by(Transaction.effective_date.desc()).limit(24).all())
+        stmts = (db.query(Statement).filter(Statement.loan_id == loan.id)
+                 .order_by(Statement.statement_date.desc()).limit(24).all())
+        auths = [a for a in loan.ach_authorizations if a.active]
+        pending = (db.query(AchEntry).filter(AchEntry.loan_id == loan.id, AchEntry.status.in_(["queued", "pending"]))
+                   .all())
+        loans.append({"loan": loan, "ad": ad, "due": due, "txns": txns, "stmts": stmts, "auths": auths,
+                      "pending": pending, "payoff": servicing.payoff_quote(loan, today) if loan.status == "active" else None})
+    return render(request, "portal/home.html", s=get_settings(db), b=b, loans=loans, today=today)
+
+
+@router.get("/statements/{sid}.pdf")
+def statement(sid: int, db=Depends(get_db), b=Depends(portal_borrower)):
+    st = db.get(Statement, sid)
+    if not st or st.loan.borrower_id != b.id:
+        raise HTTPException(404)
+    return Response(Path(st.pdf_path).read_bytes(), media_type="application/pdf")
+
+
+@router.post("/loans/{loan_id}/pay")
+async def pay(request: Request, loan_id: int, db=Depends(get_db), b=Depends(portal_borrower)):
+    s = get_settings(db)
+    if s.get("portal_ach_enabled") != "1":
+        raise HTTPException(404)
+    loan = _own_loan(db, b, loan_id)
+    f = await request.form()
+    try:
+        amt = money(fdec(f.get("amount")))
+        if amt <= 0 or amt > 1_000_000:
+            raise ValueError("Enter a valid amount")
+        req_date = fdate(f.get("date"), date.today())
+        if req_date < date.today() or req_date > date.today() + timedelta(days=60):
+            raise ValueError("Choose a date between today and 60 days out")
+        if f.get("agree") != "1":
+            raise ValueError("You must authorize the debit")
+        auth_id = int(f.get("auth_id") or 0)
+        if auth_id:
+            a = db.get(AchAuthorization, auth_id)
+            if not a or a.loan_id != loan.id or not a.active:
+                raise ValueError("Bank account not found")
+        else:
+            routing = (f.get("routing") or "").strip()
+            acct = (f.get("account") or "").strip()
+            if not nacha.valid_routing(routing):
+                raise ValueError("That routing number is not valid")
+            if not acct.isalnum() or len(acct) > 17 or acct != (f.get("account2") or "").strip():
+                raise ValueError("Account numbers must match (up to 17 digits)")
+            a = AchAuthorization(loan_id=loan.id, account_name=(f.get("account_name") or b.name)[:100], routing=routing,
+                                 account_enc=encrypt(acct), account_last4=acct[-4:],
+                                 account_type=f.get("account_type") or "checking", recurring=False, sec_code="WEB",
+                                 authorized_via=f"portal {request.client.host if request.client else ''}")
+            db.add(a)
+            db.flush()
+        e = AchEntry(kind="debit", loan_id=loan.id, authorization_id=a.id, name=a.account_name, routing=a.routing,
+                     account_enc=a.account_enc, account_last4=a.account_last4, account_type=a.account_type,
+                     sec_code="WEB", amount=amt, requested_date=req_date, source="portal")
+        db.add(e)
+        audit(db, f"portal:{b.email}", "portal.payment_request", "loan", loan.id, f"{amt} on {req_date}")
+        db.commit()
+        flash(request, f"Payment of ${amt:,.2f} scheduled from account ending {a.account_last4} for {req_date:%m/%d/%Y}.")
+    except Exception as ex:  # noqa: BLE001
+        db.rollback()
+        flash(request, str(ex), "err")
+    return redirect("/portal")
+
+
+@router.post("/password")
+async def change_password(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
+    f = await request.form()
+    if not check_password(f.get("current") or "", b.portal_password_hash):
+        flash(request, "Current password is incorrect", "err")
+    elif len(f.get("new") or "") < 10:
+        flash(request, "New password must be at least 10 characters", "err")
+    else:
+        b.portal_password_hash = hash_password(f["new"])
+        db.commit()
+        flash(request, "Password changed")
+    return redirect("/portal")

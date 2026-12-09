@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><h1>Investors</h1><a class="btn" href="/investors/new">New investor</a></div>
+<div class="tablewrap"><table><tr><th>Investor</th><th>Email</th><th class="n">Active loans</th><th class="n">Funded principal</th><th class="n">Undistributed</th></tr>
+{% for r in rows %}<tr><td><a href="/investors/{{ r.i.id }}">{{ r.i.name }}</a></td><td>{{ r.i.email }}</td><td class="n">{{ r.loans }}</td><td class="n">{{ r.share|usd }}</td><td class="n">{{ r.owed|usd }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No investors yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

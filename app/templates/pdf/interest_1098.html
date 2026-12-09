@@ -1,0 +1,13 @@
+<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
+<h1>{{ s.company_name }}</h1><div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }}</div>
+<h2 style="margin-top:20px">{{ year }} Interest Statement — Loan {{ loan.loan_number }}</h2>
+<p>{{ b.name }}<br>{% for l in b.address_lines %}{{ l }}<br>{% endfor %}{% if b.tin_last4 %}TIN: ***-**-{{ b.tin_last4 }}{% endif %}</p>
+<table style="width:75%"><tr><td>Interest received from payer/borrower (1098 Box 1)</td><td class="n"><b>{{ y.interest|usd }}</b></td></tr>
+<tr><td>Outstanding principal as of January 1, {{ year }} (Box 2)</td><td class="n">{{ outstanding|usd }}</td></tr>
+<tr><td>Loan origination date (Box 3)</td><td class="n">{{ loan.funding_date|d }}</td></tr>
+<tr><td>Principal paid in {{ year }}</td><td class="n">{{ y.principal|usd }}</td></tr>
+<tr><td>Escrow deposits in {{ year }}</td><td class="n">{{ y.escrow|usd }}</td></tr>
+<tr><td>Late charges and fees paid in {{ year }}</td><td class="n">{{ y.fees|usd }}</td></tr>
+{% if loan.collateral %}<tr><td>Property securing the loan (Box 8)</td><td class="n">{{ loan.collateral }}</td></tr>{% endif %}</table>
+<p class="small muted" style="margin-top:20px">This is an annual statement of interest received for your records. It is not an official IRS form. Consult your tax advisor regarding deductibility.</p>
+</body></html>

@@ -1,0 +1,24 @@
+services:
+  loanserv:
+    image: ghcr.io/mstras/loanserv:latest
+    # build: .            # or build locally
+    container_name: loanserv
+    restart: unless-stopped
+    ports:
+      - "8085:8080"
+    env_file: .env
+    volumes:
+      - /mnt/two/Containers/loanserv/data:/data
+    depends_on:
+      - loanserv-db
+
+  loanserv-db:
+    image: postgres:16-alpine
+    container_name: loanserv-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: loanserv
+      POSTGRES_USER: loanserv
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - /mnt/two/Containers/loanserv/postgres:/var/lib/postgresql/data

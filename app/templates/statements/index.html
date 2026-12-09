@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<h1>Billing statements</h1><div class="sub">Generate PDF statements for every active loan and email them to borrowers. Statements also appear in the borrower portal.</div>
+{% if not smtp %}<div class="flash warn">SMTP is not configured — statements will be generated but not emailed. Set SMTP_* environment variables.</div>{% endif %}
+<form method="post" action="/statements/run" class="card row" onsubmit="return confirm('Generate statements for {{ active }} active loans?')">
+<div class="field"><label>Statement date</label><input type="date" name="statement_date" value="{{ today }}"></div>
+<div class="field"><label>&nbsp;</label><label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="email" value="1" checked> Email borrowers who opted in</label></div>
+<div class="field" style="flex:0"><button class="btn">Run for {{ active }} active loans</button></div></form>
+<div class="tablewrap"><table><tr><th>Created</th><th>Loan</th><th>Borrower</th><th>Statement date</th><th>Due</th><th class="n">Amount due</th><th>Email</th></tr>
+{% for st in recent %}<tr><td class="small">{{ st.created_at|d('%m/%d %H:%M') }}</td><td><a href="/loans/{{ st.loan_id }}?tab=statements">{{ st.loan.loan_number }}</a></td><td>{{ st.loan.borrower.name }}</td>
+<td><a target="_blank" href="/loans/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td>
+<td>{% if st.emailed_at %}<span class="badge ok">sent</span>{% elif st.email_error %}<span class="badge err" title="{{ st.email_error }}">{{ st.email_error[:40] }}</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No statements yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

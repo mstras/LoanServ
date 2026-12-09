@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><h1>Loans</h1><div class="actions">
+<form class="row" style="gap:6px"><select name="status" onchange="this.form.submit()">{% for s in ['active','paid_off','archived','charged_off','inactive','all'] %}<option {{ 'selected' if s==status }}>{{ s }}</option>{% endfor %}</select>
+<input name="q" value="{{ q }}" placeholder="Search loan #, borrower, collateral"></form>
+<a class="btn" href="/loans/new">Board a loan</a></div></div>
+<div class="tablewrap"><table><tr><th>Loan</th><th>Borrower</th><th>Type</th><th class="n">Rate</th><th class="n">Principal</th><th class="n">Payment</th><th>Next due</th><th>Maturity</th><th>Status</th></tr>
+{% for l in loans %}<tr><td><a href="/loans/{{ l.id }}">{{ l.loan_number }}</a></td><td>{{ l.borrower.name }}</td><td>{{ l.loan_type }}</td><td class="n">{{ l.note_rate|pct }}</td>
+<td class="n">{{ l.principal_balance|usd }}</td><td class="n">{{ (l.pi_payment + l.escrow_payment)|usd }}</td><td>{{ l.next_due_date|d }}</td><td>{{ l.maturity_date|d }}</td>
+<td>{% set d = dq[l.id] %}{% if l.status != 'active' %}<span class="badge">{{ l.status.replace('_',' ') }}</span>{% if l.source=='tmo' %} <span class="badge blue">TMO</span>{% endif %}{% elif d == 0 %}<span class="badge ok">current</span>{% elif d < 30 %}<span class="badge warn">{{ d }}d late</span>{% else %}<span class="badge err">{{ d }}d late</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="9" class="muted">No loans.</td></tr>{% endfor %}
+<tr class="total"><td colspan="4">{{ loans|length }} loans</td><td class="n">{{ loans|sum(attribute='principal_balance')|usd }}</td><td colspan="4"></td></tr></table></div>
+{% endblock %}

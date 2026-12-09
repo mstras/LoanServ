@@ -1,0 +1,10 @@
+<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
+<table class="two"><tr><td><h1>{{ s.company_name }}</h1><div class="small">{{ s.company_address|replace('\n','<br>')|safe }}</div></td><td style="text-align:right"><div class="big">Investor Statement</div>{{ start|d }} – {{ end|d }}</td></tr></table>
+<p><b>{{ inv.name }}</b><br>{{ inv.address1 }}<br>{{ inv.city }} {{ inv.state }} {{ inv.zip }}</p>
+<h2>Summary</h2><table style="width:60%"><tr><td>Principal collected</td><td class="n">{{ totals.principal|usd }}</td></tr><tr><td>Interest collected</td><td class="n">{{ totals.interest|usd }}</td></tr>
+{% if totals.other %}<tr><td>Late charges &amp; other</td><td class="n">{{ totals.other|usd }}</td></tr>{% endif %}<tr><td>Less servicing fees</td><td class="n">-{{ totals.servicing_fee|usd }}</td></tr><tr class="tot"><td>Net to investor</td><td class="n">{{ totals.net|usd }}</td></tr></table>
+<h2>Holdings</h2><table><tr><th>Loan</th><th>Borrower</th><th class="n">Your rate</th><th class="n">Ownership</th><th class="n">Loan balance</th><th class="n">Your principal</th><th>Next due</th></tr>
+{% for h in holdings %}<tr><td>{{ h.loan.loan_number }}</td><td>{{ h.loan.borrower.name }}</td><td class="n">{{ h.rate|pct }}</td><td class="n">{{ h.pct|pct(2) }}</td><td class="n">{{ h.loan.principal_balance|usd }}</td><td class="n">{{ h.share|usd }}</td><td>{{ h.loan.next_due_date|d }}</td></tr>{% endfor %}</table>
+<h2>Activity</h2><table><tr><th>Date</th><th>Loan</th><th class="n">Principal</th><th class="n">Interest</th><th class="n">Other</th><th class="n">Servicing fee</th><th class="n">Net</th><th>Paid</th></tr>
+{% for d in dists %}<tr><td>{{ d.effective_date|d }}</td><td>{{ d.loan.loan_number if d.loan else d.code }}</td><td class="n">{{ d.principal|usd }}</td><td class="n">{{ d.interest|usd }}</td><td class="n">{{ d.other|usd(true) }}</td><td class="n">{{ d.servicing_fee|usd }}</td><td class="n">{{ d.net|usd }}</td><td>{{ d.paid_date|d }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No activity in this period.</td></tr>{% endfor %}</table></body></html>

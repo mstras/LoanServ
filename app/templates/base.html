@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}LoanServ{% endblock %}</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><div class="layout">
+<nav class="side">
+  <div class="logo">Loan<span>Serv</span></div>
+  {% set p = request.url.path %}
+  <a href="/" class="{{ 'on' if p == '/' }}">Dashboard</a>
+  <a href="/loans" class="{{ 'on' if p.startswith('/loans') }}">Loans</a>
+  <a href="/borrowers" class="{{ 'on' if p.startswith('/borrowers') }}">Borrowers</a>
+  <a href="/draws" class="{{ 'on' if p.startswith('/draws') }}">Draws</a>
+  <a href="/ach" class="{{ 'on' if p.startswith('/ach') and not p.startswith('/ach/distributions') }}">ACH / NACHA</a>
+  <a href="/statements" class="{{ 'on' if p.startswith('/statements') }}">Statements</a>
+  <a href="/investors" class="{{ 'on' if p.startswith('/investors') }}">Investors</a>
+  <a href="/ach/distributions" class="{{ 'on' if p.startswith('/ach/distributions') }}">Distributions</a>
+  <a href="/trust" class="{{ 'on' if p.startswith('/trust') }}">Trust account</a>
+  <a href="/reports" class="{{ 'on' if p.startswith('/reports') }}">Reports</a>
+  {% if user and user.role == 'admin' %}<a href="/settings" class="{{ 'on' if p == '/settings' }}">Settings</a><a href="/settings/import" class="{{ 'on' if p.startswith('/settings/import') }}">Import from TMO</a>{% endif %}
+  <div class="sep"></div>
+  {% if user %}<div class="who">{{ user.email }}</div><a href="/logout">Sign out</a>{% endif %}
+</nav>
+<main>
+{% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
+{% block content %}{% endblock %}
+</main></div></body></html>

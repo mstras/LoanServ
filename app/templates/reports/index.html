@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block content %}
+<h1>Reports</h1>
+<div class="grid g3">
+<a class="card" href="/reports/trial-balance"><b>Trial balance</b><div class="muted small">Every active loan's principal, accrued interest, escrow, suspense and fees.</div></a>
+<a class="card" href="/reports/delinquency"><b>Delinquency</b><div class="muted small">Aging buckets with past-due amounts and contact info.</div></a>
+<a class="card" href="/reports/payments"><b>Payment register</b><div class="muted small">Payments by date range with allocation, for bank reconciliation.</div></a>
+<a class="card" href="/reports/1098?year={{ year }}"><b>Interest received / 1098 data ({{ year }})</b><div class="muted small">Box 1–3 & 8 data, CSV for e-filing, per-loan PDFs.</div></a>
+<a class="card" href="/reports/1099?year={{ year }}"><b>1099-INT for investors ({{ year }})</b><div class="muted small">Interest paid to each investor, CSV for e-filing, recipient PDFs.</div></a>
+<a class="card" href="/reports/insurance"><b>Insurance expiring</b><div class="muted small">Policies expired or expiring in the next 30 days.</div></a>
+<a class="card" href="/trust"><b>Trust account</b><div class="muted small">Custodial ledger and bank reconciliation.</div></a>
+<a class="card" href="/reports/escrow"><b>Escrow items</b><div class="muted small">Tax and insurance disbursements by due date.</div></a>
+<a class="card" href="/reports/maturity"><b>Maturity schedule</b><div class="muted small">Upcoming maturities and balloons.</div></a>
+<a class="card" href="/reports/audit"><b>Audit trail</b><div class="muted small">Every change, who made it, and when.</div></a>
+<a class="card" href="/reports/email"><b>Email log</b><div class="muted small">Statements, notices, receipts and failures.</div></a>
+<a class="card" href="/ach/distributions"><b>Investor remittance</b><div class="muted small">Undistributed investor funds.</div></a>
+</div>
+{% endblock %}

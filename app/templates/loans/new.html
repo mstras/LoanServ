@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% block content %}
+<h1>Board a loan</h1><div class="sub">Set up a new origination, or transfer in an existing loan mid-life with its current balances.</div>
+<form method="post" action="/loans/new">
+<div class="card"><h3 style="margin-top:0">Borrower</h3>
+<div class="row"><div class="field"><label>Existing borrower</label><select name="borrower_id"><option value="">— new borrower —</option>
+{% for b in borrowers %}<option value="{{ b.id }}" {{ 'selected' if b.id == borrower_id }}>{{ b.name }}</option>{% endfor %}</select></div>
+<div class="field"><label>New borrower name</label><input name="b_name"></div><div class="field"><label>Email</label><input name="b_email" type="email"></div><div class="field"><label>Phone</label><input name="b_phone"></div></div>
+<div class="row"><div class="field"><label>Address</label><input name="b_address1"></div><div class="field"><label>City</label><input name="b_city"></div><div class="field" style="max-width:90px"><label>State</label><input name="b_state"></div><div class="field" style="max-width:120px"><label>ZIP</label><input name="b_zip"></div></div>
+</div>
+<div class="card"><h3 style="margin-top:0">Terms</h3>
+<div class="row"><div class="field"><label>Loan number</label><input name="loan_number" value="{{ suggested }}" required></div>
+<div class="field"><label>Loan type</label><select name="loan_type">{% for t in ['Commercial','Business','Residential','Construction','Bridge','Equipment','Line of credit','Other'] %}<option>{{ t }}</option>{% endfor %}</select></div>
+<div class="field"><label>Original principal ($)</label><input name="original_principal" required></div>
+<div class="field"><label>Note rate (%)</label><input name="note_rate" required placeholder="10.5"></div></div>
+<div class="row"><div class="field"><label>Payment type</label><select name="amort_type"><option value="amortizing">Amortizing (P&amp;I)</option><option value="interest_only">Interest only, balloon at maturity</option></select></div>
+<div class="field"><label>Term (months)</label><input name="term_months" required value="60"></div>
+<div class="field"><label>Amortization (months)</label><input name="amort_months" placeholder="= term; longer = balloon"></div>
+<div class="field"><label>Interest calculation</label><select name="interest_method"><option value="30/360">30/360 (scheduled)</option><option value="actual/365">Actual/365 (daily simple)</option><option value="actual/360">Actual/360</option></select></div></div>
+<div class="row"><div class="field"><label>Funding date</label><input type="date" name="funding_date" value="{{ today }}" required></div>
+<div class="field"><label>First payment date</label><input type="date" name="first_payment_date" required></div>
+<div class="field"><label>P&amp;I payment ($)</label><input name="pi_payment" placeholder="auto-calculated"></div>
+<div class="field"><label>Monthly escrow ($)</label><input name="escrow_payment" value="0"></div></div>
+<div class="row"><div class="field"><label>Billing</label><select name="billing_method"><option value="scheduled">Scheduled installments</option><option value="adb">Monthly bill on average daily balance (interest-only / LOC / construction)</option></select></div>
+<div class="field"><label>Total commitment incl. future draws ($)</label><input name="commitment" placeholder="optional"></div></div>
+<div class="field"><label>Collateral / property</label><input name="collateral"></div>
+</div>
+<div class="card"><h3 style="margin-top:0">Fees &amp; servicing</h3>
+<div class="row"><div class="field"><label>Late charge type</label><select name="late_fee_type"><option value="pct">% of P&amp;I</option><option value="flat">Flat $</option></select></div>
+<div class="field"><label>Late charge (% or $)</label><input name="late_fee_value" value="5"></div><div class="field"><label>Minimum late charge ($)</label><input name="late_fee_min" value="0"></div>
+<div class="field"><label>Grace days</label><input name="grace_days" value="10"></div></div>
+<div class="row"><div class="field"><label>Prepayment penalty (% of amount prepaid)</label><input name="prepay_penalty_pct" value="0"></div>
+<div class="field"><label>Penalty period (months from funding)</label><input name="prepay_penalty_months" value="0"></div>
+<div class="field"><label>Servicing fee strip (% / yr, investor loans)</label><input name="servicing_fee_rate" value="0"></div>
+<div class="field"><label>Extra funds</label><select name="excess_to_principal"><option value="1">Apply to principal</option><option value="0">Hold in suspense</option></select></div></div>
+</div>
+<div class="card"><h3 style="margin-top:0">Boarding</h3>
+<label style="font-weight:400;color:var(--ink)"><input type="radio" name="boarding" value="new" checked> New loan — starts from the original principal</label>
+<label style="font-weight:400;color:var(--ink)"><input type="radio" name="boarding" value="existing"> Existing loan transferring in — use the balances below</label>
+<div class="row" style="margin-top:10px"><div class="field"><label>Current principal</label><input name="current_principal"></div>
+<div class="field"><label>Next payment due</label><input type="date" name="next_due_date"></div><div class="field"><label>Interest paid through</label><input type="date" name="interest_paid_to"></div>
+<div class="field"><label>Escrow balance</label><input name="escrow_balance" value="0"></div></div>
+<div class="row"><div class="field"><label>Suspense balance</label><input name="suspense_balance" value="0"></div><div class="field"><label>Unpaid late charges</label><input name="unpaid_late_fees" value="0"></div>
+<div class="field"><label>Unpaid accrued interest</label><input name="unpaid_interest" value="0"></div><div></div></div>
+</div>
+<div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+<button class="btn">Board loan</button></form>
+{% endblock %}

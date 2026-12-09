@@ -1,0 +1,4 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ s.company_name }} — Borrower portal</title><link rel="stylesheet" href="/static/style.css"></head>
+<body class="portal"><div class="portal-top"><b>{{ s.company_name }}</b>{% if b %}<span>{{ b.name }} · <a href="/portal/logout">Sign out</a></span>{% endif %}</div>
+<main>{% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}{% block content %}{% endblock %}
+<p class="small muted" style="margin-top:30px">{{ s.company_name }}{% if s.company_phone %} · {{ s.company_phone }}{% endif %}{% if s.company_email %} · {{ s.company_email }}{% endif %}</p></main></body></html>

@@ -1,0 +1,575 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base, Money, Rate
+
+ZERO = Decimal("0.00")
+
+
+def now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(200), unique=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    password_hash: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(20), default="admin")  # admin | staff | readonly
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
+
+class Borrower(Base):
+    __tablename__ = "borrowers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    co_borrower: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    address1: Mapped[str] = mapped_column(String(200), default="")
+    address2: Mapped[str] = mapped_column(String(200), default="")
+    city: Mapped[str] = mapped_column(String(100), default="")
+    state: Mapped[str] = mapped_column(String(20), default="")
+    zip: Mapped[str] = mapped_column(String(20), default="")
+    tin_enc: Mapped[str] = mapped_column(Text, default="")
+    tin_last4: Mapped[str] = mapped_column(String(4), default="")
+    email_statements: Mapped[bool] = mapped_column(Boolean, default=True)
+    portal_password_hash: Mapped[str] = mapped_column(String(200), default="")
+    portal_invite_token: Mapped[str] = mapped_column(String(80), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    external_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    loans: Mapped[list["Loan"]] = relationship(back_populates="borrower")
+
+    @property
+    def address_lines(self):
+        csz = " ".join(x for x in [f"{self.city}," if self.city else "", self.state, self.zip] if x)
+        return [x for x in [self.address1, self.address2, csz] if x]
+
+
+class Loan(Base):
+    __tablename__ = "loans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_number: Mapped[str] = mapped_column(String(40), unique=True)
+    borrower_id: Mapped[int] = mapped_column(ForeignKey("borrowers.id"))
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active|paid_off|charged_off|inactive|archived
+    loan_type: Mapped[str] = mapped_column(String(40), default="Commercial")
+    collateral: Mapped[str] = mapped_column(Text, default="")
+
+    # Terms
+    original_principal: Mapped[Decimal] = mapped_column(Money)
+    note_rate: Mapped[Decimal] = mapped_column(Rate)  # annual, decimal (0.105 = 10.5%)
+    interest_method: Mapped[str] = mapped_column(String(12), default="30/360")  # 30/360|actual/365|actual/360
+    amort_type: Mapped[str] = mapped_column(String(20), default="amortizing")  # amortizing|interest_only
+    term_months: Mapped[int] = mapped_column(Integer)
+    amort_months: Mapped[int] = mapped_column(Integer)  # > term_months => balloon
+    funding_date: Mapped[date] = mapped_column(Date)
+    first_payment_date: Mapped[date] = mapped_column(Date)
+    maturity_date: Mapped[date] = mapped_column(Date)
+    pi_payment: Mapped[Decimal] = mapped_column(Money)
+    escrow_payment: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    late_fee_type: Mapped[str] = mapped_column(String(10), default="pct")  # pct|flat
+    late_fee_value: Mapped[Decimal] = mapped_column(Rate, default=Decimal("0.05"))
+    late_fee_min: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    grace_days: Mapped[int] = mapped_column(Integer, default=10)
+    prepay_penalty_pct: Mapped[Decimal] = mapped_column(Rate, default=Decimal("0"))
+    prepay_penalty_months: Mapped[int] = mapped_column(Integer, default=0)
+    servicing_fee_rate: Mapped[Decimal] = mapped_column(Rate, default=Decimal("0"))
+    excess_to_principal: Mapped[bool] = mapped_column(Boolean, default=True)
+    # scheduled = fixed installments; adb = monthly bill of interest on the average daily balance
+    billing_method: Mapped[str] = mapped_column(String(12), default="scheduled")
+    commitment: Mapped[Decimal] = mapped_column(Money, default=ZERO)  # total facility incl. draws
+    source: Mapped[str] = mapped_column(String(20), default="")  # "" | tmo
+    external_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    frozen: Mapped[bool] = mapped_column(Boolean, default=False)  # archived import: read-only snapshot
+    paid_off_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    # Boarding snapshot (state at the point the loan entered this system)
+    board_date: Mapped[date] = mapped_column(Date)
+    board_principal: Mapped[Decimal] = mapped_column(Money)
+    board_next_due: Mapped[date] = mapped_column(Date)
+    board_interest_from: Mapped[date] = mapped_column(Date)
+    board_escrow: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    board_suspense: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    board_unpaid_late: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    board_unpaid_interest: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    board_unpaid_fees: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+
+    # Current state (derived by replaying transactions — see services.servicing.rebuild)
+    principal_balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    next_due_date: Mapped[date] = mapped_column(Date)
+    accrual_from: Mapped[date] = mapped_column(Date)
+    accrued_interest: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    adb_accum: Mapped[Decimal] = mapped_column(Rate, default=Decimal(0))  # unbilled balance-days (ADB loans)
+    reserve_balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    escrow_balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    suspense_balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    unpaid_late_fees: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    unpaid_fees: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    late_fee_through: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_payment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_payment_amount: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    borrower: Mapped[Borrower] = relationship(back_populates="loans")
+    transactions: Mapped[list["Transaction"]] = relationship(back_populates="loan", order_by="Transaction.effective_date")
+    escrow_items: Mapped[list["EscrowItem"]] = relationship(back_populates="loan", cascade="all, delete-orphan")
+    participations: Mapped[list["Participation"]] = relationship(back_populates="loan", cascade="all, delete-orphan")
+    properties: Mapped[list["Property"]] = relationship(back_populates="loan", cascade="all, delete-orphan")
+    policies: Mapped[list["InsurancePolicy"]] = relationship(back_populates="loan", cascade="all, delete-orphan")
+    budget_lines: Mapped[list["BudgetLine"]] = relationship(back_populates="loan", cascade="all, delete-orphan",
+                                                            order_by="BudgetLine.sort")
+    draw_requests: Mapped[list["DrawRequest"]] = relationship(back_populates="loan", cascade="all, delete-orphan",
+                                                              order_by="DrawRequest.id")
+    ach_authorizations: Mapped[list["AchAuthorization"]] = relationship(back_populates="loan")
+
+    @property
+    def is_balloon(self):
+        return self.amort_type == "amortizing" and self.amort_months > self.term_months
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    # payment | late_fee | fee | waiver | draw | escrow_disbursement | adjustment | reversal
+    type: Mapped[str] = mapped_column(String(30))
+    effective_date: Mapped[date] = mapped_column(Date, index=True)
+    amount: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    method: Mapped[str] = mapped_column(String(20), default="")  # check|ach|wire|cash|portal|other
+    reference: Mapped[str] = mapped_column(String(100), default="")
+    memo: Mapped[str] = mapped_column(Text, default="")
+    is_payoff: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Allocation / effect (signed, from the loan's perspective)
+    principal: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    interest: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    escrow: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    late_fee: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    fees: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    suspense: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    installments: Mapped[int] = mapped_column(Integer, default=0)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # first due date paid / fee due date
+    principal_after: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    reserve: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    period_start: Mapped[date | None] = mapped_column(Date, nullable=True)  # finance charge cycle start
+    adb: Mapped[Decimal] = mapped_column(Money, default=ZERO)  # average daily balance of the cycle
+    investor_id: Mapped[int | None] = mapped_column(ForeignKey("investors.id"), nullable=True)
+    historical: Mapped[bool] = mapped_column(Boolean, default=False)  # imported; never replayed
+    source_code: Mapped[str] = mapped_column(String(20), default="")
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+
+    reversed: Mapped[bool] = mapped_column(Boolean, default=False)
+    reversal_of_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    loan: Mapped[Loan] = relationship(back_populates="transactions")
+
+
+class EscrowItem(Base):
+    __tablename__ = "escrow_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"))
+    kind: Mapped[str] = mapped_column(String(30), default="Property tax")
+    payee: Mapped[str] = mapped_column(String(200), default="")
+    amount: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    frequency: Mapped[str] = mapped_column(String(20), default="annual")  # annual|semiannual|quarterly|monthly
+    next_due: Mapped[date | None] = mapped_column(Date, nullable=True)
+    policy_number: Mapped[str] = mapped_column(String(100), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    loan: Mapped[Loan] = relationship(back_populates="escrow_items")
+
+    @property
+    def annual_amount(self):
+        mult = {"annual": 1, "semiannual": 2, "quarterly": 4, "monthly": 12}.get(self.frequency, 1)
+        return self.amount * mult
+
+
+class AchAuthorization(Base):
+    __tablename__ = "ach_authorizations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"))
+    account_name: Mapped[str] = mapped_column(String(100))
+    routing: Mapped[str] = mapped_column(String(9))
+    account_enc: Mapped[str] = mapped_column(Text)
+    account_last4: Mapped[str] = mapped_column(String(4))
+    account_type: Mapped[str] = mapped_column(String(10), default="checking")
+    recurring: Mapped[bool] = mapped_column(Boolean, default=True)
+    amount_mode: Mapped[str] = mapped_column(String(10), default="regular")  # regular|fixed
+    fixed_amount: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    draft_day: Mapped[int] = mapped_column(Integer, default=1)
+    sec_code: Mapped[str] = mapped_column(String(3), default="PPD")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    authorized_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    authorized_via: Mapped[str] = mapped_column(String(100), default="signed form")
+    loan: Mapped[Loan] = relationship(back_populates="ach_authorizations")
+
+
+class AchBatch(Base):
+    __tablename__ = "ach_batches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))  # debit|credit
+    effective_date: Mapped[date] = mapped_column(Date)
+    file_name: Mapped[str] = mapped_column(String(100))
+    content: Mapped[str] = mapped_column(Text)
+    entry_count: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    status: Mapped[str] = mapped_column(String(20), default="generated")  # generated|sent|settled|void
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    entries: Mapped[list["AchEntry"]] = relationship(back_populates="batch")
+
+
+class AchEntry(Base):
+    __tablename__ = "ach_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("ach_batches.id"), nullable=True)  # null = queued
+    kind: Mapped[str] = mapped_column(String(10), default="debit")
+    loan_id: Mapped[int | None] = mapped_column(ForeignKey("loans.id"), nullable=True)
+    investor_id: Mapped[int | None] = mapped_column(ForeignKey("investors.id"), nullable=True)
+    authorization_id: Mapped[int | None] = mapped_column(ForeignKey("ach_authorizations.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    routing: Mapped[str] = mapped_column(String(9), default="")
+    account_enc: Mapped[str] = mapped_column(Text, default="")
+    account_last4: Mapped[str] = mapped_column(String(4), default="")
+    account_type: Mapped[str] = mapped_column(String(10), default="checking")
+    sec_code: Mapped[str] = mapped_column(String(3), default="PPD")
+    amount: Mapped[Decimal] = mapped_column(Money)
+    requested_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    trace_number: Mapped[str] = mapped_column(String(15), default="")
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|pending|posted|returned|paid|cancelled
+    return_code: Mapped[str] = mapped_column(String(10), default="")
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="recurring")  # recurring|portal|manual|distribution
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    batch: Mapped[AchBatch | None] = relationship(back_populates="entries")
+    loan: Mapped[Loan | None] = relationship()
+
+
+class Statement(Base):
+    __tablename__ = "statements"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    statement_date: Mapped[date] = mapped_column(Date)
+    period_start: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date] = mapped_column(Date)
+    amount_due: Mapped[Decimal] = mapped_column(Money)
+    principal_balance: Mapped[Decimal] = mapped_column(Money)
+    pdf_path: Mapped[str] = mapped_column(String(300))
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    email_error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    loan: Mapped[Loan] = relationship()
+
+
+class Investor(Base):
+    __tablename__ = "investors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(200), default="")
+    address1: Mapped[str] = mapped_column(String(200), default="")
+    city: Mapped[str] = mapped_column(String(100), default="")
+    state: Mapped[str] = mapped_column(String(20), default="")
+    zip: Mapped[str] = mapped_column(String(20), default="")
+    routing: Mapped[str] = mapped_column(String(9), default="")
+    account_enc: Mapped[str] = mapped_column(Text, default="")
+    account_last4: Mapped[str] = mapped_column(String(4), default="")
+    account_type: Mapped[str] = mapped_column(String(10), default="checking")
+    sec_code: Mapped[str] = mapped_column(String(3), default="PPD")
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    tin_enc: Mapped[str] = mapped_column(Text, default="")
+    tin_last4: Mapped[str] = mapped_column(String(4), default="")
+    send_1099: Mapped[bool] = mapped_column(Boolean, default=True)
+    external_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    participations: Mapped[list["Participation"]] = relationship(back_populates="investor")
+
+
+class Participation(Base):
+    __tablename__ = "participations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"))
+    investor_id: Mapped[int] = mapped_column(ForeignKey("investors.id"))
+    # Two modes: fixed percentage (pct) or dollar funding (board_amount + funding events, share floats
+    # with the balance). lender_rate = the investor's yield; the difference to the note rate is our spread.
+    pct: Mapped[Decimal | None] = mapped_column(Rate, nullable=True)  # 0.25 = 25%
+    board_amount: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    lender_rate: Mapped[Decimal | None] = mapped_column(Rate, nullable=True)
+    balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)  # derived
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+    loan: Mapped[Loan] = relationship(back_populates="participations")
+    investor: Mapped[Investor] = relationship(back_populates="participations")
+
+
+class Distribution(Base):
+    __tablename__ = "distributions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investor_id: Mapped[int] = mapped_column(ForeignKey("investors.id"), index=True)
+    loan_id: Mapped[int | None] = mapped_column(ForeignKey("loans.id"), nullable=True, index=True)
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    effective_date: Mapped[date] = mapped_column(Date, index=True)
+    other: Mapped[Decimal] = mapped_column(Money, default=ZERO)  # late charges, fees, misc passed through
+    taxable: Mapped[Decimal] = mapped_column(Money, default=ZERO)  # 1099-INT income (by paid date)
+    reference: Mapped[str] = mapped_column(String(60), default="")
+    code: Mapped[str] = mapped_column(String(20), default="")
+    historical: Mapped[bool] = mapped_column(Boolean, default=False)
+    principal: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    interest: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    servicing_fee: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    net: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    paid: Mapped[bool] = mapped_column(Boolean, default=False)
+    paid_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ach_entry_id: Mapped[int | None] = mapped_column(ForeignKey("ach_entries.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    investor: Mapped[Investor] = relationship()
+    loan: Mapped[Loan] = relationship()
+
+
+class EmailLog(Base):
+    __tablename__ = "email_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    to: Mapped[str] = mapped_column(String(300))
+    subject: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(30))
+    loan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(20))
+    error: Mapped[str] = mapped_column(Text, default="")
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    actor: Mapped[str] = mapped_column(String(200))
+    action: Mapped[str] = mapped_column(String(80))
+    entity: Mapped[str] = mapped_column(String(40), default="")
+    entity_id: Mapped[str] = mapped_column(String(40), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+
+
+class FundingEvent(Base):
+    """Changes to an investor's funded amount in a loan other than borrower principal repayments:
+    initial funding, draws they funded, transfers between investors, returns of capital."""
+    __tablename__ = "funding_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    investor_id: Mapped[int] = mapped_column(ForeignKey("investors.id"), index=True)
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    effective_date: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(20))  # fund|draw|transfer|paydown|adjust
+    amount: Mapped[Decimal] = mapped_column(Money)  # signed: + increases the investor's balance
+    reference: Mapped[str] = mapped_column(String(100), default="")
+    memo: Mapped[str] = mapped_column(Text, default="")
+    historical: Mapped[bool] = mapped_column(Boolean, default=False)
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    investor: Mapped[Investor] = relationship()
+    loan: Mapped[Loan] = relationship()
+
+
+class BudgetLine(Base):
+    __tablename__ = "budget_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    category: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(300), default="")
+    amount: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    loan: Mapped[Loan] = relationship(back_populates="budget_lines")
+    allocations: Mapped[list["DrawAllocation"]] = relationship(back_populates="line")
+
+    @property
+    def disbursed(self):
+        return sum((a.amount for a in self.allocations if a.draw.status == "funded"), ZERO)
+
+    @property
+    def pending(self):
+        return sum((a.amount for a in self.allocations if a.draw.status in ("requested", "approved")), ZERO)
+
+
+class DrawRequest(Base):
+    __tablename__ = "draw_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    number: Mapped[int] = mapped_column(Integer, default=1)
+    requested_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="requested")  # requested|approved|funded|rejected
+    inspection_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    inspector: Mapped[str] = mapped_column(String(200), default="")
+    pct_complete: Mapped[Decimal | None] = mapped_column(Rate, nullable=True)
+    fee: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    decided_by: Mapped[str] = mapped_column(String(200), default="")
+    funded_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    loan: Mapped[Loan] = relationship(back_populates="draw_requests")
+    allocations: Mapped[list["DrawAllocation"]] = relationship(back_populates="draw", cascade="all, delete-orphan")
+
+    @property
+    def amount(self):
+        return sum((a.amount for a in self.allocations), ZERO)
+
+
+class DrawAllocation(Base):
+    __tablename__ = "draw_allocations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    draw_id: Mapped[int] = mapped_column(ForeignKey("draw_requests.id"))
+    line_id: Mapped[int] = mapped_column(ForeignKey("budget_lines.id"))
+    amount: Mapped[Decimal] = mapped_column(Money)
+    draw: Mapped[DrawRequest] = relationship(back_populates="allocations")
+    line: Mapped[BudgetLine] = relationship(back_populates="allocations")
+
+
+class BillingCycle(Base):
+    """Imported TMO line-of-credit billing history (live ADB bills are finance_charge transactions)."""
+    __tablename__ = "billing_cycles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    start: Mapped[date] = mapped_column(Date)
+    end: Mapped[date] = mapped_column(Date)
+    days: Mapped[int] = mapped_column(Integer, default=0)
+    apr: Mapped[Decimal] = mapped_column(Rate, default=Decimal(0))
+    balance_beg: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    balance_end: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    adb: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    finance_charge: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    current_payment: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    past_due: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    late_charge: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+
+
+class Property(Base):
+    __tablename__ = "properties"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    description: Mapped[str] = mapped_column(String(300), default="")
+    street: Mapped[str] = mapped_column(String(200), default="")
+    city: Mapped[str] = mapped_column(String(100), default="")
+    state: Mapped[str] = mapped_column(String(20), default="")
+    zip: Mapped[str] = mapped_column(String(20), default="")
+    county: Mapped[str] = mapped_column(String(100), default="")
+    apn: Mapped[str] = mapped_column(String(100), default="")
+    property_type: Mapped[str] = mapped_column(String(60), default="")
+    occupancy: Mapped[str] = mapped_column(String(60), default="")
+    value: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    appraisal_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    primary: Mapped[bool] = mapped_column(Boolean, default=True)
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+    loan: Mapped[Loan] = relationship(back_populates="properties")
+
+    @property
+    def address(self):
+        return ", ".join(x for x in [self.street, self.city, f"{self.state} {self.zip}".strip()] if x)
+
+
+class InsurancePolicy(Base):
+    __tablename__ = "insurance_policies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    property_id: Mapped[int | None] = mapped_column(ForeignKey("properties.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(100), default="Hazard")
+    carrier: Mapped[str] = mapped_column(String(200), default="")
+    policy_number: Mapped[str] = mapped_column(String(100), default="")
+    insured_name: Mapped[str] = mapped_column(String(200), default="")
+    agent_name: Mapped[str] = mapped_column(String(200), default="")
+    agent_phone: Mapped[str] = mapped_column(String(50), default="")
+    agent_email: Mapped[str] = mapped_column(String(200), default="")
+    coverage: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    expiration: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notified_for: Mapped[date | None] = mapped_column(Date, nullable=True)  # expiration date last notified
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+    loan: Mapped[Loan] = relationship(back_populates="policies")
+
+
+class TrustAccount(Base):
+    __tablename__ = "trust_accounts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    bank_name: Mapped[str] = mapped_column(String(200), default="")
+    routing: Mapped[str] = mapped_column(String(9), default="")
+    account_enc: Mapped[str] = mapped_column(Text, default="")
+    account_last4: Mapped[str] = mapped_column(String(4), default="")
+    opening_balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    statement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    statement_balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+
+
+class TrustEntry(Base):
+    __tablename__ = "trust_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("trust_accounts.id"), index=True)
+    entry_date: Mapped[date] = mapped_column(Date, index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # deposit|disbursement|adjustment
+    amount: Mapped[Decimal] = mapped_column(Money)  # signed: + into trust
+    reference: Mapped[str] = mapped_column(String(100), default="")
+    payee: Mapped[str] = mapped_column(String(200), default="")
+    memo: Mapped[str] = mapped_column(Text, default="")
+    cleared: Mapped[bool] = mapped_column(Boolean, default=False)
+    cleared_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual|auto|tmo
+    loan_id: Mapped[int | None] = mapped_column(ForeignKey("loans.id"), nullable=True)
+    investor_id: Mapped[int | None] = mapped_column(ForeignKey("investors.id"), nullable=True)
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    account: Mapped[TrustAccount] = relationship()
+
+
+class LoanNote(Base):
+    __tablename__ = "loan_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    author: Mapped[str] = mapped_column(String(200), default="")
+    text: Mapped[str] = mapped_column(Text)
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int | None] = mapped_column(ForeignKey("loans.id"), nullable=True, index=True)
+    investor_id: Mapped[int | None] = mapped_column(ForeignKey("investors.id"), nullable=True, index=True)
+    description: Mapped[str] = mapped_column(String(300), default="")
+    file_name: Mapped[str] = mapped_column(String(300), default="")
+    path: Mapped[str] = mapped_column(String(500), default="")  # absolute path when the file is present
+    doc_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="upload")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ImportRun(Base):
+    __tablename__ = "import_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(20), default="tmo")
+    file_name: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(20), default="running")  # running|done|error
+    log: Mapped[str] = mapped_column(Text, default="")
+    started_by: Mapped[str] = mapped_column(String(200), default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

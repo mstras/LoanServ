@@ -1,0 +1,717 @@
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
+
+from ..db import get_db, money
+from ..deps import current_user, fdate, fdec, fint, flash, fpct, redirect, render
+from ..models import (AchAuthorization, BillingCycle, Borrower, Document, DrawRequest, EscrowItem, FundingEvent,
+                      InsurancePolicy, Investor, Loan, LoanNote, Participation, Property, Statement, Transaction)
+from ..security import encrypt
+from .. import config
+from ..services import documents, draws, nacha, servicing
+from ..services.investors import investor_rate
+from ..services.boarding import board_loan
+from ..services.common import audit
+
+class ReadOnlyLoan(Exception):
+    def __init__(self, loan_id):
+        self.loan_id = loan_id
+
+
+def _frozen_guard(request: Request, db=Depends(get_db)):
+    """Archived TMO imports are read-only except for notes and documents."""
+    lid = request.path_params.get("loan_id")
+    if request.method == "POST" and lid and not request.url.path.endswith(("/notes", "/documents")):
+        loan = db.get(Loan, int(lid))
+        if loan and loan.frozen:
+            raise ReadOnlyLoan(loan.id)
+
+
+router = APIRouter(prefix="/loans", dependencies=[Depends(_frozen_guard)])
+ZERO = Decimal("0.00")
+
+
+def _loan(db, loan_id) -> Loan:
+    loan = db.get(Loan, loan_id)
+    if not loan:
+        raise HTTPException(404)
+    if not loan.frozen:
+        servicing.rebuild(db, loan)  # populate in-memory bill queue for ADB loans
+    return loan
+
+
+
+@router.get("")
+def loan_list(request: Request, status: str = "active", q: str = "", db=Depends(get_db), user=Depends(current_user)):
+    query = db.query(Loan).join(Borrower)
+    if status != "all":
+        query = query.filter(Loan.status == status)
+    if q:
+        like = f"%{q}%"
+        query = query.filter((Loan.loan_number.ilike(like)) | (Borrower.name.ilike(like)) |
+                             (Loan.collateral.ilike(like)))
+    loans = query.order_by(Loan.loan_number).all()
+    today = date.today()
+    return render(request, "loans/list.html", loans=loans, status=status, q=q,
+                  dq={l.id: servicing.days_delinquent(l, today) for l in loans})
+
+
+@router.get("/new")
+def new_loan(request: Request, borrower_id: int = 0, db=Depends(get_db), user=Depends(current_user)):
+    borrowers = db.query(Borrower).order_by(Borrower.name).all()
+    n = db.query(Loan).count() + 1001
+    return render(request, "loans/new.html", borrowers=borrowers, borrower_id=borrower_id,
+                  suggested=f"{n}", today=date.today())
+
+
+@router.post("/new")
+async def create_loan(request: Request, db=Depends(get_db), user=Depends(current_user)):
+    f = await request.form()
+    try:
+        bid = fint(f.get("borrower_id"))
+        if not bid:
+            if not f.get("b_name"):
+                raise ValueError("Choose a borrower or enter a new borrower name")
+            b = Borrower(name=f["b_name"].strip(), email=(f.get("b_email") or "").strip(),
+                         phone=f.get("b_phone") or "", address1=f.get("b_address1") or "",
+                         city=f.get("b_city") or "", state=f.get("b_state") or "", zip=f.get("b_zip") or "")
+            db.add(b)
+            db.flush()
+            bid = b.id
+        funding = fdate(f.get("funding_date"))
+        first = fdate(f.get("first_payment_date"))
+        if not funding or not first:
+            raise ValueError("Funding and first payment dates are required")
+        existing = f.get("boarding") == "existing"
+        loan = board_loan(
+            db, loan_number=f["loan_number"].strip(), borrower_id=bid,
+            original_principal=fdec(f.get("original_principal")), note_rate=fpct(f.get("note_rate")),
+            term_months=fint(f.get("term_months")), amort_months=fint(f.get("amort_months")) or None,
+            amort_type=f.get("amort_type") or "amortizing", interest_method=f.get("interest_method") or "30/360",
+            funding_date=funding, first_payment_date=first,
+            pi_payment=fdec(f.get("pi_payment")) if f.get("pi_payment") else None,
+            escrow_payment=fdec(f.get("escrow_payment")),
+            current_principal=fdec(f.get("current_principal")) if existing and f.get("current_principal") else None,
+            next_due_date=fdate(f.get("next_due_date")) if existing else None,
+            interest_paid_to=fdate(f.get("interest_paid_to")) if existing else None,
+            escrow_balance=fdec(f.get("escrow_balance")) if existing else 0,
+            suspense_balance=fdec(f.get("suspense_balance")) if existing else 0,
+            unpaid_late_fees=fdec(f.get("unpaid_late_fees")) if existing else 0,
+            unpaid_interest=fdec(f.get("unpaid_interest")) if existing else 0,
+            loan_type=f.get("loan_type") or "Commercial", collateral=f.get("collateral") or "",
+            late_fee_type=f.get("late_fee_type") or "pct",
+            late_fee_value=(fpct(f.get("late_fee_value"), "5") if (f.get("late_fee_type") or "pct") == "pct"
+                            else fdec(f.get("late_fee_value"))),
+            late_fee_min=fdec(f.get("late_fee_min")), grace_days=fint(f.get("grace_days"), 10),
+            prepay_penalty_pct=fpct(f.get("prepay_penalty_pct")), prepay_penalty_months=fint(f.get("prepay_penalty_months")),
+            servicing_fee_rate=fpct(f.get("servicing_fee_rate")), excess_to_principal=f.get("excess_to_principal") == "1",
+            billing_method=f.get("billing_method") or "scheduled", commitment=fdec(f.get("commitment")),
+            notes=f.get("notes") or "",
+        )
+        audit(db, user.email, "loan.board", "loan", loan.id, loan.loan_number)
+        db.commit()
+        flash(request, f"Loan {loan.loan_number} boarded")
+        return redirect(f"/loans/{loan.id}")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Could not create loan: {e}", "err")
+        return redirect("/loans/new")
+
+
+@router.get("/{loan_id}")
+def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    today = date.today()
+    due = servicing.statement_due_date(loan, today) if loan.status == "active" else loan.next_due_date
+    ad = servicing.amount_due(loan, due) if loan.status == "active" else None
+    ctx = dict(loan=loan, tab=tab, today=today, ad=ad, due=due, dq=servicing.days_delinquent(loan, today),
+               per_diem=servicing.per_diem(loan), ytd=documents.ytd(db, loan.id, today.year))
+    if tab == "ledger":
+        ctx["txns"] = (db.query(Transaction).filter(Transaction.loan_id == loan.id)
+                       .order_by(Transaction.effective_date.desc(), Transaction.id.desc()).all())
+    if tab == "schedule":
+        ctx["schedule"] = servicing.project(loan) if loan.status == "active" else []
+        ctx["original"] = request.query_params.get("original") == "1"
+        if ctx["original"]:
+            ctx["schedule"] = servicing.original_schedule(loan)
+    if tab == "escrow":
+        annual = sum((i.annual_amount for i in loan.escrow_items), ZERO)
+        ctx["escrow_annual"] = annual
+        ctx["escrow_suggested"] = money(annual / 12) if annual else ZERO
+        ctx["escrow_txns"] = (db.query(Transaction).filter(Transaction.loan_id == loan.id, Transaction.escrow != 0,
+                                                           Transaction.reversed.is_(False))
+                              .order_by(Transaction.effective_date.desc()).limit(50).all())
+    if tab == "investors":
+        ctx["investors"] = db.query(Investor).order_by(Investor.name).all()
+        ctx["rates"] = {p.id: investor_rate(loan, p) for p in loan.participations}
+        ctx["events"] = (db.query(FundingEvent).filter(FundingEvent.loan_id == loan.id)
+                         .order_by(FundingEvent.effective_date.desc(), FundingEvent.id.desc()).limit(300).all())
+    if tab == "draws":
+        ctx["budget"] = draws.budget_summary(loan)
+        ctx["drawn"] = draws.total_drawn(db, loan) if not loan.frozen else None
+        ctx["holdback"] = draws.holdback(db, loan) if not loan.frozen else None
+        ctx["investors"] = db.query(Investor).order_by(Investor.name).all()
+    if tab == "billing":
+        ctx["charges"] = (db.query(Transaction).filter(Transaction.loan_id == loan.id,
+                                                       Transaction.type == "finance_charge",
+                                                       Transaction.historical.is_(False))
+                          .order_by(Transaction.effective_date.desc()).all())
+        ctx["cycles"] = (db.query(BillingCycle).filter(BillingCycle.loan_id == loan.id)
+                         .order_by(BillingCycle.start.desc()).all())
+        ctx["unbilled"] = servicing.unbilled_interest(loan, today) if servicing.is_adb(loan) and not loan.frozen else None
+    if tab == "notes":
+        ctx["notes"] = db.query(LoanNote).filter(LoanNote.loan_id == loan.id).order_by(LoanNote.at.desc()).all()
+        ctx["docs"] = (db.query(Document).filter(Document.loan_id == loan.id)
+                       .order_by(Document.doc_date.desc(), Document.id.desc()).all())
+    if tab == "statements":
+        ctx["statements"] = (db.query(Statement).filter(Statement.loan_id == loan.id)
+                             .order_by(Statement.statement_date.desc()).all())
+    return render(request, "loans/detail.html", **ctx)
+
+
+@router.post("/{loan_id}/edit")
+async def edit_loan(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    before = {k: str(getattr(loan, k)) for k in ("note_rate", "pi_payment", "escrow_payment", "status", "grace_days",
+                                                 "late_fee_type", "late_fee_value", "servicing_fee_rate")}
+    try:
+        loan.status = f.get("status") or loan.status
+        loan.loan_type = f.get("loan_type") or loan.loan_type
+        loan.collateral = f.get("collateral", loan.collateral)
+        loan.note_rate = fpct(f.get("note_rate"))
+        loan.interest_method = f.get("interest_method") or loan.interest_method
+        loan.pi_payment = fdec(f.get("pi_payment"))
+        loan.escrow_payment = fdec(f.get("escrow_payment"))
+        loan.late_fee_type = f.get("late_fee_type") or "pct"
+        loan.late_fee_value = fpct(f.get("late_fee_value")) if loan.late_fee_type == "pct" else fdec(f.get("late_fee_value"))
+        loan.late_fee_min = fdec(f.get("late_fee_min"))
+        loan.grace_days = fint(f.get("grace_days"), 10)
+        loan.prepay_penalty_pct = fpct(f.get("prepay_penalty_pct"))
+        loan.prepay_penalty_months = fint(f.get("prepay_penalty_months"))
+        loan.servicing_fee_rate = fpct(f.get("servicing_fee_rate"))
+        loan.excess_to_principal = f.get("excess_to_principal") == "1"
+        loan.billing_method = f.get("billing_method") or loan.billing_method
+        loan.commitment = fdec(f.get("commitment"))
+        if f.get("maturity_date"):
+            loan.maturity_date = fdate(f.get("maturity_date"))
+        loan.notes = f.get("notes", loan.notes)
+        servicing.rebuild(db, loan)
+        after = {k: str(getattr(loan, k)) for k in before}
+        audit(db, user.email, "loan.edit", "loan", loan.id, {k: (before[k], after[k]) for k in before if before[k] != after[k]})
+        db.commit()
+        flash(request, "Loan terms updated (ledger re-applied with the new terms)")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Update failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=terms")
+
+
+@router.post("/{loan_id}/payment")
+async def post_payment(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    try:
+        amt = fdec(f.get("amount"))
+        if amt <= 0:
+            raise ValueError("Amount must be positive")
+        t = servicing.post(db, loan, user.email, type="payment", amount=money(amt),
+                           effective_date=fdate(f.get("effective_date"), date.today()),
+                           method=f.get("method") or "check", reference=f.get("reference") or "",
+                           memo=f.get("memo") or "", is_payoff=f.get("is_payoff") == "1")
+        audit(db, user.email, "payment.post", "loan", loan.id, f"#{t.id} {amt}")
+        if f.get("send_receipt") == "1":
+            from ..services.ach import _receipt
+            _receipt(db, loan, t)
+        db.commit()
+        msg = (f"Payment of ${amt:,.2f} posted: principal ${t.principal:,.2f}, interest ${t.interest:,.2f}, "
+               f"escrow ${t.escrow:,.2f}, fees ${t.late_fee + t.fees:,.2f}")
+        if t.suspense:
+            msg += f", suspense {'+' if t.suspense > 0 else ''}{t.suspense:,.2f}"
+        flash(request, msg)
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Payment failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=ledger")
+
+
+@router.post("/{loan_id}/txn")
+async def post_txn(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    typ = f.get("type")
+    try:
+        if typ not in ("fee", "waiver", "draw", "escrow_disbursement", "adjustment", "suspense_refund", "late_fee"):
+            raise ValueError("Unknown transaction type")
+        kw = dict(type=typ, effective_date=fdate(f.get("effective_date"), date.today()), memo=f.get("memo") or "",
+                  reference=f.get("reference") or "", amount=money(fdec(f.get("amount"))))
+        if typ == "waiver":
+            kw["late_fee"] = money(fdec(f.get("waive_late")))
+            kw["fees"] = money(fdec(f.get("waive_fees")))
+            kw["amount"] = kw["late_fee"] + kw["fees"]
+        if typ == "adjustment":
+            for k in ("principal", "interest", "escrow", "suspense", "late_fee", "fees"):
+                kw[k] = money(fdec(f.get(f"adj_{k}")))
+        if typ == "late_fee":
+            kw["due_date"] = loan.next_due_date
+        t = servicing.post(db, loan, user.email, **kw)
+        audit(db, user.email, f"txn.{typ}", "loan", loan.id, f"#{t.id} {kw['amount']}")
+        db.commit()
+        flash(request, f"{typ.replace('_', ' ').title()} recorded")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=ledger")
+
+
+@router.post("/{loan_id}/txn/{txn_id}/reverse")
+async def reverse_txn(request: Request, loan_id: int, txn_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    t = db.get(Transaction, txn_id)
+    if not t or t.loan_id != loan.id or t.reversed or t.type == "reversal":
+        flash(request, "Cannot reverse that transaction", "err")
+        return redirect(f"/loans/{loan_id}?tab=ledger")
+    servicing.reverse(db, loan, t, user.email, f.get("reason") or "reversed")
+    if f.get("nsf_fee"):
+        fee = money(fdec(f.get("nsf_fee")))
+        if fee > 0:
+            servicing.post(db, loan, user.email, type="fee", amount=fee, effective_date=date.today(),
+                           memo="Returned payment fee")
+    audit(db, user.email, "txn.reverse", "transaction", t.id, f.get("reason"))
+    db.commit()
+    flash(request, f"Transaction #{t.id} reversed")
+    return redirect(f"/loans/{loan_id}?tab=ledger")
+
+
+@router.post("/{loan_id}/late-fees")
+def run_late_fees(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    fees = servicing.assess_late_fees(db, loan, date.today(), user.email)
+    db.commit()
+    flash(request, f"{len(fees)} late charge(s) assessed")
+    return redirect(f"/loans/{loan_id}?tab=ledger")
+
+
+@router.get("/{loan_id}/payoff")
+def payoff(request: Request, loan_id: int, on: str = "", db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    d = fdate(on, date.today() + timedelta(days=10))
+    return render(request, "loans/payoff.html", loan=loan, q=servicing.payoff_quote(loan, d), on=d)
+
+
+@router.get("/{loan_id}/payoff.pdf")
+def payoff_pdf(loan_id: int, on: str = "", good: str = "", db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    d = fdate(on, date.today() + timedelta(days=10))
+    pdf = documents.payoff_letter_pdf(db, loan, d, fdate(good, d))
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="payoff_{loan.loan_number}_{d}.pdf"'})
+
+
+# --- escrow
+@router.post("/{loan_id}/escrow")
+async def add_escrow_item(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    db.add(EscrowItem(loan_id=loan.id, kind=f.get("kind") or "Property tax", payee=f.get("payee") or "",
+                      amount=money(fdec(f.get("amount"))), frequency=f.get("frequency") or "annual",
+                      next_due=fdate(f.get("next_due")), policy_number=f.get("policy_number") or "",
+                      notes=f.get("notes") or ""))
+    audit(db, user.email, "escrow.item_add", "loan", loan.id, f.get("payee"))
+    db.commit()
+    return redirect(f"/loans/{loan_id}?tab=escrow")
+
+
+@router.post("/{loan_id}/escrow/{item_id}/delete")
+def del_escrow_item(loan_id: int, item_id: int, db=Depends(get_db), user=Depends(current_user)):
+    it = db.get(EscrowItem, item_id)
+    if it and it.loan_id == loan_id:
+        db.delete(it)
+        audit(db, user.email, "escrow.item_delete", "loan", loan_id, it.payee)
+        db.commit()
+    return redirect(f"/loans/{loan_id}?tab=escrow")
+
+
+@router.post("/{loan_id}/escrow/{item_id}/disburse")
+async def disburse_escrow(request: Request, loan_id: int, item_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    it = db.get(EscrowItem, item_id)
+    f = await request.form()
+    amt = money(fdec(f.get("amount"))) if f.get("amount") else it.amount
+    d = fdate(f.get("effective_date"), date.today())
+    servicing.post(db, loan, user.email, type="escrow_disbursement", amount=amt, effective_date=d,
+                   reference=f.get("reference") or "", memo=f"{it.kind} — {it.payee}")
+    step = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}.get(it.frequency, 12)
+    if it.next_due:
+        it.next_due = servicing.add_months(it.next_due, step)
+    audit(db, user.email, "escrow.disburse", "loan", loan.id, f"{it.payee} {amt}")
+    db.commit()
+    flash(request, f"Disbursed ${amt:,.2f} to {it.payee}" + (" — escrow is now negative (advance)" if loan.escrow_balance < 0 else ""))
+    return redirect(f"/loans/{loan_id}?tab=escrow")
+
+
+# --- ACH authorizations
+@router.post("/{loan_id}/ach")
+async def add_ach(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    routing = (f.get("routing") or "").strip()
+    acct = (f.get("account") or "").strip().replace(" ", "")
+    if not nacha.valid_routing(routing):
+        flash(request, "Routing number failed the ABA checksum", "err")
+        return redirect(f"/loans/{loan_id}?tab=ach")
+    if not acct.isalnum() or len(acct) > 17:
+        flash(request, "Account number must be 1–17 letters/digits", "err")
+        return redirect(f"/loans/{loan_id}?tab=ach")
+    a = AchAuthorization(loan_id=loan.id, account_name=f.get("account_name") or loan.borrower.name, routing=routing,
+                         account_enc=encrypt(acct), account_last4=acct[-4:], account_type=f.get("account_type") or "checking",
+                         recurring=True, amount_mode=f.get("amount_mode") or "regular",
+                         fixed_amount=money(fdec(f.get("fixed_amount"))), draft_day=fint(f.get("draft_day"), 1),
+                         sec_code=f.get("sec_code") or "PPD", authorized_via=f.get("authorized_via") or "signed form")
+    db.add(a)
+    audit(db, user.email, "ach.auth_add", "loan", loan.id, f"{routing} ****{acct[-4:]}")
+    db.commit()
+    flash(request, "ACH authorization saved")
+    return redirect(f"/loans/{loan_id}?tab=ach")
+
+
+@router.post("/{loan_id}/ach/{auth_id}/toggle")
+def toggle_ach(request: Request, loan_id: int, auth_id: int, db=Depends(get_db), user=Depends(current_user)):
+    a = db.get(AchAuthorization, auth_id)
+    if a and a.loan_id == loan_id:
+        a.active = not a.active
+        audit(db, user.email, "ach.auth_toggle", "loan", loan_id, f"{a.id} active={a.active}")
+        db.commit()
+    return redirect(f"/loans/{loan_id}?tab=ach")
+
+
+# --- participations
+@router.post("/{loan_id}/participations")
+async def add_participation(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    try:
+        inv_id = fint(f.get("investor_id"))
+        rate = fpct(f.get("lender_rate")) if f.get("lender_rate") else None
+        if any(p.investor_id == inv_id for p in loan.participations):
+            raise ValueError("That investor already participates — use funding or transfer instead")
+        if f.get("mode") == "pct":
+            pct = fpct(f.get("amount"))
+            total = sum((p.pct or 0 for p in loan.participations), Decimal(0)) + pct
+            if pct <= 0 or total > 1:
+                raise ValueError("Percentage must be > 0 and the total cannot exceed 100%")
+            db.add(Participation(loan_id=loan.id, investor_id=inv_id, pct=pct, lender_rate=rate))
+            db.flush()
+            db.refresh(loan)
+            servicing.rebuild(db, loan)
+        else:
+            amt = fdec(f.get("amount"))
+            funded = sum((p.balance for p in loan.participations), Decimal(0))
+            if amt <= 0 or funded + amt > loan.principal_balance:
+                raise ValueError(f"Dollar amount must be > 0 and total funding cannot exceed the "
+                                 f"${loan.principal_balance:,.2f} principal balance")
+            draws.add_funding(db, loan, inv_id, amt, fdate(f.get("effective_date"), date.today()), user.email,
+                              kind="fund", memo=f.get("memo") or "Buy-in", lender_rate=rate)
+        audit(db, user.email, "participation.add", "loan", loan.id, f"{inv_id} {f.get('mode')} {f.get('amount')}")
+        db.commit()
+        flash(request, "Participation added. It applies to payments posted from now on.")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Could not add participation: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=investors")
+
+
+@router.post("/{loan_id}/participations/transfer")
+async def transfer_participation(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    try:
+        draws.transfer(db, loan, fint(f.get("from_id")), fint(f.get("to_id")), fdec(f.get("amount")),
+                       fdate(f.get("effective_date"), date.today()), user.email, f.get("memo") or "")
+        db.commit()
+        flash(request, "Transfer recorded")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Transfer failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=investors")
+
+
+@router.post("/{loan_id}/participations/{pid}/funding")
+async def participation_funding(request: Request, loan_id: int, pid: int, db=Depends(get_db),
+                                user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    p = db.get(Participation, pid)
+    try:
+        amt = fdec(f.get("amount"))
+        if f.get("direction") == "return":
+            amt = -amt
+        if p.balance + amt < 0:
+            raise ValueError("Cannot return more than the investor's funded balance")
+        if f.get("lender_rate"):
+            p.lender_rate = fpct(f.get("lender_rate"))
+        if amt:
+            draws.add_funding(db, loan, p.investor_id, amt, fdate(f.get("effective_date"), date.today()), user.email,
+                              kind="fund" if amt > 0 else "paydown", memo=f.get("memo") or "")
+        else:
+            servicing.rebuild(db, loan)
+        db.commit()
+        flash(request, "Participation updated")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=investors")
+
+
+@router.post("/{loan_id}/participations/{pid}/delete")
+def del_participation(loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
+    p = db.get(Participation, pid)
+    if p and p.loan_id == loan_id:
+        db.delete(p)
+        audit(db, user.email, "participation.delete", "loan", loan_id, pid)
+        db.commit()
+    return redirect(f"/loans/{loan_id}?tab=investors")
+
+
+# --- statements & documents
+@router.post("/{loan_id}/statements")
+async def make_statement(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    try:
+        st = documents.generate_statement(db, loan, fdate(f.get("statement_date"), date.today()))
+        msg = "Statement generated"
+        if f.get("email") == "1":
+            ok, err = documents.email_statement(db, st)
+            msg += " and emailed" if ok else f" (email failed: {err})"
+        audit(db, user.email, "statement.generate", "loan", loan.id, st.statement_date)
+        db.commit()
+        flash(request, msg)
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Statement failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=statements")
+
+
+@router.get("/{loan_id}/statement-preview.pdf")
+def statement_preview(loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    from ..templating import render_pdf
+    loan = _loan(db, loan_id)
+    pdf = render_pdf("pdf/statement.html", **documents.statement_context(db, loan, date.today()))
+    return Response(pdf, media_type="application/pdf")
+
+
+@router.get("/statements/{sid}.pdf")
+def statement_pdf(sid: int, db=Depends(get_db), user=Depends(current_user)):
+    st = db.get(Statement, sid)
+    if not st:
+        raise HTTPException(404)
+    return Response(Path(st.pdf_path).read_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{Path(st.pdf_path).name}"'})
+
+
+@router.post("/statements/{sid}/email")
+def statement_email(request: Request, sid: int, db=Depends(get_db), user=Depends(current_user)):
+    st = db.get(Statement, sid)
+    ok, err = documents.email_statement(db, st)
+    db.commit()
+    flash(request, "Statement emailed" if ok else f"Email failed: {err}", "ok" if ok else "err")
+    return redirect(f"/loans/{st.loan_id}?tab=statements")
+
+
+@router.get("/{loan_id}/interest-{year}.pdf")
+def interest_pdf(loan_id: int, year: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    return Response(documents.interest_statement_pdf(db, loan, year), media_type="application/pdf")
+
+
+# --- draws
+@router.post("/{loan_id}/budget")
+async def add_budget(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    try:
+        draws.add_budget_line(db, loan, f.get("category") or "General", f.get("description") or "", fdec(f.get("amount")))
+        audit(db, user.email, "budget.add", "loan", loan.id, f.get("category"))
+        db.commit()
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=draws")
+
+
+@router.post("/{loan_id}/budget/{line_id}/delete")
+def del_budget(request: Request, loan_id: int, line_id: int, db=Depends(get_db), user=Depends(current_user)):
+    from ..models import BudgetLine
+    line = db.get(BudgetLine, line_id)
+    if line and line.loan_id == loan_id:
+        if line.allocations:
+            flash(request, "This line has draws against it and cannot be deleted", "err")
+        else:
+            db.delete(line)
+            db.commit()
+    return redirect(f"/loans/{loan_id}?tab=draws")
+
+
+@router.post("/{loan_id}/draws")
+async def request_draw(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    try:
+        allocs = {int(k[5:]): fdec(v) for k, v in f.items() if k.startswith("line_") and v}
+        pct = fpct(f.get("pct_complete")) if f.get("pct_complete") else None
+        req = draws.create_request(db, loan, allocs, fdate(f.get("requested_date"), date.today()), f.get("notes") or "",
+                                   user.email, inspection_date=fdate(f.get("inspection_date")),
+                                   inspector=f.get("inspector") or "", pct_complete=pct, fee=fdec(f.get("fee")))
+        db.commit()
+        flash(request, f"Draw #{req.number} for ${req.amount:,.2f} requested")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Draw request failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=draws")
+
+
+@router.post("/{loan_id}/draws/{rid}/decide")
+async def decide_draw(request: Request, loan_id: int, rid: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    req = db.get(DrawRequest, rid)
+    f = await request.form()
+    action = f.get("action")
+    try:
+        if not req or req.loan_id != loan.id:
+            raise ValueError("Draw not found")
+        if action == "approve" and req.status == "requested":
+            req.status, req.decided_by = "approved", user.email
+        elif action == "reject" and req.status in ("requested", "approved"):
+            req.status, req.decided_by = "rejected", user.email
+        elif action == "fund" and req.status in ("requested", "approved"):
+            draws.fund(db, loan, req.amount, fdate(f.get("effective_date"), date.today()), user.email,
+                       funding=f.get("funding") or "prorata", investor_id=fint(f.get("investor_id")) or None,
+                       fee=req.fee, request=req)
+        else:
+            raise ValueError(f"Cannot {action} a {req.status} draw")
+        audit(db, user.email, f"draw.{action}", "loan", loan.id, f"#{req.number}")
+        db.commit()
+        flash(request, f"Draw #{req.number} {dict(approve='approved', reject='rejected', fund='funded')[action]}")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=draws")
+
+
+@router.post("/{loan_id}/draws/direct")
+async def direct_draw(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    try:
+        draws.fund(db, loan, fdec(f.get("amount")), fdate(f.get("effective_date"), date.today()), user.email,
+                   funding=f.get("funding") or "prorata", investor_id=fint(f.get("investor_id")) or None,
+                   memo=f.get("memo") or "", fee=fdec(f.get("fee")))
+        db.commit()
+        flash(request, "Draw funded")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"Draw failed: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=draws")
+
+
+# --- properties & insurance
+@router.post("/{loan_id}/properties")
+async def add_property(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    db.add(Property(loan_id=loan.id, description=f.get("description") or "", street=f.get("street") or "",
+                    city=f.get("city") or "", state=f.get("state") or "", zip=f.get("zip") or "",
+                    county=f.get("county") or "", apn=f.get("apn") or "", property_type=f.get("property_type") or "",
+                    occupancy=f.get("occupancy") or "", value=fdec(f.get("value")),
+                    appraisal_date=fdate(f.get("appraisal_date")), primary=not loan.properties))
+    audit(db, user.email, "property.add", "loan", loan.id, f.get("street"))
+    db.commit()
+    return redirect(f"/loans/{loan_id}?tab=collateral")
+
+
+@router.post("/{loan_id}/properties/{pid}/delete")
+def del_property(loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
+    p = db.get(Property, pid)
+    if p and p.loan_id == loan_id:
+        db.delete(p)
+        audit(db, user.email, "property.delete", "loan", loan_id, pid)
+        db.commit()
+    return redirect(f"/loans/{loan_id}?tab=collateral")
+
+
+@router.post("/{loan_id}/insurance")
+async def add_policy(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    pid = fint(f.get("policy_id"))
+    pol = db.get(InsurancePolicy, pid) if pid else InsurancePolicy(loan_id=loan.id)
+    for k in ("kind", "carrier", "policy_number", "insured_name", "agent_name", "agent_phone", "agent_email"):
+        setattr(pol, k, (f.get(k) or "").strip())
+    pol.coverage = fdec(f.get("coverage"))
+    pol.expiration = fdate(f.get("expiration"))
+    pol.property_id = fint(f.get("property_id")) or None
+    pol.active = True
+    if not pid:
+        db.add(pol)
+    audit(db, user.email, "insurance.save", "loan", loan.id, pol.policy_number)
+    db.commit()
+    flash(request, "Policy saved")
+    return redirect(f"/loans/{loan_id}?tab=collateral")
+
+
+@router.post("/{loan_id}/insurance/{pid}/toggle")
+def toggle_policy(loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
+    p = db.get(InsurancePolicy, pid)
+    if p and p.loan_id == loan_id:
+        p.active = not p.active
+        db.commit()
+    return redirect(f"/loans/{loan_id}?tab=collateral")
+
+
+# --- notes & documents (allowed on archived loans too)
+@router.post("/{loan_id}/notes")
+async def add_note(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    f = await request.form()
+    if (f.get("text") or "").strip():
+        db.add(LoanNote(loan_id=loan_id, author=user.email, text=f["text"].strip()))
+        db.commit()
+    return redirect(f"/loans/{loan_id}?tab=notes")
+
+
+@router.post("/{loan_id}/documents")
+async def upload_doc(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    import re
+    f = await request.form()
+    up = f.get("file")
+    if not up or not getattr(up, "filename", ""):
+        flash(request, "Choose a file", "err")
+        return redirect(f"/loans/{loan_id}?tab=notes")
+    safe = re.sub(r"[^A-Za-z0-9._ -]", "_", up.filename)[:150]
+    folder = config.STORAGE_DIR / "documents" / str(loan_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"{date.today():%Y%m%d}_{safe}"
+    with open(dest, "wb") as out:
+        while chunk := await up.read(1 << 20):
+            out.write(chunk)
+    db.add(Document(loan_id=loan_id, description=f.get("description") or safe, file_name=safe, path=str(dest),
+                    doc_date=date.today()))
+    audit(db, user.email, "document.upload", "loan", loan_id, safe)
+    db.commit()
+    return redirect(f"/loans/{loan_id}?tab=notes")
+
+
+@router.get("/documents/{doc_id}")
+def get_doc(doc_id: int, db=Depends(get_db), user=Depends(current_user)):
+    from fastapi.responses import FileResponse
+    d = db.get(Document, doc_id)
+    if not d or not d.path or not Path(d.path).exists():
+        raise HTTPException(404, "File not available")
+    root = config.STORAGE_DIR.resolve()
+    if root not in Path(d.path).resolve().parents:
+        raise HTTPException(403)
+    return FileResponse(d.path, filename=d.file_name)

@@ -40,6 +40,8 @@ env.filters["usd"] = usd
 env.filters["pct"] = pct
 env.filters["d"] = fdate
 env.globals["today"] = date.today
+from . import __version__  # noqa: E402
+env.globals["version"] = __version__
 
 
 def render_string(name: str, **ctx) -> str:

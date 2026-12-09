@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import config
+from . import __version__, config
 from .db import Base, SessionLocal, engine
 from .deps import Forbidden, LoginRequired
 from .models import User
@@ -19,7 +19,7 @@ log = logging.getLogger("loanserv")
 logging.getLogger("fontTools").setLevel(logging.WARNING)
 logging.getLogger("weasyprint").setLevel(logging.WARNING)
 
-app = FastAPI(title="LoanServ", docs_url=None, redoc_url=None)
+app = FastAPI(title="LoanServ", version=__version__, docs_url=None, redoc_url=None)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="loanserv",
                    same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
@@ -47,7 +47,7 @@ async def _readonly(request: Request, exc):
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True}
+    return {"ok": True, "version": __version__}
 
 
 @app.on_event("startup")

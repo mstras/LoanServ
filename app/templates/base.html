@@ -15,7 +15,8 @@
   <a href="/draws" class="{{ 'on' if p.startswith('/draws') }}">Draws</a>
   <a href="/ach" class="{{ 'on' if p.startswith('/ach') and not p.startswith('/ach/distributions') }}">ACH / NACHA</a>
   <a href="/statements" class="{{ 'on' if p.startswith('/statements') }}">Statements</a>
-  <a href="/investors" class="{{ 'on' if p.startswith('/investors') }}">Investors</a>
+  <a href="/investors" class="{{ 'on' if p.startswith('/investors') and not p.startswith('/investors/statements') }}">Investors</a>
+  <a href="/investors/statements" class="{{ 'on' if p.startswith('/investors/statements') }}">Investor statements</a>
   <a href="/ach/distributions" class="{{ 'on' if p.startswith('/ach/distributions') }}">Distributions</a>
   <a href="/trust" class="{{ 'on' if p.startswith('/trust') }}">Trust account</a>
   <a href="/reports" class="{{ 'on' if p.startswith('/reports') }}">Reports</a>

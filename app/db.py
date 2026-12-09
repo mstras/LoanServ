@@ -106,6 +106,33 @@ system_engine = _system_engine()
 SystemSession = sessionmaker(bind=system_engine, expire_on_commit=False)
 
 
+def add_missing_columns(eng, metadata):
+    """Additive schema upgrades: add columns that exist in the models but not yet in the database
+    (create_all only creates missing tables). Removing or changing columns still needs a real migration."""
+    from sqlalchemy import inspect
+    insp = inspect(eng)
+    with eng.begin() as conn:
+        for table in metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl_type = col.type.compile(dialect=eng.dialect)
+                default = ""
+                arg = getattr(col.default, "arg", None)
+                if isinstance(arg, bool):
+                    default = f" DEFAULT {('1' if arg else '0') if eng.dialect.name == 'sqlite' else str(arg).lower()}"
+                elif isinstance(arg, (int, float)):
+                    default = f" DEFAULT {int(arg) if ddl_type.upper().startswith('INT') else arg}"
+                elif isinstance(arg, str):
+                    default = " DEFAULT '" + arg.replace("'", "''") + "'"
+                elif arg is not None and ddl_type.upper().startswith("INT"):
+                    default = " DEFAULT 0"  # Money columns default to $0.00
+                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {ddl_type}{default}'))
+
+
 def safe_key(slug: str) -> str:
     return re.sub(r"[^a-z0-9_]", "_", slug.lower())[:50]
 
@@ -126,6 +153,7 @@ def company_engine(db_key: str):
                 config.COMPANIES_DIR.mkdir(parents=True, exist_ok=True)
                 eng = make_engine(f"sqlite:///{config.COMPANIES_DIR / (safe_key(db_key) + '.db')}")
             Base.metadata.create_all(eng)
+            add_missing_columns(eng, Base.metadata)
             _engines[db_key] = eng
         return eng
 
@@ -154,15 +182,15 @@ def get_sysdb():
         db.close()
 
 
-def resolve_company(request, portal=False):
+def resolve_company(request, portal=False, key: str | None = None):
     """(db_key, slug) for the request: the staff user's selected company, or the portal borrower's company."""
     from .system_models import Company, Membership, User
-    key = "portal_company" if portal else "company"
+    key = key or ("portal_company" if portal else "company")
     slug = request.session.get(key)
     qc = request.query_params.get("c") if portal else None
-    if qc and qc != slug:  # a link for another company: switch, and sign the borrower out of the old one
+    if qc and qc != slug:  # a link for another company: switch, and sign the portal user out of the old one
         slug = qc
-        request.session.pop("borrower_id", None)
+        request.session.pop("investor_id" if key == "investor_company" else "borrower_id", None)
     sdb = SystemSession()
     try:
         comp = sdb.query(Company).filter(Company.slug == slug, Company.active.is_(True)).first() if slug else None
@@ -186,8 +214,14 @@ def resolve_company(request, portal=False):
         sdb.close()
 
 
-def get_db(request: Request):
-    db_key, slug = resolve_company(request, portal=request.url.path.startswith("/portal"))
+async def get_db(request: Request):
+    """Async on purpose: it runs in the request's own context, so the current-company marker it sets is
+    copied into the worker thread that runs the (sync) route — file paths and portal links depend on it."""
+    path = request.url.path
+    if path.startswith("/investor/") or path == "/investor":
+        db_key, slug = resolve_company(request, portal="investor", key="investor_company")
+    else:
+        db_key, slug = resolve_company(request, portal=path.startswith("/portal"))
     db = company_session(db_key, slug)
     try:
         yield db

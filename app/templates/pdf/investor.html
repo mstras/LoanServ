@@ -1,10 +1,42 @@
-<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
-<table class="two"><tr><td><h1>{{ s.company_name }}</h1><div class="small">{{ s.company_address|replace('\n','<br>')|safe }}</div></td><td style="text-align:right"><div class="big">Investor Statement</div>{{ start|d }} – {{ end|d }}</td></tr></table>
-<p><b>{{ inv.name }}</b><br>{{ inv.address1 }}<br>{{ inv.city }} {{ inv.state }} {{ inv.zip }}</p>
-<h2>Summary</h2><table style="width:60%"><tr><td>Principal collected</td><td class="n">{{ totals.principal|usd }}</td></tr><tr><td>Interest collected</td><td class="n">{{ totals.interest|usd }}</td></tr>
-{% if totals.other %}<tr><td>Late charges &amp; other</td><td class="n">{{ totals.other|usd }}</td></tr>{% endif %}<tr><td>Less servicing fees</td><td class="n">-{{ totals.servicing_fee|usd }}</td></tr><tr class="tot"><td>Net to investor</td><td class="n">{{ totals.net|usd }}</td></tr></table>
-<h2>Holdings</h2><table><tr><th>Loan</th><th>Borrower</th><th class="n">Your rate</th><th class="n">Ownership</th><th class="n">Loan balance</th><th class="n">Your principal</th><th>Next due</th></tr>
-{% for h in holdings %}<tr><td>{{ h.loan.loan_number }}</td><td>{{ h.loan.borrower.name }}</td><td class="n">{{ h.rate|pct }}</td><td class="n">{{ h.pct|pct(2) }}</td><td class="n">{{ h.loan.principal_balance|usd }}</td><td class="n">{{ h.share|usd }}</td><td>{{ h.loan.next_due_date|d }}</td></tr>{% endfor %}</table>
+<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}
+<style>.kpi td{padding:6px 8px}.kpi .v{font-size:12pt;font-weight:bold}.sm{font-size:8pt}</style></head><body>
+<table class="two"><tr><td><h1>{{ s.company_name }}</h1><div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }} {{ s.company_email }}</div></td>
+<td style="text-align:right"><div class="big">Investor Statement</div><div>{{ start|d }} – {{ end|d }}</div></td></tr></table>
+<p style="margin-top:12px"><b>{{ inv.name }}</b><br>{% if inv.address1 %}{{ inv.address1 }}<br>{% endif %}{{ inv.city }} {{ inv.state }} {{ inv.zip }}</p>
+
+<table class="kpi box hl" style="margin-top:6px"><tr>
+<td><div class="muted sm">Funded balance {{ start|d }}</div><div class="v">{{ opening_total|usd }}</div></td>
+<td><div class="muted sm">Funded balance {{ end|d }}</div><div class="v">{{ closing_total|usd }}</div></td>
+<td><div class="muted sm">Net earned this period</div><div class="v">{{ totals.net|usd }}</div></td>
+<td><div class="muted sm">Paid to you this period</div><div class="v">{{ paid|usd }}</div></td>
+<td><div class="muted sm">Owed to you at {{ end|d }}</div><div class="v">{{ owed|usd }}</div></td></tr></table>
+
+<table class="two" style="margin-top:4px"><tr><td style="padding-right:10px">
+<h2>Account summary</h2><table>
+<tr><td>Funded balance, beginning</td><td class="n">{{ opening_total|usd }}</td></tr>
+<tr><td>New funding, draws &amp; transfers</td><td class="n">{{ funded_total|usd }}</td></tr>
+<tr><td>Principal returned</td><td class="n">{{ (opening_total + funded_total - closing_total)|usd }}</td></tr>
+<tr class="tot"><td>Funded balance, ending</td><td class="n">{{ closing_total|usd }}</td></tr></table></td>
+<td><h2>Earnings</h2><table>
+<tr><td>Interest collected</td><td class="n">{{ totals.interest|usd }}</td></tr>
+{% if totals.other %}<tr><td>Late charges &amp; other</td><td class="n">{{ totals.other|usd }}</td></tr>{% endif %}
+<tr><td>Less servicing fees</td><td class="n">-{{ totals.servicing_fee|usd }}</td></tr>
+<tr><td>Principal collected</td><td class="n">{{ totals.principal|usd }}</td></tr>
+<tr class="tot"><td>Net distributions</td><td class="n">{{ totals.net|usd }}</td></tr>
+<tr><td class="muted">Taxable interest year to date ({{ end.year }})</td><td class="n muted">{{ ytd_taxable|usd }}</td></tr></table></td></tr></table>
+
+<h2>Positions</h2>
+<table><tr><th>Loan</th><th>Borrower</th><th class="n">Your rate</th><th class="n">Beginning</th><th class="n">Funded / (returned)</th><th class="n">Ending</th><th class="n">Share</th><th>Status</th></tr>
+{% for r in rows %}<tr><td>{{ r.loan.loan_number }}</td><td>{{ r.loan.borrower.name }}</td><td class="n">{{ r.rate|pct }}</td><td class="n">{{ r.opening|usd }}</td>
+<td class="n">{{ (r.closing - r.opening)|usd }}</td><td class="n">{{ r.closing|usd }}</td><td class="n">{{ r.pct|pct(2) if r.pct is not none else '' }}</td>
+<td class="sm">{{ 'paid off' if r.loan.status == 'paid_off' else ('current' if r.loan.status == 'active' else r.loan.status) }}{% if r.loan.status == 'active' %} · next due {{ r.loan.next_due_date|d }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No funded positions in this period.</td></tr>{% endfor %}
+{% for p in pct_parts %}<tr><td>{{ p.loan.loan_number }}</td><td>{{ p.loan.borrower.name }}</td><td class="n">{{ p.lender_rate|pct if p.lender_rate else p.loan.note_rate|pct }}</td><td colspan="3" class="n">{{ p.pct|pct(4) }} participation</td><td></td><td class="sm">current</td></tr>{% endfor %}
+<tr class="tot"><td colspan="3">Total</td><td class="n">{{ opening_total|usd }}</td><td class="n">{{ (closing_total - opening_total)|usd }}</td><td class="n">{{ closing_total|usd }}</td><td colspan="2"></td></tr></table>
+
 <h2>Activity</h2><table><tr><th>Date</th><th>Loan</th><th class="n">Principal</th><th class="n">Interest</th><th class="n">Other</th><th class="n">Servicing fee</th><th class="n">Net</th><th>Paid</th></tr>
-{% for d in dists %}<tr><td>{{ d.effective_date|d }}</td><td>{{ d.loan.loan_number if d.loan else d.code }}</td><td class="n">{{ d.principal|usd }}</td><td class="n">{{ d.interest|usd }}</td><td class="n">{{ d.other|usd(true) }}</td><td class="n">{{ d.servicing_fee|usd }}</td><td class="n">{{ d.net|usd }}</td><td>{{ d.paid_date|d }}</td></tr>
-{% else %}<tr><td colspan="8" class="muted">No activity in this period.</td></tr>{% endfor %}</table></body></html>
+{% for d in dists %}<tr><td>{{ d.effective_date|d }}</td><td>{{ d.loan.loan_number if d.loan else d.code }}</td><td class="n">{{ d.principal|usd(true) }}</td><td class="n">{{ d.interest|usd(true) }}</td><td class="n">{{ d.other|usd(true) }}</td><td class="n">{{ d.servicing_fee|usd(true) }}</td><td class="n">{{ d.net|usd }}</td><td class="sm">{{ d.paid_date|d if d.paid else 'pending' }}{% if d.reference %} #{{ d.reference }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No activity in this period.</td></tr>{% endfor %}
+{% if dists %}<tr class="tot"><td colspan="2">Total</td><td class="n">{{ totals.principal|usd }}</td><td class="n">{{ totals.interest|usd }}</td><td class="n">{{ totals.other|usd }}</td><td class="n">{{ totals.servicing_fee|usd }}</td><td class="n">{{ totals.net|usd }}</td><td></td></tr>{% endif %}</table>
+{% if s.investor_portal_enabled == '1' %}<p class="small muted" style="margin-top:14px">View your positions, statements and tax documents online at {{ portal_link }}</p>{% endif %}
+</body></html>

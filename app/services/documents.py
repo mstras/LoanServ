@@ -138,17 +138,3 @@ def interest_statement_pdf(db, loan: Loan, year: int) -> bytes:
     y = ytd(db, loan.id, year)
     return render_pdf("pdf/interest_1098.html", s=get_settings(db), loan=loan, b=loan.borrower, year=year, y=y,
                       outstanding=_balance_on(db, loan, date(year, 1, 1)))
-
-
-def investor_statement_pdf(db, inv: Investor, start: date, end: date) -> bytes:
-    dists = (db.query(Distribution).filter(Distribution.investor_id == inv.id, Distribution.effective_date >= start,
-                                           Distribution.effective_date <= end)
-             .order_by(Distribution.effective_date).all())
-    totals = {k: sum((getattr(d, k) for d in dists), ZERO) for k in ("principal", "interest", "servicing_fee", "other", "net")}
-    holdings = []
-    for p in inv.participations:
-        if p.balance > 0 and p.loan.status == "active":
-            holdings.append({"loan": p.loan, "rate": investor_rate(p.loan, p), "share": p.balance,
-                             "pct": (p.balance / p.loan.principal_balance) if p.loan.principal_balance else 0})
-    return render_pdf("pdf/investor.html", s=get_settings(db), inv=inv, start=start, end=end, dists=dists,
-                      totals=totals, holdings=holdings)

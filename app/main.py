@@ -9,8 +9,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import __version__, config
 from .db import NoCompany
 from .deps import Forbidden, LoginRequired, SwitchedCompany
-from .routers import (admin, ach, auth, borrowers, dashboard, draws, investors, loans, portal, reports, settings,
-                      statements, trust)
+from .routers import (admin, ach, auth, borrowers, dashboard, draws, investor_portal, investors, loans, portal, reports,
+                      settings, statements, trust)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("loanserv")
@@ -22,19 +22,22 @@ app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cook
                    same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
-for r in (auth, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal):
+for r in (auth, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
+          investor_portal):
     app.include_router(r.router)
 
 
 @app.exception_handler(LoginRequired)
 async def _login(request: Request, exc: LoginRequired):
+    if exc.portal == "investor":
+        return RedirectResponse("/investor/login", status_code=303)
     return RedirectResponse("/portal/login" if exc.portal else f"/login?next={request.url.path}", status_code=303)
 
 
 @app.exception_handler(NoCompany)
 async def _no_company(request: Request, exc: NoCompany):
     if exc.portal:
-        return HTMLResponse("<h3>Borrower portal</h3><p>Please use the portal link your lender sent you.</p>",
+        return HTMLResponse("<h3>Portal</h3><p>Please use the portal link your lender sent you.</p>",
                             status_code=404)
     if not request.session.get("uid"):
         return RedirectResponse(f"/login?next={request.url.path}", status_code=303)

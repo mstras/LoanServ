@@ -1,0 +1,163 @@
+"""Investor self-service portal: positions, distributions, statements and 1099s."""
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
+from sqlalchemy import func
+
+from ..db import get_db
+from ..deps import flash, portal_investor, redirect, render
+from ..models import Distribution, Investor, InvestorStatement
+from ..security import check_password, hash_password
+from ..services import investor_statements as ist
+from ..services import servicing
+from ..services.common import audit, get_settings
+from ..services.investors import investor_rate
+from ..services.tax import investor_1099_rows
+
+router = APIRouter(prefix="/investor")
+ZERO = Decimal("0.00")
+CTX = {"portal_title": "Investor portal", "logout_url": "/investor/logout"}
+
+
+def _enabled(db):
+    if get_settings(db).get("investor_portal_enabled") != "1":
+        raise HTTPException(404)
+
+
+def _keep_company(request):
+    comp = request.session.get("investor_company")
+    request.session.clear()
+    request.session["investor_company"] = comp
+
+
+@router.get("/login")
+def login_page(request: Request, db=Depends(get_db)):
+    _enabled(db)
+    return render(request, "investor_portal/login.html", s=get_settings(db), error="", **CTX)
+
+
+@router.post("/login")
+async def login(request: Request, db=Depends(get_db)):
+    _enabled(db)
+    f = await request.form()
+    email = (f.get("email") or "").strip().lower()
+    inv = db.query(Investor).filter(func.lower(Investor.email) == email).first() if email else None
+    if not inv or not check_password(f.get("password") or "", inv.portal_password_hash):
+        audit(db, f"investor:{email}", "investor_portal.login_failed")
+        db.commit()
+        return render(request, "investor_portal/login.html", s=get_settings(db), error="Invalid email or password", **CTX)
+    _keep_company(request)
+    request.session["investor_id"] = inv.id
+    audit(db, f"investor:{inv.email}", "investor_portal.login", "investor", inv.id)
+    db.commit()
+    return redirect("/investor")
+
+
+@router.get("/logout")
+def logout(request: Request):
+    comp = request.session.get("investor_company")
+    request.session.pop("investor_id", None)
+    return redirect(f"/investor/login?c={comp}" if comp else "/investor/login")
+
+
+@router.get("/invite/{tok}")
+def invite(request: Request, tok: str, db=Depends(get_db)):
+    _enabled(db)
+    inv = db.query(Investor).filter(Investor.portal_invite_token == tok).first() if len(tok) > 20 else None
+    if not inv:
+        raise HTTPException(404)
+    return render(request, "portal/invite.html", s=get_settings(db), b=inv, tok=tok, error="", **CTX)
+
+
+@router.post("/invite/{tok}")
+async def accept_invite(request: Request, tok: str, db=Depends(get_db)):
+    inv = db.query(Investor).filter(Investor.portal_invite_token == tok).first() if len(tok) > 20 else None
+    if not inv:
+        raise HTTPException(404)
+    f = await request.form()
+    pw = f.get("password") or ""
+    if len(pw) < 10 or pw != f.get("confirm"):
+        return render(request, "portal/invite.html", s=get_settings(db), b=inv, tok=tok,
+                      error="Passwords must match and be at least 10 characters", **CTX)
+    inv.portal_password_hash = hash_password(pw)
+    inv.portal_invite_token = ""
+    audit(db, f"investor:{inv.email}", "investor_portal.password_set", "investor", inv.id)
+    db.commit()
+    _keep_company(request)
+    request.session["investor_id"] = inv.id
+    return redirect("/investor")
+
+
+@router.get("")
+def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
+    _enabled(db)
+    today = date.today()
+    positions = []
+    for p in inv.participations:
+        loan = p.loan
+        if loan.status != "active" or (p.pct is None and p.balance <= 0):
+            continue
+        if not loan.frozen:
+            servicing.rebuild(db, loan)
+        dq = servicing.days_delinquent(loan, today)
+        positions.append({"loan": loan, "balance": p.balance if p.pct is None else p.pct * loan.principal_balance,
+                          "rate": investor_rate(loan, p), "dq": dq,
+                          "share": (p.balance / loan.principal_balance) if p.pct is None and loan.principal_balance
+                          else p.pct})
+    db.rollback()  # rebuilds above are for display only
+    ystart = date(today.year, 1, 1)
+    q = db.query(Distribution).filter(Distribution.investor_id == inv.id)
+    ytd_net = sum((d.net for d in q.filter(Distribution.effective_date >= ystart)), ZERO)
+    paid_ytd = sum((d.net for d in q.filter(Distribution.paid.is_(True), Distribution.paid_date >= ystart)), ZERO)
+    owed = sum((d.net for d in q.filter(Distribution.paid.is_(False))), ZERO)
+    recent = q.order_by(Distribution.effective_date.desc(), Distribution.id.desc()).limit(36).all()
+    stmts = (db.query(InvestorStatement).filter(InvestorStatement.investor_id == inv.id)
+             .order_by(InvestorStatement.period_end.desc()).limit(36).all())
+    years = [y for y in range(today.year - 1, today.year - 8, -1)
+             if any(r["investor"].id == inv.id for r in investor_1099_rows(db, y))]
+    return render(request, "investor_portal/home.html", s=get_settings(db), b=inv, inv=inv, positions=positions,
+                  funded=sum((x["balance"] for x in positions), ZERO), ytd_net=ytd_net, paid_ytd=paid_ytd, owed=owed,
+                  recent=recent, stmts=stmts, years=years, today=today, **CTX)
+
+
+@router.get("/statements/{sid}.pdf")
+def statement(sid: int, db=Depends(get_db), inv=Depends(portal_investor)):
+    st = db.get(InvestorStatement, sid)
+    if not st or st.investor_id != inv.id or not Path(st.pdf_path).exists():
+        raise HTTPException(404)
+    return Response(Path(st.pdf_path).read_bytes(), media_type="application/pdf")
+
+
+@router.get("/statement.pdf")
+def current_statement(start: str = "", end: str = "", db=Depends(get_db), inv=Depends(portal_investor)):
+    from ..deps import fdate
+    today = date.today()
+    pdf = ist.statement_pdf(db, inv, fdate(start, date(today.year, 1, 1)), fdate(end, today))
+    return Response(pdf, media_type="application/pdf")
+
+
+@router.get("/1099-{year}.pdf")
+def tax_form(year: int, db=Depends(get_db), inv=Depends(portal_investor)):
+    from ..templating import render_pdf
+    row = next((r for r in investor_1099_rows(db, year) if r["investor"].id == inv.id), None)
+    if not row:
+        raise HTTPException(404)
+    return Response(render_pdf("pdf/1099int.html", s=get_settings(db), inv=inv, year=year, amount=row["interest"]),
+                    media_type="application/pdf")
+
+
+@router.post("/password")
+async def change_password(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
+    f = await request.form()
+    if not check_password(f.get("current") or "", inv.portal_password_hash):
+        flash(request, "Current password is incorrect", "err")
+    elif len(f.get("new") or "") < 10:
+        flash(request, "New password must be at least 10 characters", "err")
+    else:
+        inv.portal_password_hash = hash_password(f["new"])
+        db.commit()
+        flash(request, "Password changed")
+    return redirect("/investor")

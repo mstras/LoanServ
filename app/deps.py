@@ -80,6 +80,15 @@ def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
     return b
 
 
+def portal_investor(request: Request, db=Depends(get_db)):
+    from .models import Investor
+    iid = request.session.get("investor_id")
+    i = db.get(Investor, iid) if iid else None
+    if not i or not i.portal_password_hash:
+        raise LoginRequired(portal="investor")
+    return i
+
+
 def flash(request: Request, msg: str, kind: str = "ok"):
     request.session.setdefault("flash", []).append([kind, msg])
 

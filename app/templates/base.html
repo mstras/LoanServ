@@ -9,23 +9,61 @@
     {% else %}<label class="sw-label">Company</label><div class="sw-row"><span class="dot" style="background:{{ company.color }}"></span><span class="sw-name">{{ company.name }}</span></div>{% endif %}
     <div class="sw-role">{{ 'read-only' if user.role=='readonly' else user.role }}</div></div>{% endif %}
   {% set p = request.url.path %}
-  <a href="/" class="{{ 'on' if p == '/' }}">Dashboard</a>
-  <a href="/loans" class="{{ 'on' if p.startswith('/loans') }}">Loans</a>
-  <a href="/borrowers" class="{{ 'on' if p.startswith('/borrowers') }}">Borrowers</a>
-  <a href="/draws" class="{{ 'on' if p.startswith('/draws') }}">Draws</a>
-  <a href="/ach" class="{{ 'on' if p.startswith('/ach') and not p.startswith('/ach/distributions') }}">ACH / NACHA</a>
-  <a href="/statements" class="{{ 'on' if p.startswith('/statements') }}">Statements</a>
-  <a href="/investors" class="{{ 'on' if p.startswith('/investors') and not p.startswith('/investors/statements') }}">Investors</a>
-  <a href="/investors/statements" class="{{ 'on' if p.startswith('/investors/statements') }}">Investor statements</a>
-  <a href="/ach/distributions" class="{{ 'on' if p.startswith('/ach/distributions') }}">Distributions</a>
-  <a href="/notifications" class="{{ 'on' if p.startswith('/notifications') }}">Notifications</a>
-  <a href="/trust" class="{{ 'on' if p.startswith('/trust') }}">Trust account</a>
-  <a href="/reports" class="{{ 'on' if p.startswith('/reports') }}">Reports</a>
-  {% if user and user.role == 'admin' %}<a href="/settings" class="{{ 'on' if p == '/settings' }}">Settings</a><a href="/settings/import" class="{{ 'on' if p.startswith('/settings/import') }}">Import from TMO</a>{% endif %}
-  {% if user and user.is_superadmin %}<div class="sep"></div><a href="/admin/companies" class="{{ 'on' if p.startswith('/admin/companies') }}">Companies</a><a href="/admin/users" class="{{ 'on' if p.startswith('/admin/users') }}">Users &amp; access</a>{% endif %}
-  <div class="sep"></div>
-  {% if user %}<div class="who">{{ user.email }}</div><a href="/logout">Sign out</a>{% endif %}
-  <div class="who" style="margin-top:8px">LoanServ v{{ version }}</div>
+  {% set ICONS = {
+    'home': 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+    'loans': 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5',
+    'people': 'M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M9.5 10a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM21 19v-1a4 4 0 00-3-3.9M16 3.1a3.5 3.5 0 010 6.8',
+    'draws': 'M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6',
+    'doc': 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6',
+    'bank': 'M3 9l9-5 9 5M4 10h16M6 10v8M10 10v8M14 10v8M18 10v8M3 20h18',
+    'vault': 'M4 5h16v14H4zM12 12m-3 0a3 3 0 106 0 3 3 0 10-6 0M4 19v2M20 19v2',
+    'investor': 'M3 17l6-6 4 4 8-8M15 7h6v6',
+    'send': 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
+    'mail': 'M3 5h18v14H3zM3 6l9 7 9-7',
+    'template': 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5M15 17h5',
+    'chart': 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+    'gear': 'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
+    'import': 'M12 3v12M7 10l5 5 5-5M4 21h16',
+    'building': 'M4 21V3h11v18M15 9h5v12M8 7h3M8 11h3M8 15h3M2 21h20',
+    'key': 'M15 7a4 4 0 11-3.9 5H3v4h3v-2h2v2h3.1A4 4 0 1115 7z',
+  } %}
+  {% macro item(href, label, icon, on) %}<a href="{{ href }}" class="{{ 'on' if on }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ ICONS[icon] }}"/></svg><span>{{ label }}</span></a>{% endmacro %}
+  {% macro group(label) %}<div class="grp">{{ label }}</div>{% endmacro %}
+  <button type="button" class="navtoggle" onclick="document.body.classList.toggle('navopen')" aria-label="Menu">☰ Menu</button>
+  <div class="navitems">
+  {{ item('/', 'Dashboard', 'home', p == '/') }}
+
+  {{ group('Servicing') }}
+  {{ item('/loans', 'Loans', 'loans', p.startswith('/loans')) }}
+  {{ item('/borrowers', 'Borrowers', 'people', p.startswith('/borrowers')) }}
+  {{ item('/draws', 'Construction draws', 'draws', p.startswith('/draws')) }}
+  {{ item('/statements', 'Borrower statements', 'doc', p.startswith('/statements')) }}
+
+  {{ group('Money movement') }}
+  {{ item('/ach', 'ACH payments', 'bank', p.startswith('/ach') and not p.startswith('/ach/distributions')) }}
+  {{ item('/trust', 'Trust account', 'vault', p.startswith('/trust')) }}
+
+  {{ group('Investors') }}
+  {{ item('/investors', 'Investors', 'investor', p.startswith('/investors') and not p.startswith('/investors/statements')) }}
+  {{ item('/ach/distributions', 'Distributions', 'send', p.startswith('/ach/distributions')) }}
+  {{ item('/investors/statements', 'Investor statements', 'doc', p.startswith('/investors/statements')) }}
+
+  {{ group('Communication') }}
+  {{ item('/notifications', 'Notifications', 'mail', p.startswith('/notifications') and not p.startswith('/notifications/templates')) }}
+  {{ item('/notifications/templates', 'Email templates', 'template', p.startswith('/notifications/templates')) }}
+
+  {{ group('Insights') }}
+  {{ item('/reports', 'Reports', 'chart', p.startswith('/reports')) }}
+
+  {% if user and (user.role == 'admin' or user.is_superadmin) %}{{ group('Administration') }}
+  {% if user.role == 'admin' %}{{ item('/settings', 'Settings', 'gear', p == '/settings' or (p.startswith('/settings') and not p.startswith('/settings/import'))) }}
+  {{ item('/settings/import', 'Import from TMO', 'import', p.startswith('/settings/import')) }}{% endif %}
+  {% if user.is_superadmin %}{{ item('/admin/companies', 'Companies', 'building', p.startswith('/admin/companies')) }}
+  {{ item('/admin/users', 'Users & access', 'key', p.startswith('/admin/users')) }}{% endif %}{% endif %}
+
+  <div class="navfoot">{% if user %}<div class="who" title="{{ user.email }}">{{ user.email }}</div><a href="/logout" class="signout">Sign out</a>{% endif %}
+  <div class="ver">LoanServ v{{ version }}</div></div>
+  </div>
 </nav>
 <main>
 {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}

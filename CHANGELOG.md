@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.1 — 2026-12-09
+
+- Fix: daily-balance loans showed "billed through" as the day after the cycle ended
+- Investors tab: inline adjust form no longer squeezes investor names; tighter inline forms in tables
+- Spacing between loan header buttons and the stat cards
+- README screenshots and `scripts/seed_demo.py` to build a fictional demo portfolio
+
 ## v1.0.0 — 2026-12-09
 
 First release.

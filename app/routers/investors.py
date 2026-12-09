@@ -38,6 +38,62 @@ def new_investor(request: Request, user=Depends(current_user)):
     return render(request, "investors/detail.html", i=None, dists=[], owed=ZERO)
 
 
+@router.get("/statements")
+def statements_page(request: Request, start: str = "", end: str = "", db=Depends(get_db), user=Depends(current_user)):
+    from ..models import InvestorStatement
+    from ..services import investor_statements as ist
+    from ..services.common import smtp_configured
+    ps, pe = ist.previous_month(date.today())
+    s, e = fdate(start, ps), fdate(end, pe)
+    recent = (db.query(InvestorStatement).order_by(InvestorStatement.created_at.desc(),
+                                                  InvestorStatement.id.desc()).limit(150).all())
+    return render(request, "investors/statements.html", start=s, end=e, eligible=ist.eligible(db, s, e), recent=recent,
+                  smtp=smtp_configured(), settings=get_settings(db))
+
+
+@router.post("/statements/run")
+async def run_statements(request: Request, db=Depends(get_db), user=Depends(current_user)):
+    from ..services import investor_statements as ist
+    f = await request.form()
+    s, e = fdate(f.get("start")), fdate(f.get("end"))
+    if not s or not e or e < s:
+        flash(request, "Choose a valid period", "err")
+        return redirect("/investors/statements")
+    ids = {int(k[4:]) for k in f.keys() if k.startswith("inv_")}
+    res = ist.run_batch(db, s, e, send=f.get("email") == "1", actor=user.email, investor_ids=ids or None)
+    audit(db, user.email, "investor_statements.run", detail=f"{s}..{e} {res}")
+    db.commit()
+    msg = f"{res['generated']} statements generated, {res['emailed']} emailed"
+    if res["skipped_email"]:
+        msg += f", {res['skipped_email']} not emailed (no email address or opted out)"
+    if res["errors"]:
+        msg += ". Problems: " + "; ".join(res["errors"][:5])
+    flash(request, msg, "warn" if res["errors"] else "ok")
+    return redirect(f"/investors/statements?start={s}&end={e}")
+
+
+@router.get("/statements/{sid}.pdf")
+def stored_statement(sid: int, db=Depends(get_db), user=Depends(current_user)):
+    from pathlib import Path
+    from ..models import InvestorStatement
+    st = db.get(InvestorStatement, sid)
+    if not st or not Path(st.pdf_path).exists():
+        raise HTTPException(404)
+    return Response(Path(st.pdf_path).read_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{Path(st.pdf_path).name}"'})
+
+
+@router.post("/statements/{sid}/email")
+def email_stored(request: Request, sid: int, db=Depends(get_db), user=Depends(current_user)):
+    from ..models import InvestorStatement
+    from ..services import investor_statements as ist
+    st = db.get(InvestorStatement, sid)
+    ok, err = ist.email(db, st)
+    db.commit()
+    flash(request, "Statement emailed" if ok else f"Email failed: {err}", "ok" if ok else "err")
+    return redirect(request.headers.get("referer") or f"/investors/{st.investor_id}")
+
+
 @router.get("/{iid}")
 def investor_detail(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
     i = db.get(Investor, iid)
@@ -50,8 +106,13 @@ def investor_detail(request: Request, iid: int, db=Depends(get_db), user=Depends
     from ..services.investors import investor_rate
     positions = [(p, investor_rate(p.loan, p)) for p in i.participations if p.balance or p.pct is not None]
     positions.sort(key=lambda x: (x[0].loan.status != "active", -x[0].balance))
+    from ..models import InvestorStatement
+    from ..services.investor_statements import previous_month
+    stmts = (db.query(InvestorStatement).filter(InvestorStatement.investor_id == iid)
+             .order_by(InvestorStatement.period_end.desc()).limit(36).all())
+    ps, pe = previous_month(date.today())
     return render(request, "investors/detail.html", i=i, dists=dists, owed=owed, today=date.today(),
-                  positions=positions)
+                  positions=positions, stmts=stmts, ps=ps, pe=pe)
 
 
 @router.post("/save")
@@ -62,6 +123,7 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
     for k in ("name", "email", "phone", "address1", "city", "state", "zip", "notes"):
         setattr(i, k, (f.get(k) or "").strip())
     i.send_1099 = f.get("send_1099") == "1"
+    i.email_statements = f.get("email_statements") == "1"
     tin = (f.get("tin") or "").replace("-", "").strip()
     if tin:
         i.tin_enc = encrypt(tin)
@@ -96,26 +158,57 @@ async def mark_paid(request: Request, iid: int, db=Depends(get_db), user=Depends
 
 @router.get("/{iid}/statement.pdf")
 def investor_statement(iid: int, start: str = "", end: str = "", db=Depends(get_db), user=Depends(current_user)):
+    """Preview for any period without saving."""
+    from ..services import investor_statements as ist
     i = db.get(Investor, iid)
-    today = date.today()
-    s = fdate(start, today.replace(day=1))
-    e = fdate(end, today)
-    return Response(documents.investor_statement_pdf(db, i, s, e), media_type="application/pdf")
+    ps, pe = ist.previous_month(date.today())
+    return Response(ist.statement_pdf(db, i, fdate(start, ps), fdate(end, pe)), media_type="application/pdf")
 
 
-@router.post("/{iid}/statement/email")
-async def email_investor_statement(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
+@router.post("/{iid}/statement")
+async def save_investor_statement(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
+    from ..services import investor_statements as ist
     f = await request.form()
     i = db.get(Investor, iid)
-    today = date.today()
-    s, e = fdate(f.get("start"), today.replace(day=1)), fdate(f.get("end"), today)
-    pdf = documents.investor_statement_pdf(db, i, s, e)
-    st = get_settings(db)
-    ok, err = send_email(db, i.email, f"{st['company_name']} investor statement {s:%m/%d/%Y}–{e:%m/%d/%Y}",
-                         f"Hello {i.name},\n\nAttached is your investor statement.\n\n{st['company_name']}",
-                         "investor_statement", attachments=[(f"investor_statement_{e}.pdf", pdf, "application/pdf")])
+    ps, pe = ist.previous_month(date.today())
+    st = ist.generate(db, i, fdate(f.get("start"), ps), fdate(f.get("end"), pe), user.email)
+    msg = "Statement saved"
+    if f.get("email") == "1":
+        ok, err = ist.email(db, st)
+        msg += " and emailed" if ok else f" (email failed: {err})"
     db.commit()
-    flash(request, "Statement emailed" if ok else f"Email failed: {err}", "ok" if ok else "err")
+    flash(request, msg)
+    return redirect(f"/investors/{iid}#statements")
+
+
+@router.post("/{iid}/portal")
+async def investor_portal_access(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
+    from .. import config
+    from ..security import hash_password, token
+    i = db.get(Investor, iid)
+    f = await request.form()
+    action = f.get("action")
+    if action == "invite":
+        if not i.email:
+            flash(request, "Add an email address first", "err")
+            return redirect(f"/investors/{iid}")
+        i.portal_invite_token = token()
+        link = config.portal_url(f"/invite/{i.portal_invite_token}").replace("/portal/", "/investor/")
+        st = get_settings(db)
+        ok, err = send_email(db, i.email, f"Your {st['company_name']} investor portal",
+                             f"Hello {i.name},\n\nYou can now view your loan positions, distributions, statements and "
+                             f"tax documents online.\nSet your password here: {link}\n\n{st['company_name']}",
+                             "investor_invite")
+        flash(request, "Invite emailed" if ok else f"Email not sent ({err}). Share this link manually: {link}",
+              "ok" if ok else "warn")
+    elif action == "password" and f.get("password"):
+        i.portal_password_hash = hash_password(f["password"])
+        flash(request, "Portal password set")
+    elif action == "disable":
+        i.portal_password_hash = i.portal_invite_token = ""
+        flash(request, "Portal access disabled")
+    audit(db, user.email, f"investor.portal_{action}", "investor", iid)
+    db.commit()
     return redirect(f"/investors/{iid}")
 
 

@@ -1,0 +1,4 @@
+{% extends "portal/base.html" %}{% block content %}<div class="center card"><h1>Investor sign in</h1><p class="sub">View your loan positions, distributions, statements and tax documents.</p>
+{% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+<form method="post" action="/investor/login"><div class="field"><label>Email</label><input name="email" type="email" required autofocus></div><div class="field"><label>Password</label><input name="password" type="password" required></div><button class="btn" style="width:100%">Sign in</button></form>
+<p class="small muted">No password yet? Ask us to send you an invite link.</p></div>{% endblock %}

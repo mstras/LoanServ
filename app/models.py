@@ -284,6 +284,9 @@ class Investor(Base):
     tin_enc: Mapped[str] = mapped_column(Text, default="")
     tin_last4: Mapped[str] = mapped_column(String(4), default="")
     send_1099: Mapped[bool] = mapped_column(Boolean, default=True)
+    email_statements: Mapped[bool] = mapped_column(Boolean, default=True)
+    portal_password_hash: Mapped[str] = mapped_column(String(200), default="")
+    portal_invite_token: Mapped[str] = mapped_column(String(80), default="")
     external_id: Mapped[str] = mapped_column(String(64), default="", index=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     participations: Mapped[list["Participation"]] = relationship(back_populates="investor")
@@ -562,3 +565,20 @@ class ImportRun(Base):
     started_by: Mapped[str] = mapped_column(String(200), default="")
     started_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class InvestorStatement(Base):
+    __tablename__ = "investor_statements"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investor_id: Mapped[int] = mapped_column(ForeignKey("investors.id"), index=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    opening: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    closing: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    net: Mapped[Decimal] = mapped_column(Money, default=ZERO)
+    pdf_path: Mapped[str] = mapped_column(String(300), default="")
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    email_error: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    investor: Mapped[Investor] = relationship()

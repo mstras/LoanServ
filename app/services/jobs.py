@@ -44,6 +44,10 @@ def run_daily(db, today: date | None = None) -> dict:
                                f"{s['company_name']}", "reminder", loan.id)
                     out["reminders"] += 1
     out["insurance_notices"] = insurance_notices(db, today, s)
+    if s.get("auto_investor_statements") == "1" and today.day == int(s.get("auto_investor_statement_day") or 5):
+        from .investor_statements import previous_month, run_batch
+        ps, pe = previous_month(today)
+        out["investor_statements"] = run_batch(db, ps, pe, send=True)
     if s.get("auto_statements") == "1" and today.day == int(s.get("auto_statement_day") or 15):
         out["statements"] = run_statements(db, today, email=True)
     audit(db, "system", "jobs.daily", detail=str(out))

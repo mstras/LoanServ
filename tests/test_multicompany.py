@@ -136,3 +136,13 @@ def test_legacy_single_company_migration(tmp_path, monkeypatch):
     assert (tmp_path / "companies" / "default.db").exists() and not legacy.exists()
     roles = {m.user.email: (m.role, m.user.is_superadmin) for m in comp.memberships}
     assert roles == {"old@example.com": ("admin", True), "clerk@example.com": ("staff", False)}
+
+
+def test_company_context_reaches_routes(env):
+    """Portal links and file folders must know the current company inside route code."""
+    c, tag, admin, (aid, aslug, bid, bslug) = env
+    c.post("/switch-company", data={"slug": bslug})
+    r = c.post("/borrowers/save", data={"name": "Ctx Borrower", "email": "ctx@example.com"})
+    bid_ = r.url.path.rsplit("/", 1)[1]
+    r = c.post(f"/borrowers/{bid_}/portal", data={"action": "invite"})
+    assert f"/portal/invite/" in r.text and f"?c={bslug}" in r.text

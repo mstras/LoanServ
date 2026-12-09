@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.2.0 — 2026-12-09
+
+**Investor statements**
+- New statement layout: beginning and ending funded balance per position, new funding/draws/transfers, principal returned, interest, servicing fees, net earned, paid this period, owed at period end, taxable interest year to date
+- Batch run for every investor with a position or activity in the period; statements are saved and emailed as PDFs, with delivery status
+- Optional automatic monthly run for the previous month
+- Per-investor save, preview and email; "email statements" opt-out per investor
+
+**Investor portal** (`/investor`)
+- Investors sign in by invite link or a password set by staff
+- Positions with rate, balance, share, maturity and loan status; earnings and payouts year to date; pending payouts; recent distributions; saved statements; 1099-INT PDFs
+- Can be turned off in Settings
+
+**Fixes & internals**
+- Portal links in invites, statements and emails now always include the company; per-company file folders are used reliably
+- New columns are added to existing databases automatically on start
+
 ## v1.1.0 — 2026-12-09
 
 **Multiple companies**

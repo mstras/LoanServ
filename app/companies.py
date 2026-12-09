@@ -46,6 +46,8 @@ def create_company(sdb, name: str, slug: str | None = None, db_key: str | None =
 def bootstrap():
     """Create system tables; migrate a single-company install; make sure an admin and a company exist."""
     SystemBase.metadata.create_all(system_engine)
+    from .db import add_missing_columns
+    add_missing_columns(system_engine, SystemBase.metadata)
     sdb = SystemSession()
     try:
         if not sdb.query(Company).first():

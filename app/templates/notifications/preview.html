@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block content %}
+<h1>Review before sending</h1><div class="sub">{{ desc }} · {{ recips|length }} {{ audience }}{{ 's' if recips|length != 1 }}</div>
+{% if not smtp %}<div class="flash warn">SMTP is not configured — messages will be saved and shown in the portals, but not emailed.</div>{% endif %}
+<form method="post" action="/notifications/send">{% for k, v in hidden.items() %}{% if k not in ('attachment_path',) %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+<input type="hidden" name="attachment_path" value="{{ attachment }}">
+<div class="grid g2"><div>
+<h3 style="margin-top:0">Recipients</h3><div class="tablewrap" style="max-height:520px;overflow:auto"><table><tr><th><input type="checkbox" checked onclick="for(const c of document.querySelectorAll('.ck'))c.checked=this.checked"></th><th>Name</th><th>Email</th></tr>
+{% for r in recips %}{% set p = r.borrower or r.investor %}<tr><td><input type="checkbox" class="ck" name="r_{{ p.id }}" value="1" checked></td><td>{{ p.name }}{% if r.borrower %}<div class="small muted">{{ r.ctx.loan_numbers }}</div>{% endif %}</td><td>{% if p.email %}{{ p.email }}{% else %}<span class="badge">no email — portal only</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="3" class="muted">Nobody matches these filters.</td></tr>{% endfor %}</table></div></div>
+<div><h3 style="margin-top:0">Sample{% if sample %} — {{ sample.to.name }}{% endif %}</h3>
+{% if sample %}<div class="card"><div class="small muted">Subject</div><div style="font-weight:600;margin-bottom:10px">{{ sample.subject }}</div><div style="white-space:pre-wrap">{{ sample.body }}</div>
+{% if attachment %}<div class="small muted" style="margin-top:10px">📎 {{ attachment.split('/')[-1].split('_',1)[-1] }}</div>{% endif %}</div>{% endif %}</div></div>
+<div class="actions">{% if recips %}<button class="btn" onclick="return confirm('Send to the selected recipients?')">Send now</button>{% endif %}<a class="btn secondary" href="javascript:history.back()">Back to edit</a></div></form>
+{% endblock %}

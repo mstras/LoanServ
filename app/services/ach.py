@@ -198,7 +198,14 @@ def pending_distributions(db) -> list[dict]:
     return sorted(out, key=lambda x: x["investor"].name)
 
 
-def create_credit_batch(db, eff: date, investor_ids: list[int], actor) -> AchBatch:
+def queued_capital_returns(db) -> list[AchEntry]:
+    return (db.query(AchEntry).filter(AchEntry.batch_id.is_(None), AchEntry.status == "queued",
+                                      AchEntry.kind == "credit", AchEntry.source == "capital")
+            .order_by(AchEntry.created_at).all())
+
+
+def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_ids=()) -> AchBatch:
+    """Investor credit file: pending distributions for the chosen investors plus queued returns of capital."""
     entries = []
     pend = {r["investor"].id: r for r in pending_distributions(db)}
     for iid in investor_ids:
@@ -208,7 +215,7 @@ def create_credit_batch(db, eff: date, investor_ids: list[int], actor) -> AchBat
         inv = r["investor"]
         e = AchEntry(kind="credit", investor_id=inv.id, name=inv.name, routing=inv.routing,
                      account_enc=inv.account_enc, account_last4=inv.account_last4, account_type=inv.account_type,
-                     sec_code="CCD", amount=r["net"], source="distribution")
+                     sec_code=inv.sec_code or "CCD", amount=r["net"], source="distribution")
         db.add(e)
         db.flush()
         for d in r["dists"]:
@@ -216,14 +223,20 @@ def create_credit_batch(db, eff: date, investor_ids: list[int], actor) -> AchBat
             d.paid_date = eff
             d.ach_entry_id = e.id
         entries.append(e)
+    for cid in capital_ids:
+        e = db.get(AchEntry, cid)
+        if e and e.batch_id is None and e.status == "queued" and e.source == "capital":
+            entries.append(e)
     if not entries:
-        raise nacha.NachaError("No payable investors selected (need positive balance and bank info)")
+        raise nacha.NachaError("Nothing selected (investors need a positive balance and bank info)")
     return _finalize(db, "credit", eff, entries, actor, credit=True)
 
 
-def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, reference: str = ""):
+def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, reference: str = "") -> list:
     total = ZERO
+    paid = []
     for d in db.query(Distribution).filter(Distribution.investor_id == investor_id, Distribution.paid.is_(False)):
+        paid.append(d)
         d.paid = True
         d.paid_date = paid_date
         d.reference = reference or d.reference
@@ -232,3 +245,4 @@ def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, refere
     trust.record(db, -total, paid_date, reference=reference, payee=inv.name if inv else "",
                  memo="Investor distribution (check/wire)", investor_id=investor_id, actor=actor)
     audit(db, actor, "investor.paid_manual", "investor", investor_id, str(paid_date))
+    return paid

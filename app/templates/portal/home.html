@@ -1,4 +1,6 @@
 {% extends "portal/base.html" %}{% block content %}
+{% if notices %}<h2>Notices</h2><div class="tablewrap"><table><tr><th>Date</th><th>Message</th></tr>
+{% for r in notices %}<tr><td style="white-space:nowrap">{{ r.notification.created_at|d }}</td><td><details><summary style="cursor:pointer">{{ r.subject }}{% if r.amount %} — {{ r.amount|usd }}{% endif %}</summary><div style="white-space:pre-wrap;margin-top:8px">{{ r.body }}</div>{% if r.notification.attachment_path %}<div style="margin-top:6px"><a href="/portal/notices/{{ r.id }}/attachment">📎 Download attachment</a></div>{% endif %}</details></td></tr>{% endfor %}</table></div>{% endif %}
 {% for x in loans %}{% set loan = x.loan %}
 <h1>Loan {{ loan.loan_number }}</h1><div class="sub">{{ loan.collateral or loan.loan_type }}{% if loan.status == 'paid_off' %} · <span class="badge ok">paid in full</span>{% endif %}</div>
 {% if x.ad %}<div class="grid g4">

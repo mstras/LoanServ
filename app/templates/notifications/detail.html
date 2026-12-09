@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+{% if n.status == 'sending' %}<meta http-equiv="refresh" content="4">{% endif %}
+<div class="head"><div><h1>{{ 'Deposit notices' if n.kind == 'deposit' else 'Notification' }}</h1>
+<div class="sub">{{ n.created_at|d('%m/%d/%Y %H:%M') }} by {{ n.created_by }} · {{ n.audience_desc }}{% if n.ach_batch_id %} · <a href="/ach/batches/{{ n.ach_batch_id }}">ACH file #{{ n.ach_batch_id }}</a>{% endif %}{% if n.status == 'sending' %} · <span class="badge warn">sending…</span>{% endif %}</div></div>
+<div class="actions">{% if n.count('failed') %}<form method="post" action="/notifications/{{ n.id }}/retry"><button class="btn secondary">Retry {{ n.count('failed') }} failed</button></form>{% endif %}<a class="btn secondary" href="/notifications">All notifications</a></div></div>
+<div class="grid g4"><div class="card stat"><div class="label">Recipients</div><div class="value sm">{{ n.recipients|length }}</div></div><div class="card stat"><div class="label">Emailed</div><div class="value sm">{{ n.count('sent') }}</div></div>
+<div class="card stat"><div class="label">Failed</div><div class="value sm" style="{{ 'color:var(--err)' if n.count('failed') }}">{{ n.count('failed') }}</div></div><div class="card stat"><div class="label">Portal only (no email)</div><div class="value sm">{{ n.count('no_email') }}</div></div></div>
+<div class="tablewrap"><table><tr><th>Recipient</th><th>Email</th>{% if n.kind == 'deposit' %}<th class="n">Amount</th>{% endif %}<th>Status</th><th>Message</th></tr>
+{% for r in n.recipients %}<tr><td>{% if r.investor_id %}<a href="/investors/{{ r.investor_id }}">{{ r.name }}</a>{% elif r.borrower_id %}<a href="/borrowers/{{ r.borrower_id }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td><td>{{ r.email or '—' }}</td>
+{% if n.kind == 'deposit' %}<td class="n">{{ r.amount|usd }}</td>{% endif %}
+<td>{% if r.status == 'sent' %}<span class="badge ok">sent {{ r.sent_at|d('%m/%d %H:%M') }}</span>{% elif r.status == 'failed' %}<span class="badge err" title="{{ r.error }}">failed</span><div class="small muted">{{ r.error[:80] }}</div>{% elif r.status == 'no_email' %}<span class="badge">portal only</span>{% else %}<span class="badge warn">queued</span>{% endif %}</td>
+<td><details><summary class="small" style="cursor:pointer">{{ r.subject }}</summary><div class="small" style="white-space:pre-wrap;margin-top:6px;max-width:560px">{{ r.body }}</div></details></td></tr>{% endfor %}</table></div>
+{% endblock %}

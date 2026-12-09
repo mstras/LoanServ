@@ -13,6 +13,7 @@ from ..models import Distribution, Investor, InvestorStatement
 from ..security import check_password, hash_password
 from ..services import investor_statements as ist
 from ..services import servicing
+from ..services import notifications as nt
 from ..services.common import audit, get_settings
 from ..services.investors import investor_rate
 from ..services.tax import investor_1099_rows
@@ -120,7 +121,8 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
              if any(r["investor"].id == inv.id for r in investor_1099_rows(db, y))]
     return render(request, "investor_portal/home.html", s=get_settings(db), b=inv, inv=inv, positions=positions,
                   funded=sum((x["balance"] for x in positions), ZERO), ytd_net=ytd_net, paid_ytd=paid_ytd, owed=owed,
-                  recent=recent, stmts=stmts, years=years, today=today, **CTX)
+                  recent=recent, stmts=stmts, years=years, today=today,
+                  notices=nt.portal_notices(db, investor_id=inv.id), **CTX)
 
 
 @router.get("/statements/{sid}.pdf")
@@ -161,3 +163,16 @@ async def change_password(request: Request, db=Depends(get_db), inv=Depends(port
         db.commit()
         flash(request, "Password changed")
     return redirect("/investor")
+
+
+@router.get("/notices/{rid}/attachment")
+def notice_attachment(rid: int, db=Depends(get_db), inv=Depends(portal_investor)):
+    from ..models import NotificationRecipient
+    r = db.get(NotificationRecipient, rid)
+    if not r or r.investor_id != inv.id or not r.notification.show_in_portal or not r.notification.attachment_path:
+        raise HTTPException(404)
+    p = Path(r.notification.attachment_path)
+    if not p.exists():
+        raise HTTPException(404)
+    return Response(p.read_bytes(), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{p.name.split("_", 1)[-1]}"'})

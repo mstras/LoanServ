@@ -219,6 +219,7 @@ class AchBatch(Base):
     entry_count: Mapped[int] = mapped_column(Integer, default=0)
     total: Mapped[Decimal] = mapped_column(Money, default=ZERO)
     status: Mapped[str] = mapped_column(String(20), default="generated")  # generated|sent|settled|void
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # deposit notices sent
     created_by: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     entries: Mapped[list["AchEntry"]] = relationship(back_populates="batch")
@@ -244,7 +245,8 @@ class AchEntry(Base):
     status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|pending|posted|returned|paid|cancelled
     return_code: Mapped[str] = mapped_column(String(10), default="")
     transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
-    source: Mapped[str] = mapped_column(String(20), default="recurring")  # recurring|portal|manual|distribution
+    source: Mapped[str] = mapped_column(String(20), default="recurring")  # recurring|portal|manual|distribution|capital
+    memo: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     batch: Mapped[AchBatch | None] = relationship(back_populates="entries")
     loan: Mapped[Loan | None] = relationship()
@@ -582,3 +584,56 @@ class InvestorStatement(Base):
     created_by: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     investor: Mapped[Investor] = relationship()
+
+
+class NotificationTemplate(Base):
+    __tablename__ = "notification_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(40), default="")  # system templates: deposit_notice
+    name: Mapped[str] = mapped_column(String(200))
+    audience: Mapped[str] = mapped_column(String(20), default="borrower")  # borrower|investor
+    subject: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text)
+    system: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Notification(Base):
+    """One send: a mass notification or a set of deposit notices."""
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), default="mass")  # mass|deposit
+    audience: Mapped[str] = mapped_column(String(20))  # borrower|investor
+    subject: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text)
+    audience_desc: Mapped[str] = mapped_column(String(300), default="")
+    ach_batch_id: Mapped[int | None] = mapped_column(ForeignKey("ach_batches.id"), nullable=True)
+    attachment_path: Mapped[str] = mapped_column(String(500), default="")
+    show_in_portal: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(20), default="sending")  # sending|done
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    recipients: Mapped[list["NotificationRecipient"]] = relationship(back_populates="notification",
+                                                                     cascade="all, delete-orphan",
+                                                                     order_by="NotificationRecipient.name")
+
+    def count(self, status):
+        return sum(1 for r in self.recipients if r.status == status)
+
+
+class NotificationRecipient(Base):
+    __tablename__ = "notification_recipients"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    notification_id: Mapped[int] = mapped_column(ForeignKey("notifications.id"), index=True)
+    borrower_id: Mapped[int | None] = mapped_column(ForeignKey("borrowers.id"), nullable=True, index=True)
+    investor_id: Mapped[int | None] = mapped_column(ForeignKey("investors.id"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(300), default="")
+    subject: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    amount: Mapped[Decimal] = mapped_column(Money, default=ZERO)  # deposit notices
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|sent|failed|no_email
+    error: Mapped[str] = mapped_column(Text, default="")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    notification: Mapped[Notification] = relationship(back_populates="recipients")

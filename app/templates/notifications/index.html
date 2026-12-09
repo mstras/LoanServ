@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><div><h1>Notifications</h1><div class="sub">Email borrowers or investors in bulk, and send investors deposit notices for ACH distributions and returns of funds. Every message is kept here and shown in the borrower and investor portals.</div></div>
+<div class="actions"><a class="btn" href="/notifications/new?audience=borrower">Notify borrowers</a><a class="btn" href="/notifications/new?audience=investor">Notify investors</a><a class="btn secondary" href="/notifications/templates">Templates</a></div></div>
+{% if not smtp %}<div class="flash warn">SMTP is not configured — messages will be saved and shown in the portals, but not emailed.</div>{% endif %}
+<div class="tablewrap"><table><tr><th>Sent</th><th>Type</th><th>To</th><th>Subject</th><th class="n">Recipients</th><th>Delivery</th><th>By</th></tr>
+{% for n in items %}<tr><td><a href="/notifications/{{ n.id }}">{{ n.created_at|d('%m/%d/%Y %H:%M') }}</a></td>
+<td>{% if n.kind == 'deposit' %}<span class="badge blue">deposit notice</span>{% else %}<span class="badge">notice</span>{% endif %}</td>
+<td>{{ n.audience }}s<div class="small muted">{{ n.audience_desc }}</div></td><td>{{ n.recipients[0].subject if n.recipients else n.subject }}</td><td class="n">{{ n.recipients|length }}</td>
+<td>{% set s, f, q, ne = n.count('sent'), n.count('failed'), n.count('queued'), n.count('no_email') %}{% if s %}<span class="badge ok">{{ s }} sent</span> {% endif %}{% if q %}<span class="badge warn">{{ q }} sending</span> {% endif %}{% if f %}<span class="badge err">{{ f }} failed</span> {% endif %}{% if ne %}<span class="badge">{{ ne }} portal only</span>{% endif %}</td>
+<td class="small">{{ n.created_by }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">Nothing sent yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

@@ -18,6 +18,7 @@
   <a href="/investors" class="{{ 'on' if p.startswith('/investors') and not p.startswith('/investors/statements') }}">Investors</a>
   <a href="/investors/statements" class="{{ 'on' if p.startswith('/investors/statements') }}">Investor statements</a>
   <a href="/ach/distributions" class="{{ 'on' if p.startswith('/ach/distributions') }}">Distributions</a>
+  <a href="/notifications" class="{{ 'on' if p.startswith('/notifications') }}">Notifications</a>
   <a href="/trust" class="{{ 'on' if p.startswith('/trust') }}">Trust account</a>
   <a href="/reports" class="{{ 'on' if p.startswith('/reports') }}">Reports</a>
   {% if user and user.role == 'admin' %}<a href="/settings" class="{{ 'on' if p == '/settings' }}">Settings</a><a href="/settings/import" class="{{ 'on' if p.startswith('/settings/import') }}">Import from TMO</a>{% endif %}

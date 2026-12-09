@@ -10,6 +10,7 @@ from ..deps import fdate, fdec, flash, portal_borrower, redirect, render
 from ..models import AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
 from ..security import check_password, encrypt, hash_password
 from ..services import nacha, servicing
+from ..services import notifications as nt
 from ..services.common import audit, get_settings
 
 router = APIRouter(prefix="/portal")
@@ -107,7 +108,8 @@ def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
                    .all())
         loans.append({"loan": loan, "ad": ad, "due": due, "txns": txns, "stmts": stmts, "auths": auths,
                       "pending": pending, "payoff": servicing.payoff_quote(loan, today) if loan.status == "active" else None})
-    return render(request, "portal/home.html", s=get_settings(db), b=b, loans=loans, today=today)
+    notices = nt.portal_notices(db, borrower_id=b.id)
+    return render(request, "portal/home.html", s=get_settings(db), b=b, loans=loans, today=today, notices=notices)
 
 
 @router.get("/statements/{sid}.pdf")
@@ -177,3 +179,16 @@ async def change_password(request: Request, db=Depends(get_db), b=Depends(portal
         db.commit()
         flash(request, "Password changed")
     return redirect("/portal")
+
+
+@router.get("/notices/{rid}/attachment")
+def notice_attachment(rid: int, db=Depends(get_db), b=Depends(portal_borrower)):
+    from ..models import NotificationRecipient
+    r = db.get(NotificationRecipient, rid)
+    if not r or r.borrower_id != b.id or not r.notification.show_in_portal or not r.notification.attachment_path:
+        raise HTTPException(404)
+    p = Path(r.notification.attachment_path)
+    if not p.exists():
+        raise HTTPException(404)
+    return Response(p.read_bytes(), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{p.name.split("_", 1)[-1]}"'})

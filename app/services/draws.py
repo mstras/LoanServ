@@ -142,7 +142,7 @@ def transfer(db, loan: Loan, from_inv: int, to_inv: int, amount: Decimal, eff: d
 
 
 def add_funding(db, loan: Loan, investor_id: int, amount: Decimal, eff: date, actor: str, kind="fund",
-                memo: str = "", lender_rate: Decimal | None = None):
+                memo: str = "", lender_rate: Decimal | None = None, record_trust: bool = True):
     """Record new money from (or capital returned to, if negative) an investor without changing the
     borrower's balance — e.g. an investor buying into a house-funded loan."""
     amount = money(amount)
@@ -158,9 +158,10 @@ def add_funding(db, loan: Loan, investor_id: int, amount: Decimal, eff: date, ac
         p.lender_rate = lender_rate
     db.add(FundingEvent(loan_id=loan.id, investor_id=investor_id, effective_date=eff, kind=kind, amount=amount,
                         memo=memo, created_by=actor))
-    trust.record(db, amount, eff, reference=f"Funding {loan.loan_number}", payee=p.investor.name if p.investor else "",
-                 memo=memo or ("Investor funding" if amount > 0 else "Return of capital"), loan_id=loan.id,
-                 investor_id=investor_id, actor=actor)
+    if record_trust:  # ACH returns are recorded in trust when the credit file settles
+        trust.record(db, amount, eff, reference=f"Funding {loan.loan_number}", payee=p.investor.name if p.investor else "",
+                     memo=memo or ("Investor funding" if amount > 0 else "Return of capital"), loan_id=loan.id,
+                     investor_id=investor_id, actor=actor)
     db.flush()
     servicing.rebuild(db, loan)
     audit(db, actor, f"participation.{kind}", "loan", loan.id, f"{investor_id} {amount}")

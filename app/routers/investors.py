@@ -150,9 +150,16 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
 @router.post("/{iid}/paid")
 async def mark_paid(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
     f = await request.form()
-    ach.mark_distributions_paid(db, iid, fdate(f.get("paid_date"), date.today()), user.email)
+    paid_date = fdate(f.get("paid_date"), date.today())
+    dists = ach.mark_distributions_paid(db, iid, paid_date, user.email, f.get("reference") or "")
     db.commit()
-    flash(request, "Outstanding distributions marked paid")
+    msg = "Outstanding distributions marked paid"
+    if f.get("notify") == "1" and dists:
+        from ..services import notifications
+        notifications.send_payment_notice(db, db.get(Investor, iid), dists, [], paid_date,
+                                          f.get("method") or "check", f.get("reference") or "", user.email)
+        msg += " — payment notice emailed"
+    flash(request, msg)
     return redirect(f"/investors/{iid}")
 
 

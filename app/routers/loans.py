@@ -454,13 +454,29 @@ async def participation_funding(request: Request, loan_id: int, pid: int, db=Dep
             raise ValueError("Cannot return more than the investor's funded balance")
         if f.get("lender_rate"):
             p.lender_rate = fpct(f.get("lender_rate"))
-        if amt:
-            draws.add_funding(db, loan, p.investor_id, amt, fdate(f.get("effective_date"), date.today()), user.email,
+        eff = fdate(f.get("effective_date"), date.today())
+        pay_by = f.get("pay_by") or "record"
+        msg = "Participation updated"
+        if amt < 0 and pay_by == "ach":
+            from ..services import notifications
+            draws.add_funding(db, loan, p.investor_id, amt, eff, user.email, kind="paydown",
+                              memo=f.get("memo") or "Return of capital (ACH)", record_trust=False)
+            notifications.queue_capital_return(db, loan, p.investor, -amt, eff)
+            msg = (f"Return of capital of ${-amt:,.2f} queued for {p.investor.name}'s next ACH credit file — "
+                   "the deposit notice goes out with that file")
+        elif amt:
+            draws.add_funding(db, loan, p.investor_id, amt, eff, user.email,
                               kind="fund" if amt > 0 else "paydown", memo=f.get("memo") or "")
+            if amt < 0 and pay_by in ("check", "wire") and f.get("notify") == "1":
+                from ..services import notifications
+                db.commit()
+                notifications.send_payment_notice(db, p.investor, [], [(loan, -amt)], eff, pay_by,
+                                                  f.get("reference") or "", user.email)
+                msg += f" — payment notice emailed to {p.investor.name}"
         else:
             servicing.rebuild(db, loan)
         db.commit()
-        flash(request, "Participation updated")
+        flash(request, msg)
     except Exception as e:  # noqa: BLE001
         db.rollback()
         flash(request, f"Failed: {e}", "err")

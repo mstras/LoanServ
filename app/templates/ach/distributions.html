@@ -5,8 +5,20 @@
 {% for r in rows %}<tr><td>{% if r.has_bank and r.net > 0 %}<input type="checkbox" name="inv_{{ r.investor.id }}" value="1" checked>{% endif %}</td><td><a href="/investors/{{ r.investor.id }}">{{ r.investor.name }}</a></td><td class="n">{{ r.dists|length }}</td>
 <td class="n">{{ r.dists|sum(attribute='principal')|usd }}</td><td class="n">{{ r.dists|sum(attribute='interest')|usd }}</td><td class="n">{{ r.dists|sum(attribute='servicing_fee')|usd }}</td><td class="n"><b>{{ r.net|usd }}</b></td>
 <td>{% if r.has_bank %}••••{{ r.investor.account_last4 }}{% else %}<span class="badge warn">no bank info</span>{% endif %}</td>
-<td><button class="btn secondary sm" formaction="/investors/{{ r.investor.id }}/paid" formmethod="post">Mark paid by check/wire</button></td></tr>
+<td><details><summary class="small" style="cursor:pointer">paid by check/wire…</summary><div style="min-width:230px;margin-top:6px">
+<select name="method" form="paid{{ r.investor.id }}" style="margin-bottom:4px"><option value="check">Check</option><option value="wire">Wire</option></select>
+<input name="reference" form="paid{{ r.investor.id }}" placeholder="Check # / wire ref" style="margin-bottom:4px">
+<label style="font-weight:400"><input type="checkbox" name="notify" value="1" form="paid{{ r.investor.id }}" checked> Email payment notice</label>
+<button class="btn secondary sm" form="paid{{ r.investor.id }}">Mark paid</button></div></details></td></tr>
 {% else %}<tr><td colspan="9" class="muted">Nothing to distribute.</td></tr>{% endfor %}</table></div>
-{% if rows %}<div class="row card" style="max-width:520px"><div class="field"><label>Effective date</label><input type="date" name="eff" value="{{ eff }}"></div><div class="field" style="flex:0"><button class="btn">Generate NACHA credit file</button></div></div>{% endif %}
+<h2>Returns of capital waiting for ACH</h2>
+<div class="tablewrap"><table><tr><th></th><th>Investor</th><th>Loan</th><th>Requested</th><th class="n">Amount</th><th>Bank</th><th></th></tr>
+{% for e in capital %}<tr><td><input type="checkbox" name="cap_{{ e.id }}" value="1" checked></td><td><a href="/investors/{{ e.investor_id }}">{{ e.name }}</a></td><td>{% if e.loan %}<a href="/loans/{{ e.loan_id }}?tab=investors">{{ e.loan.loan_number }}</a>{% endif %}</td><td>{{ e.requested_date|d }}</td><td class="n">{{ e.amount|usd }}</td><td>••••{{ e.account_last4 }}</td>
+<td><button class="btn danger sm" formaction="/ach/capital/{{ e.id }}/cancel" formmethod="post" onclick="return confirm('Remove from the ACH queue?')">Remove</button></td></tr>
+{% else %}<tr><td colspan="7" class="muted">None. Record a return of capital on a loan's Investors tab and choose "Pay by ACH".</td></tr>{% endfor %}</table></div>
+{% if rows or capital %}<div class="row card" style="max-width:760px"><div class="field"><label>Effective date</label><input type="date" name="eff" value="{{ eff }}"></div>
+<div class="field"><label>&nbsp;</label><label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="notify" value="1" {{ 'checked' if notice_when == 'generate' }}> Email deposit notices now</label><div class="small muted">{{ 'Otherwise they go out when you mark the file uploaded to the bank.' if notice_when == 'upload' else 'Or send them later from the file page.' }}</div></div>
+<div class="field" style="flex:0"><button class="btn">Generate NACHA credit file</button></div></div>{% endif %}
 </form>
+{% for r in rows %}<form id="paid{{ r.investor.id }}" method="post" action="/investors/{{ r.investor.id }}/paid"></form>{% endfor %}
 {% endblock %}

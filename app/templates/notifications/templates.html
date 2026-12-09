@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><div><h1>Notification templates</h1><div class="sub">Reusable messages. The deposit notice is sent automatically with investor ACH credit files and check/wire payments.</div></div><a class="btn secondary" href="/notifications">Notifications</a></div>
+<div class="tablewrap"><table><tr><th>Name</th><th>For</th><th>Subject</th><th></th></tr>
+{% for x in ts %}<tr><td><b>{{ x.name }}</b>{% if x.system %} <span class="badge blue">built-in</span>{% endif %}</td><td>{{ x.audience }}s</td><td class="small">{{ x.subject }}</td>
+<td class="actions"><a class="btn secondary sm" href="?edit={{ x.id }}#edit">Edit</a>{% if not x.system %}<a class="btn sm" href="/notifications/new?audience={{ x.audience }}&template={{ x.id }}">Use</a><form method="post" action="/notifications/templates/{{ x.id }}/delete" class="inline" onsubmit="return confirm('Delete this template?')"><button class="btn danger sm">×</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+<div class="card" id="edit"><h3 style="margin-top:0">{{ ('Edit ' ~ t.name) if t else 'New template' }}</h3>
+<form method="post" action="/notifications/templates"><input type="hidden" name="id" value="{{ t.id if t else '' }}">
+<div class="row"><div class="field"><label>Name</label><input name="name" value="{{ t.name if t }}" {{ 'disabled' if t and t.system }} required></div>
+<div class="field"><label>For</label><select name="audience" {{ 'disabled' if t and t.system }}><option value="borrower" {{ 'selected' if t and t.audience=='borrower' }}>Borrowers</option><option value="investor" {{ 'selected' if t and t.audience=='investor' }}>Investors</option></select></div></div>
+<div class="field"><label>Subject</label><input name="subject" value="{{ t.subject if t }}" required></div>
+<div class="field"><label>Message</label><textarea name="body" required style="min-height:280px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">{{ t.body if t }}</textarea></div>
+{% set audience = t.audience if t else 'borrower' %}{% include "notifications/_fields.html" %}
+<div class="actions"><button class="btn">Save template</button>{% if t and t.key == 'deposit_notice' %}</form><form method="post" action="/notifications/templates/reset-deposit"><button class="btn secondary">Restore default wording</button>{% endif %}</div></form></div>
+{% endblock %}

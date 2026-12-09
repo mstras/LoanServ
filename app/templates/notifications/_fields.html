@@ -1,0 +1,9 @@
+<details class="box"><summary>Merge fields</summary><div class="small" style="margin-top:8px">
+<p>Write <code>{{ '{{' }} field {{ '}}' }}</code> to insert a value. Money: <code>{{ '{{' }} amount_due|usd {{ '}}' }}</code>, dates: <code>{{ '{{' }} next_due_date|d {{ '}}' }}</code>.</p>
+<p><b>Everyone:</b> name, email, company_name, company_phone, company_email, today, portal_link</p>
+{% if audience == 'investor' %}<p><b>Investors:</b> funded_balance, positions — a list; loop with
+<code>{{ '{%' }} for p in positions {{ '%}' }}{{ '{{' }} p.loan_number {{ '}}' }} {{ '{{' }} p.balance|usd {{ '}}' }} at {{ '{{' }} p.rate|pct {{ '}}' }}{{ '{%' }} endfor {{ '%}' }}</code> (also p.collateral, p.maturity_date, p.days_late)</p>
+<p><b>Deposit notice only:</b> amount, effective_date, method (ACH / check / wire), account_last4, account_type, reference, items (each has description and amount)</p>
+{% else %}<p><b>Borrowers:</b> loan_numbers, amount_due, next_due_date, principal_balance, loans — a list; loop with
+<code>{{ '{%' }} for l in loans {{ '%}' }}{{ '{{' }} l.loan_number {{ '}}' }}: {{ '{{' }} l.amount_due|usd {{ '}}' }} due {{ '{{' }} l.next_due_date|d {{ '}}' }}{{ '{%' }} endfor {{ '%}' }}</code> (also l.principal_balance, l.days_late, l.maturity_date, l.collateral, l.rate)</p>{% endif %}
+<p>Conditions: <code>{{ '{%' }} if amount_due > 0 {{ '%}' }}…{{ '{%' }} endif {{ '%}' }}</code></p></div></details>

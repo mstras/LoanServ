@@ -73,12 +73,22 @@ async def batch_status(request: Request, bid: int, db=Depends(get_db), user=Depe
     action = f.get("action")
     if action == "sent" and b.status == "generated":
         b.status = "sent"
+        if b.kind == "credit" and f.get("notify") == "1" and not b.notified_at:
+            from ..services import notifications
+            db.commit()
+            n = notifications.send_deposit_notices(db, b, user.email)
+            if n:
+                flash(request, f"Marked uploaded — deposit notices are being sent to {len(n.recipients)} investors")
+    elif action == "notify" and b.kind == "credit" and b.status != "void":
+        from ..services import notifications
+        n = notifications.send_deposit_notices(db, b, user.email)
+        flash(request, f"Deposit notices are being sent to {len(n.recipients)} investors" if n else "No investors in this file")
     elif action == "settle" and b.status in ("generated", "sent"):
         n = ach.settle_batch(db, b, user.email)
         flash(request, f"{n} entries settled" + (" and payments posted" if b.kind == "debit" else ""))
     elif action == "void" and b.status in ("generated", "sent"):
         for e in b.entries:
-            if e.source == "portal":
+            if e.source in ("portal", "capital"):
                 e.batch_id, e.status, e.trace_number = None, "queued", ""
             else:
                 e.status = "cancelled"
@@ -115,18 +125,38 @@ def entry_cancel(request: Request, eid: int, db=Depends(get_db), user=Depends(cu
 
 @router.get("/distributions")
 def distributions(request: Request, db=Depends(get_db), user=Depends(current_user)):
+    from ..services.common import get_settings
     return render(request, "ach/distributions.html", rows=ach.pending_distributions(db),
-                  eff=next_business_day(date.today()))
+                  capital=ach.queued_capital_returns(db), eff=next_business_day(date.today()),
+                  notice_when=get_settings(db).get("deposit_notices", "upload"))
+
+
+@router.post("/capital/{eid}/cancel")
+def cancel_capital(request: Request, eid: int, db=Depends(get_db), user=Depends(current_user)):
+    e = db.get(AchEntry, eid)
+    if e and e.source == "capital" and e.status == "queued" and e.batch_id is None:
+        e.status = "cancelled"
+        audit(db, user.email, "ach.capital_cancel", "ach_entry", eid, f"{e.amount}")
+        db.commit()
+        flash(request, "Queued return of capital removed from the ACH queue. The investor's position was already "
+                       "reduced — pay it by check or add the funds back on the loan's Investors tab.", "warn")
+    return redirect("/ach/distributions")
 
 
 @router.post("/credit")
 async def make_credit(request: Request, db=Depends(get_db), user=Depends(current_user)):
     f = await request.form()
     ids = [int(k[4:]) for k in f.keys() if k.startswith("inv_")]
+    caps = [int(k[4:]) for k in f.keys() if k.startswith("cap_")]
     try:
-        batch = ach.create_credit_batch(db, fdate(f.get("eff")), ids, user.email)
+        batch = ach.create_credit_batch(db, fdate(f.get("eff")), ids, user.email, capital_ids=caps)
         db.commit()
-        flash(request, f"Credit file created: {batch.entry_count} investors, ${batch.total:,.2f}")
+        msg = f"Credit file created: {batch.entry_count} entries, ${batch.total:,.2f}"
+        if f.get("notify") == "1":
+            from ..services import notifications
+            n = notifications.send_deposit_notices(db, batch, user.email)
+            msg += f" — deposit notices are being sent to {len(n.recipients)} investors" if n else ""
+        flash(request, msg)
         return redirect(f"/ach/batches/{batch.id}")
     except Exception as e:  # noqa: BLE001
         db.rollback()

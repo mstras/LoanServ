@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <h1>Settings — {{ company.name }}</h1><div class="sub">These settings apply to this company only.</div>
+{% include "settings/_tabs.html" %}
 {% macro cb(key, label) %}<label style="font-weight:400;color:var(--ink);margin-bottom:6px"><input type="checkbox" name="{{ key }}" value="1" {{ 'checked' if s[key]=='1' }}> {{ label }}</label>{% endmacro %}
 <div class="card" id="company"><h3 style="margin-top:0">Company (appears on statements and letters)</h3>
 <form method="post" action="/settings"><input type="hidden" name="section" value="company">

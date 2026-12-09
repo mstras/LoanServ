@@ -23,7 +23,6 @@
     'template': 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5M15 17h5',
     'chart': 'M4 20V10M10 20V4M16 20v-7M22 20H2',
     'gear': 'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
-    'import': 'M12 3v12M7 10l5 5 5-5M4 21h16',
     'building': 'M4 21V3h11v18M15 9h5v12M8 7h3M8 11h3M8 15h3M2 21h20',
     'key': 'M15 7a4 4 0 11-3.9 5H3v4h3v-2h2v2h3.1A4 4 0 1115 7z',
   } %}
@@ -56,8 +55,7 @@
   {{ item('/reports', 'Reports', 'chart', p.startswith('/reports')) }}
 
   {% if user and (user.role == 'admin' or user.is_superadmin) %}{{ group('Administration') }}
-  {% if user.role == 'admin' %}{{ item('/settings', 'Settings', 'gear', p == '/settings' or (p.startswith('/settings') and not p.startswith('/settings/import'))) }}
-  {{ item('/settings/import', 'Import from TMO', 'import', p.startswith('/settings/import')) }}{% endif %}
+  {% if user.role == 'admin' %}{{ item('/settings', 'Settings', 'gear', p.startswith('/settings')) }}{% endif %}
   {% if user.is_superadmin %}{{ item('/admin/companies', 'Companies', 'building', p.startswith('/admin/companies')) }}
   {{ item('/admin/users', 'Users & access', 'key', p.startswith('/admin/users')) }}{% endif %}{% endif %}
 

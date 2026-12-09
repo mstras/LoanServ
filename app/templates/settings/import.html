@@ -1,5 +1,7 @@
 {% extends "base.html" %}{% block content %}
-<h1>Import from The Mortgage Office</h1><div class="flash warn" style="margin-top:8px">Importing into <b>{{ company.name }}</b>. To bring a TMO company file in as its own company, {% if user.is_superadmin %}<a href="/admin/companies">create a new company</a> first{% else %}ask a super admin to create a company for it{% endif %}.</div>
+<h1>Settings — {{ company.name }}</h1>
+{% include "settings/_tabs.html" %}
+<h2 style="margin-top:0">Import from The Mortgage Office</h2><div class="flash warn" style="margin-top:8px">Importing into <b>{{ company.name }}</b>. To bring a TMO company file in as its own company, {% if user.is_superadmin %}<a href="/admin/companies">create a new company</a> first{% else %}ask a super admin to create a company for it{% endif %}.</div>
 <div class="sub">Reads a TMO company database (.TMO) directly. Every loan comes in as a read-only archive at TMO's exact balances, with full borrower payment, billing, draw, investor-distribution, trust and ACH history.</div>
 {% if not mdbtools %}<div class="flash err">mdbtools is not installed in this container — rebuild the image from the current Dockerfile.</div>{% endif %}
 {% if imported %}<div class="flash warn">{{ imported }} TMO loans are already imported. Tick "replace" to re-import (removes the previous TMO import first; your own LoanServ loans are untouched).</div>{% endif %}

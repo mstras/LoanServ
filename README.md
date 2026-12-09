@@ -64,9 +64,9 @@ LoanServ works like TMO's company databases: each **company** is a separate comp
 
 A `.TMO` file is a Microsoft Access (Jet 4) database. LoanServ reads it directly with mdbtools, which is included in the image.
 
-1. Get the file into LoanServ: upload it on **Import from TMO**, or for large files copy it into the data volume:
+1. Get the file into LoanServ: upload it on **Settings → Import from TMO**, or for large files copy it into the data volume:
    `docker compose cp YourCompany.TMO loanserv:/data/imports/`
-2. On **Import from TMO** (or when creating a company: "then import a TMO company file"), pick the file and start. A 400 MB file takes under a minute.
+2. On **Settings → Import from TMO** (or when creating a company: "then import a TMO company file"), pick the file and start. A 400 MB file takes under a minute.
 3. Every TMO loan is boarded **frozen** (read-only) at TMO's own balances: principal, unpaid interest, late charges and charges owed. All history comes across as read-only records: borrower payments, monthly billing statements, draws and investor funding/transfers, investor distributions (with check numbers), trust-account entries, old NACHA files, properties, insurance, notes and the attachment index.
 4. The importer checks that every loan's history adds up to TMO's principal balance and reports any that don't.
 5. Attachments: TMO keeps the PDFs outside the database. Copy its attachment folder to `/data/files/<company short-name>/tmo_attachments/` (e.g. with `docker compose cp`) and re-run the import with "replace" to link them.

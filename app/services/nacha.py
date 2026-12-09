@@ -37,7 +37,7 @@ def _clean(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9 &'\-.,/#]", " ", s).upper()
 
 
-def alpha(s: str, n: int) -> str:
+def alnum(s: str, n: int) -> str:
     return _clean(s)[:n].ljust(n)
 
 
@@ -113,7 +113,7 @@ def build(orig: Originator, entries: list[Entry], effective: date, file_id_modif
     lines.append(
         "1" + "01" + " " + orig.immediate_destination + origin.rjust(10)[:10]
         + now.strftime("%y%m%d") + now.strftime("%H%M") + file_id_modifier
-        + "094" + "10" + "1" + alpha(orig.destination_name, 23) + alpha(orig.origin_name, 23) + " " * 8
+        + "094" + "10" + "1" + alnum(orig.destination_name, 23) + alnum(orig.origin_name, 23) + " " * 8
     )
 
     by_sec: dict[str, list[Entry]] = {}
@@ -141,9 +141,9 @@ def build(orig: Originator, entries: list[Entry], effective: date, file_id_modif
         has_credit = any(e.direction == "credit" for e in batch_items)
         scc = "200" if (has_debit and has_credit) else ("225" if has_debit else "220")
         lines.append(
-            "5" + scc + alpha(orig.company_name, 16) + alpha(orig.discretionary, 20)
-            + alpha(orig.company_id, 10) + sec + alpha(orig.entry_description, 10)
-            + alpha(effective.strftime("%b %d"), 6) + effective.strftime("%y%m%d") + "   " + "1"
+            "5" + scc + alnum(orig.company_name, 16) + alnum(orig.discretionary, 20)
+            + alnum(orig.company_id, 10) + sec + alnum(orig.entry_description, 10)
+            + alnum(effective.strftime("%b %d"), 6) + effective.strftime("%y%m%d") + "   " + "1"
             + odfi8 + num(batch_no, 7)
         )
         count = bhash = bdebit = bcredit = 0
@@ -153,11 +153,11 @@ def build(orig: Originator, entries: list[Entry], effective: date, file_id_modif
             trace = odfi8 + num(trace_seq, 7)
             trace_seq += 1
             e.trace = trace
-            name_field = alpha(e.name, 22)
+            name_field = alnum(e.name, 22)
             disc = "  " if sec != "WEB" else "S "  # WEB: S = single entry
             lines.append(
-                "6" + code + e.routing[:8] + e.routing[8] + alpha(e.account, 17) + num(amt, 10)
-                + alpha(e.individual_id, 15) + name_field + disc + "0" + trace
+                "6" + code + e.routing[:8] + e.routing[8] + alnum(e.account, 17) + num(amt, 10)
+                + alnum(e.individual_id, 15) + name_field + disc + "0" + trace
             )
             count += 1
             bhash += int(e.routing[:8])
@@ -167,7 +167,7 @@ def build(orig: Originator, entries: list[Entry], effective: date, file_id_modif
                 bcredit += amt
         lines.append(
             "8" + scc + num(count, 6) + num(bhash % 10**10, 10) + num(bdebit, 12) + num(bcredit, 12)
-            + alpha(orig.company_id, 10) + " " * 19 + " " * 6 + odfi8 + num(batch_no, 7)
+            + alnum(orig.company_id, 10) + " " * 19 + " " * 6 + odfi8 + num(batch_no, 7)
         )
         summaries.append({"sec": sec, "count": count, "debits": bdebit, "credits": bcredit})
         file_entry_count += count

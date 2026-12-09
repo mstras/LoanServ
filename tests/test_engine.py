@@ -121,7 +121,7 @@ def test_draw_increases_principal(db):
 
 def test_investor_distribution_and_reversal(db):
     loan = mk(db, servicing_fee_rate="0.01")
-    inv = Investor(name="Matrix")
+    inv = Investor(name="Investor A")
     db.add(inv)
     db.flush()
     db.add(Participation(loan_id=loan.id, investor_id=inv.id, pct=D("1")))
@@ -137,7 +137,7 @@ def test_investor_distribution_and_reversal(db):
 
 def test_nacha_file():
     o = nacha.Originator(immediate_destination="021000021", destination_name="JPMORGAN CHASE",
-                         immediate_origin="1123456789", origin_name="ALPHA FUNDING", company_name="ALPHA FUNDING",
+                         immediate_origin="1123456789", origin_name="DEMO LENDING", company_name="DEMO LENDING",
                          company_id="1123456789", balanced=True, offset_routing="021000021", offset_account="999")
     es = [nacha.Entry("Jane Doe", "011000015", "12345678", "checking", D("599.55"), "debit", "L1"),
           nacha.Entry("Bob Web", "011000015", "555", "savings", D("100"), "debit", "L2", sec_code="WEB")]

@@ -58,7 +58,7 @@ def main(name="Harborline Capital LLC"):
     db.flush()
 
     investors = {}
-    for name, rate in [("Matrix Income Fund I", "0.09"), ("Coastal Note Partners", "0.095"),
+    for name, rate in [("Keystone Income Fund I", "0.09"), ("Coastal Note Partners", "0.095"),
                        ("R. Alvarez IRA (Custodian)", "0.10"), ("Bluestone Family Trust", "0.085")]:
         inv = Investor(name=name, email=f"{name.split()[0].lower()}@example.com", routing="011000015",
                        account_enc=encrypt("123456789"), account_last4="6789", tin_last4="1234")
@@ -72,14 +72,14 @@ def main(name="Harborline Capital LLC"):
     streets = ["14 Birch Ln", "220 Harbor Rd", "9 Mill Pond Ct", "77 Station Ave", "31 Ridge St", "505 Shore Dr",
                "18 Elm Terrace", "402 Union Pl", "66 Lakeview Blvd", "123 Orchard Way"]
     plans = [  # principal, rate, commitment, months ago funded, investor mix, pays (months to pay), adb
-        (325000, "0.115", 450000, 9, ["Matrix Income Fund I", "Coastal Note Partners"], "all", True),
+        (325000, "0.115", 450000, 9, ["Keystone Income Fund I", "Coastal Note Partners"], "all", True),
         (180000, "0.12", 240000, 7, ["Coastal Note Partners"], "all", True),
-        (510000, "0.11", 680000, 10, ["Matrix Income Fund I", "Bluestone Family Trust", "R. Alvarez IRA (Custodian)"], "all", True),
+        (510000, "0.11", 680000, 10, ["Keystone Income Fund I", "Bluestone Family Trust", "R. Alvarez IRA (Custodian)"], "all", True),
         (95000, "0.13", 0, 5, ["R. Alvarez IRA (Custodian)"], "late1", True),
-        (240000, "0.12", 320000, 6, ["Matrix Income Fund I"], "all", True),
+        (240000, "0.12", 320000, 6, ["Keystone Income Fund I"], "all", True),
         (415000, "0.105", 0, 11, ["Bluestone Family Trust", "Coastal Note Partners"], "all", True),
         (150000, "0.14", 210000, 4, [], "late2", True),
-        (620000, "0.10", 800000, 8, ["Matrix Income Fund I", "Coastal Note Partners", "Bluestone Family Trust"], "all", True),
+        (620000, "0.10", 800000, 8, ["Keystone Income Fund I", "Coastal Note Partners", "Bluestone Family Trust"], "all", True),
         (275000, "0.095", 0, 12, ["Bluestone Family Trust"], "all", False),
         (88000, "0.125", 0, 3, [], "late3", True),
     ]

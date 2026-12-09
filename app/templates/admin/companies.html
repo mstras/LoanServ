@@ -12,7 +12,7 @@
 <label style="font-weight:400"><input type="checkbox" name="active" value="1" {{ 'checked' if c.active }}> active</label><button class="btn sm">Save</button></form></details></td></tr>
 {% endfor %}</table></div>
 <div class="grid g2"><div class="card"><h3 style="margin-top:0">New company</h3>
-<form method="post" action="/admin/companies"><div class="field"><label>Company name</label><input name="name" required placeholder="Alpha Funding Capital LLC"></div>
+<form method="post" action="/admin/companies"><div class="field"><label>Company name</label><input name="name" required placeholder="Example Lending LLC"></div>
 <label style="font-weight:400;color:var(--ink)"><input type="radio" name="then" value="setup" checked> Start empty, then go to its settings</label>
 <label style="font-weight:400;color:var(--ink)"><input type="radio" name="then" value="import"> Then import a TMO company file into it</label>
 <div style="margin-top:10px"><button class="btn">Create company</button></div></form></div>

@@ -14,7 +14,26 @@ if DATABASE_URL.startswith("sqlite"):
 SYSTEM_DATABASE_URL = f"sqlite:///{DATA_DIR / 'system.db'}"
 COMPANIES_DIR = DATA_DIR / "companies"
 LEGACY_DB = DATA_DIR / "loanserv.db"  # single-company database from v1.0.x
-SECRET_KEY = os.getenv("SECRET_KEY", "change-me-please")
+def _secret_key() -> str:
+    """SECRET_KEY from the environment, or a random one generated once and kept in the data volume."""
+    key = os.getenv("SECRET_KEY", "").strip()
+    if key:
+        return key
+    path = DATA_DIR / ".secret_key"
+    try:
+        if path.exists():
+            return path.read_text().strip()
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        import secrets
+        key = secrets.token_hex(32)
+        path.write_text(key)
+        path.chmod(0o600)
+        return key
+    except OSError:
+        return "insecure-dev-key"  # read-only/dev environments
+
+
+SECRET_KEY = _secret_key()
 # Fernet key used to encrypt bank account / TIN numbers at rest. If unset it is derived
 # from SECRET_KEY. Back it up: without it stored account numbers cannot be decrypted.
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
@@ -22,7 +41,7 @@ BASE_URL = os.getenv("BASE_URL", "http://localhost:8080").rstrip("/")
 TZ = os.getenv("TZ", "America/New_York")
 
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@example.com")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "change-me")
 
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

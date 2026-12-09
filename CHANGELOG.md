@@ -13,6 +13,11 @@
 - Positions with rate, balance, share, maturity and loan status; earnings and payouts year to date; pending payouts; recent distributions; saved statements; 1099-INT PDFs
 - Can be turned off in Settings
 
+**Deployment**
+- `docker-compose.yml` uses Docker-managed volumes (`loanserv-data`, `loanserv-db`) that are created automatically on any system — no host folders to prepare
+- Runs with no configuration: `.env` is optional, a random secret key is generated on first start and kept in the data volume, Postgres waits until healthy before the app starts, port configurable with `LOANSERV_PORT`
+- Removed environment-specific paths and names from the docs and defaults
+
 **Fixes & internals**
 - Portal links in invites, statements and emails now always include the company; per-company file folders are used reliably
 - New columns are added to existing databases automatically on start

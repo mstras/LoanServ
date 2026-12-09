@@ -41,12 +41,12 @@ def env():
         admin = f"boss-{tag}@example.com"
         _user(admin, "pw", super_=True)
         _login(c, admin, "pw")
-        for name in (f"Alpha {tag}", f"Beta {tag}"):
+        for name in (f"Acme {tag}", f"Bravo {tag}"):
             r = c.post("/admin/companies", data={"name": name, "then": "setup"})
             assert r.status_code == 200
         s = SystemSession()
-        a = s.query(Company).filter(Company.name == f"Alpha {tag}").one()
-        b = s.query(Company).filter(Company.name == f"Beta {tag}").one()
+        a = s.query(Company).filter(Company.name == f"Acme {tag}").one()
+        b = s.query(Company).filter(Company.name == f"Bravo {tag}").one()
         ids = (a.id, a.slug, b.id, b.slug)
         s.close()
         yield c, tag, admin, ids
@@ -62,12 +62,12 @@ def test_companies_are_isolated_and_switchable(env):
     assert f"ISO-{tag}" in c.get("/loans").text
     c.post("/switch-company", data={"slug": bslug})
     page = c.get("/loans").text
-    assert f"ISO-{tag}" not in page and f"Beta {tag}" in page
-    assert f"Alpha {tag}" in page  # in the switcher
+    assert f"ISO-{tag}" not in page and f"Bravo {tag}" in page
+    assert f"Acme {tag}" in page  # in the switcher
     # settings are per company
-    c.post("/settings", data={"section": "company", "company_name": f"Beta Lending {tag}"})
+    c.post("/settings", data={"section": "company", "company_name": f"Bravo Lending {tag}"})
     c.post("/switch-company", data={"slug": aslug})
-    assert f"Beta Lending {tag}" not in c.get("/settings").text
+    assert f"Bravo Lending {tag}" not in c.get("/settings").text
 
 
 def test_roles_per_company(env):
@@ -81,7 +81,7 @@ def test_roles_per_company(env):
     with TestClient(app) as c2:
         _login(c2, staff, "pw2")
         page = c2.get("/loans").text
-        assert f"Beta {tag}" in page and f"Alpha {tag}" not in page
+        assert f"Bravo {tag}" in page and f"Acme {tag}" not in page
         c2.post("/switch-company", data={"slug": aslug})  # not allowed: ignored
         assert f"ISO-{tag}" not in c2.get("/loans").text
         r = c2.post("/borrowers/save", data={"name": "Nope"})

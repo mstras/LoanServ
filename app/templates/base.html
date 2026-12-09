@@ -17,6 +17,7 @@
   {% if user and user.role == 'admin' %}<a href="/settings" class="{{ 'on' if p == '/settings' }}">Settings</a><a href="/settings/import" class="{{ 'on' if p.startswith('/settings/import') }}">Import from TMO</a>{% endif %}
   <div class="sep"></div>
   {% if user %}<div class="who">{{ user.email }}</div><a href="/logout">Sign out</a>{% endif %}
+  <div class="who" style="margin-top:8px">LoanServ v{{ version }}</div>
 </nav>
 <main>
 {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}

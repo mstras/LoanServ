@@ -692,7 +692,7 @@ async def upload_doc(request: Request, loan_id: int, db=Depends(get_db), user=De
         flash(request, "Choose a file", "err")
         return redirect(f"/loans/{loan_id}?tab=notes")
     safe = re.sub(r"[^A-Za-z0-9._ -]", "_", up.filename)[:150]
-    folder = config.STORAGE_DIR / "documents" / str(loan_id)
+    folder = config.company_storage() / "documents" / str(loan_id)
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / f"{date.today():%Y%m%d}_{safe}"
     with open(dest, "wb") as out:

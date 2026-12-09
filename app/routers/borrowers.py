@@ -63,7 +63,7 @@ async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Dep
             flash(request, "Borrower needs an email address first", "err")
             return redirect(f"/borrowers/{bid}")
         b.portal_invite_token = token()
-        link = f"{config.BASE_URL}/portal/invite/{b.portal_invite_token}"
+        link = config.portal_url(f"/invite/{b.portal_invite_token}")
         s = get_settings(db)
         ok, err = send_email(db, b.email, f"Your {s['company_name']} borrower portal",
                              f"Hello {b.name},\n\nYou can now view your loan, statements and make payments online.\n"

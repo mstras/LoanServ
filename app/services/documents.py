@@ -16,7 +16,7 @@ ZERO = Decimal("0.00")
 
 
 def _storage(*parts) -> Path:
-    p = config.STORAGE_DIR.joinpath(*parts)
+    p = config.company_storage().joinpath(*parts)
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -76,7 +76,7 @@ def email_statement(db, st: Statement) -> tuple[bool, str]:
     loan = st.loan
     b = loan.borrower
     s = get_settings(db)
-    body = render_string("email/statement.txt", loan=loan, b=b, st=st, s=s, base_url=config.BASE_URL)
+    body = render_string("email/statement.txt", loan=loan, b=b, st=st, s=s, portal_link=config.portal_url())
     ok, err = send_email(db, b.email, f"{s['company_name']} — Loan {loan.loan_number} statement {st.statement_date:%m/%d/%Y}",
                          body, "statement", loan.id,
                          attachments=[(Path(st.pdf_path).name, Path(st.pdf_path).read_bytes(), "application/pdf")])

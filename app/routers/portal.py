@@ -43,7 +43,9 @@ async def login(request: Request, db=Depends(get_db)):
         audit(db, f"portal:{email}", "portal.login_failed")
         db.commit()
         return render(request, "portal/login.html", s=get_settings(db), error="Invalid email or password")
+    comp = request.session.get("portal_company")
     request.session.clear()
+    request.session["portal_company"] = comp
     request.session["borrower_id"] = b.id
     audit(db, f"portal:{b.email}", "portal.login", "borrower", b.id)
     db.commit()
@@ -52,8 +54,9 @@ async def login(request: Request, db=Depends(get_db)):
 
 @router.get("/logout")
 def logout(request: Request):
+    comp = request.session.get("portal_company")
     request.session.clear()
-    return redirect("/portal/login")
+    return redirect(f"/portal/login?c={comp}" if comp else "/portal/login")
 
 
 @router.get("/invite/{tok}")
@@ -79,7 +82,9 @@ async def accept_invite(request: Request, tok: str, db=Depends(get_db)):
     b.portal_invite_token = ""
     audit(db, f"portal:{b.email}", "portal.password_set", "borrower", b.id)
     db.commit()
+    comp = request.session.get("portal_company")
     request.session.clear()
+    request.session["portal_company"] = comp
     request.session["borrower_id"] = b.id
     return redirect("/portal")
 

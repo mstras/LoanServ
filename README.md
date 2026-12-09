@@ -13,8 +13,9 @@ Self-hosted loan servicing for private lenders: payments, monthly daily-balance 
 | **NACHA file** — ACH debits with settle, returns and NSF fees<br>![ACH file](docs/screenshots/ach-file.png) | **Trust account** — automatic custodial ledger and reconciliation<br>![Trust account](docs/screenshots/trust.png) |
 | **Billing statement PDF** — emailed to borrowers, with remittance coupon<br>![Statement](docs/screenshots/statement.png) | **Borrower portal** — balance, history, statements, ACH payments<br>![Portal](docs/screenshots/portal.png) |
 | **Loan list**<br>![Loans](docs/screenshots/loans.png) | **Import from The Mortgage Office**<br>![TMO import](docs/screenshots/import.png) |
+| **Companies** — separate company files, switch from the sidebar<br>![Companies](docs/screenshots/companies.png) | **Users & access** — one login, a role per company<br>![Users](docs/screenshots/users.png) |
 
-All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/demo python scripts/seed_demo.py`, then sign in as `demo@example.com` / `demo`.
+All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/demo python scripts/seed_demo.py ["Company name"]`, then sign in as `demo@example.com` / `demo`.
 
 ## Features
 
@@ -31,6 +32,17 @@ All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/d
 | **Payoff** | Quote for any date and a payoff letter PDF with per diem. |
 | **Reports** | Trial balance, delinquency aging, payment register, Form 1098 data (CSV with TINs for e-filing, plus per-loan year-end interest PDFs), escrow, maturity schedule, audit trail, email log. |
 | **Users** | Admin / staff / read-only roles. Every change is written to the audit log. |
+
+## Multiple companies and users
+
+LoanServ works like TMO's company databases: each **company** is a separate company file with its own loans, borrowers, investors, settings, trust account, ACH setup and nightly jobs.
+
+- **Switching:** pick the company from the selector at the top of the sidebar. Every screen, report, statement and ACH file applies to the current company.
+- **Storage:** SQLite (the default) keeps one database file per company in `/data/companies/`. Postgres keeps one schema per company (`co_<short-name>`) plus `loanserv_system` for accounts.
+- **Users:** one login per person, with a role in each company: **admin** (settings, users, imports), **staff** (day-to-day servicing) or **read-only** (no changes). **Super admins** create companies and manage everyone on *Companies* and *Users & access*. Company admins can add people to their own company from *Settings*.
+- **Borrower portal:** links carry the company (`/portal?c=short-name`), and invitation, statement and reminder emails add it automatically.
+- **TMO imports:** create a company and choose "then import a TMO company file", or run `python -m app.importers.tmo FILE --create "Company name"`.
+- **Upgrading from 1.0.x:** the existing database becomes the first company on first start, keeping its name from Settings, and existing users keep their access. Admins become super admins.
 
 ## Built for Alpha's TMO portfolio
 
@@ -54,7 +66,7 @@ A `.TMO` file is a Microsoft Access (Jet 4) database. LoanServ reads it directly
 4. The importer checks that every loan's history adds up to TMO's principal balance (1,237 of 1,237 on Alpha's file).
 5. Attachments: TMO keeps the PDFs outside the database. Copy its attachment folder to `data/files/tmo_attachments/` and re-run the import with "replace" to link them.
 
-CLI alternative: `docker exec loanserv python -m app.importers.tmo /data/imports/Alpha.TMO --replace`
+CLI alternative: `docker exec loanserv python -m app.importers.tmo /data/imports/Alpha.TMO --company <short-name> [--replace]`, or `--create "Company name"` to import into a new company.
 
 ## Deploy (homeserv)
 

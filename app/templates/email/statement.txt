@@ -6,7 +6,7 @@ Amount due: {{ st.amount_due|usd }}
 Due date:   {{ st.due_date|d }}
 Principal balance: {{ st.principal_balance|usd }}
 
-{% if s.portal_enabled == '1' %}You can also view statements and pay online at {{ base_url }}/portal
+{% if s.portal_enabled == '1' %}You can also view statements and pay online at {{ portal_link }}
 {% endif %}
 {{ s.company_name }}
 {{ s.company_phone }}

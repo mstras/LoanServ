@@ -69,3 +69,10 @@ pre.nacha{background:#0f1720;color:#c6e1ff;padding:12px;border-radius:6px;overfl
 .head{margin-bottom:14px}
 .row.tight{flex-wrap:nowrap;gap:4px}.row.tight>*{min-width:0;flex:0 0 auto}
 td .row.tight input,td .row.tight select{padding:4px 6px}
+
+.switcher{margin:0 12px 14px;padding:10px 10px 8px;background:#1d3248;border-radius:8px}
+.sw-label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#8696aa;margin:0 0 4px;font-weight:600}
+.sw-row{display:flex;align-items:center;gap:8px}.sw-row select{background:#152536;color:#fff;border:1px solid #2c4560;padding:5px 6px;font-size:13px;font-weight:600}
+.sw-name{color:#fff;font-weight:600;font-size:13px}.sw-role{font-size:11px;color:#8696aa;margin-top:4px;text-transform:capitalize}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.sw-row select{flex:1;min-width:0;font-size:12.5px}

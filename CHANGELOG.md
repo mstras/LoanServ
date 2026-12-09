@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.1.0 — 2026-12-09
+
+**Multiple companies**
+- Separate company files: each company has its own database (SQLite file or Postgres schema) with its own loans, investors, settings, trust account, ACH setup, statements and files
+- Company switcher at the top of the sidebar; per-company accent color
+- Companies page (super admins): create, rename, deactivate, see per-company totals, create a company and import a TMO file straight into it
+- Nightly jobs (billing, late charges, notices, statements) run for every active company
+- Borrower portal links include the company (`/portal?c=short-name`); emails add it automatically
+- TMO importer CLI: `--company` / `--create`
+
+**Multiple users**
+- One login per person with a role per company: admin, staff or read-only
+- Super admins manage all companies and users on *Users & access*; company admins add people to their own company from Settings
+
+**Upgrading from 1.0.x**
+- Automatic: the existing database becomes the first company and existing users keep their access (admins become super admins)
+
+**Other**
+- SQLite databases use WAL mode, so pages stay responsive while a large import runs
+
 ## v1.0.1 — 2026-12-09
 
 - Fix: daily-balance loans showed "billed through" as the day after the cycle ended

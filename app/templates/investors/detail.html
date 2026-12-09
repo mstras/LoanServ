@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}
-<h1>{{ i.name if i else 'New investor' }}</h1>
+<div class="head"><h1>{{ i.name if i else 'New investor' }}</h1>{% if i %}<a class="btn secondary" href="/notifications/new?audience=investor&to={{ i.id }}">Send email</a>{% endif %}</div>
 <div class="grid g2"><div class="card"><form method="post" action="/investors/save"><input type="hidden" name="id" value="{{ i.id if i else '' }}">
 <div class="row"><div class="field"><label>Name</label><input name="name" value="{{ i.name if i }}" required></div><div class="field"><label>Email</label><input name="email" value="{{ i.email if i }}"></div><div class="field"><label>Phone</label><input name="phone" value="{{ i.phone if i }}"></div></div>
 <div class="row"><div class="field"><label>SSN / EIN{% if i and i.tin_last4 %} (on file ••••{{ i.tin_last4 }}){% endif %}</label><input name="tin" autocomplete="off"></div><div class="field"><label>&nbsp;</label><label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="send_1099" value="1" {{ 'checked' if not i or i.send_1099 }}> Issue 1099-INT</label>

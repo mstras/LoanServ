@@ -5,7 +5,7 @@ from ..db import get_db
 from ..deps import current_user, flash, redirect, render
 from ..models import Borrower
 from ..security import encrypt, hash_password, token
-from ..services.common import audit, get_settings, send_email
+from ..services.common import audit
 
 router = APIRouter(prefix="/borrowers")
 FIELDS = ("name", "co_borrower", "email", "phone", "address1", "address2", "city", "state", "zip", "notes")
@@ -64,10 +64,8 @@ async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Dep
             return redirect(f"/borrowers/{bid}")
         b.portal_invite_token = token()
         link = config.portal_url(f"/invite/{b.portal_invite_token}")
-        s = get_settings(db)
-        ok, err = send_email(db, b.email, f"Your {s['company_name']} borrower portal",
-                             f"Hello {b.name},\n\nYou can now view your loan, statements and make payments online.\n"
-                             f"Set your password here: {link}\n\n{s['company_name']}", "portal_invite")
+        from ..services import email_templates as et
+        ok, err = et.send_system(db, "portal_invite", b.email, {"name": b.name, "email": b.email, "invite_link": link})
         flash(request, "Invite emailed" if ok else f"Email not sent ({err}). Share this link manually: {link}",
               "ok" if ok else "warn")
     elif action == "password" and f.get("password"):

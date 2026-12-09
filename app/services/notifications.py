@@ -14,13 +14,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from jinja2 import TemplateSyntaxError, Undefined
-from jinja2.sandbox import SandboxedEnvironment
 
 from .. import config
 from ..models import (AchBatch, AchEntry, Borrower, Distribution, Investor, Loan, Notification,
-                      NotificationRecipient, NotificationTemplate, Participation, now)
-from ..templating import fdate, pct, usd
+                      NotificationRecipient, Participation, now)
+from ..templating import usd
 from . import servicing
 from .common import audit, get_settings, send_email
 from .investors import investor_rate
@@ -29,88 +27,8 @@ log = logging.getLogger("loanserv.notifications")
 ZERO = Decimal("0.00")
 
 
-class _Blank(Undefined):
-    """Unknown merge fields render as nothing instead of failing the whole send."""
-    def __str__(self):
-        return ""
-
-
-env = SandboxedEnvironment(undefined=_Blank, autoescape=False, trim_blocks=True, lstrip_blocks=True)
-env.filters.update(usd=usd, d=fdate, pct=pct)
-
-
-class TemplateError(ValueError):
-    pass
-
-
-def check(text: str):
-    try:
-        env.from_string(text)
-    except TemplateSyntaxError as e:
-        raise TemplateError(f"Template error on line {e.lineno}: {e.message}") from e
-
-
-def render(text: str, ctx: dict) -> str:
-    check(text)
-    return env.from_string(text).render(**ctx).strip() + "\n"
-
-
-# ------------------------------------------------------------------ built-in templates
-DEPOSIT_BODY = """Hello {{ name }},
-
-{% if method == 'ACH' %}We have initiated an ACH deposit of {{ amount|usd }} to your {{ account_type }} account ending {{ account_last4 }}. It should settle on {{ effective_date|d }}.
-{% else %}We sent you a payment of {{ amount|usd }} by {{ method }}{% if reference %} (reference {{ reference }}){% endif %} on {{ effective_date|d }}.
-{% endif %}
-
-Details:
-{% for i in items %}
-  - {{ i.description }}: {{ i.amount|usd }}
-{% endfor %}
-  Total: {{ amount|usd }}
-
-{% if portal_link %}Your statements and full distribution history are available at {{ portal_link }}
-{% endif %}
-
-Thank you,
-{{ company_name }}
-{{ company_phone }}
-"""
-
-DEFAULT_TEMPLATES = [
-    dict(key="deposit_notice", name="Deposit notice", audience="investor", system=True,
-         subject="{{ company_name }}: deposit of {{ amount|usd }} on {{ effective_date|d }}", body=DEPOSIT_BODY),
-    dict(key="", name="General announcement", audience="borrower",
-         subject="An update from {{ company_name }}",
-         body="Hello {{ name }},\n\n[Your message here]\n\nIf you have any questions, call us at {{ company_phone }}.\n\n"
-              "{{ company_name }}\n"),
-    dict(key="", name="Payment reminder (all loans)", audience="borrower",
-         subject="Upcoming payment — {{ company_name }}",
-         body="Hello {{ name }},\n\nThis is a reminder of your upcoming loan payment{{ 's' if loans|length > 1 }}:\n\n"
-              "{% for l in loans %}  Loan {{ l.loan_number }}: {{ l.amount_due|usd }} due {{ l.next_due_date|d }}\n{% endfor %}\n"
-              "{% if portal_link %}Pay online at {{ portal_link }}\n{% endif %}\n{{ company_name }}\n{{ company_phone }}\n"),
-    dict(key="", name="Office closure", audience="borrower",
-         subject="{{ company_name }} office closure",
-         body="Hello {{ name }},\n\nOur office will be closed on [date]. Payments received that day will be posted the next "
-              "business day with no late charge.\n\n{{ company_name }}\n"),
-    dict(key="", name="Investor update", audience="investor",
-         subject="Investor update from {{ company_name }}",
-         body="Hello {{ name }},\n\n[Your message here]\n\nYour current funded balance is {{ funded_balance|usd }} across "
-              "{{ positions|length }} loan{{ 's' if positions|length != 1 }}.\n{% if portal_link %}\nView your positions "
-              "and statements at {{ portal_link }}\n{% endif %}\n{{ company_name }}\n{{ company_phone }}\n"),
-]
-
-
-def ensure_templates(db):
-    have = {(t.key or t.name) for t in db.query(NotificationTemplate)}
-    for t in DEFAULT_TEMPLATES:
-        if (t["key"] or t["name"]) not in have:
-            db.add(NotificationTemplate(**t))
-    db.flush()
-
-
-def template(db, key: str) -> NotificationTemplate:
-    ensure_templates(db)
-    return db.query(NotificationTemplate).filter(NotificationTemplate.key == key).first()
+from .email_templates import (SYSTEM, STARTERS, TemplateError, check, ensure_templates, env, render,  # noqa: F401
+                              template)
 
 
 # ------------------------------------------------------------------ merge-field context
@@ -166,13 +84,20 @@ def investor_ctx(db, inv: Investor, base: dict) -> dict:
 # ------------------------------------------------------------------ audiences
 BORROWER_FILTERS = {"active": "Borrowers with active loans", "delinquent": "Delinquent borrowers",
                     "maturing": "Borrowers with loans maturing soon", "loans": "Borrowers on selected loans",
-                    "all": "All borrowers (including paid off)"}
+                    "selected": "Selected borrowers", "all": "All borrowers (including paid off)"}
 INVESTOR_FILTERS = {"active": "Investors with active positions", "loans": "Investors in selected loans",
                     "selected": "Selected investors", "all": "All investors"}
 
 
-def borrower_audience(db, mode: str, days: int = 30, loan_ids=None) -> list[tuple[Borrower, list[Loan]]]:
+def borrower_audience(db, mode: str, days: int = 30, loan_ids=None, borrower_ids=None) -> list[tuple[Borrower, list[Loan]]]:
     today = date.today()
+    if mode == "selected":
+        ids = set(borrower_ids or [])
+        out = []
+        for b in db.query(Borrower).filter(Borrower.id.in_(ids)).all():
+            ls = [l for l in b.loans if l.status == "active"] or list(b.loans)
+            out.append((b, sorted(ls, key=lambda l: l.loan_number)))
+        return sorted(out, key=lambda x: x[0].name.lower())
     q = db.query(Loan)
     if mode != "all":
         q = q.filter(Loan.status == "active", Loan.frozen.is_(False))

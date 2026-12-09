@@ -8,8 +8,8 @@ from ..db import get_db
 from ..deps import current_user, fdate, flash, redirect, render
 from ..models import Distribution, Investor
 from ..security import encrypt
-from ..services import ach, documents, nacha
-from ..services.common import audit, get_settings, send_email
+from ..services import ach, nacha
+from ..services.common import audit, get_settings
 
 router = APIRouter(prefix="/investors")
 ZERO = Decimal("0.00")
@@ -201,11 +201,9 @@ async def investor_portal_access(request: Request, iid: int, db=Depends(get_db),
             return redirect(f"/investors/{iid}")
         i.portal_invite_token = token()
         link = config.portal_url(f"/invite/{i.portal_invite_token}").replace("/portal/", "/investor/")
-        st = get_settings(db)
-        ok, err = send_email(db, i.email, f"Your {st['company_name']} investor portal",
-                             f"Hello {i.name},\n\nYou can now view your loan positions, distributions, statements and "
-                             f"tax documents online.\nSet your password here: {link}\n\n{st['company_name']}",
-                             "investor_invite")
+        from ..services import email_templates as et
+        ok, err = et.send_system(db, "investor_portal_invite", i.email,
+                                 {"name": i.name, "email": i.email, "invite_link": link})
         flash(request, "Invite emailed" if ok else f"Email not sent ({err}). Share this link manually: {link}",
               "ok" if ok else "warn")
     elif action == "password" and f.get("password"):

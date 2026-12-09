@@ -5,10 +5,15 @@ from datetime import date, timedelta
 from .. import config
 from ..models import AchAuthorization, InsurancePolicy, Loan
 from . import servicing
-from .common import audit, get_settings, send_email
+from . import email_templates as et
+from .common import audit, get_settings
 from .documents import run_statements
 
 log = logging.getLogger("loanserv.jobs")
+
+
+def _portal(s: dict) -> str:
+    return config.portal_url() if s.get("portal_enabled") == "1" else ""
 
 
 def run_daily(db, today: date | None = None) -> dict:
@@ -22,12 +27,10 @@ def run_daily(db, today: date | None = None) -> dict:
         b = loan.borrower
         if fees and s.get("late_notices") == "1" and b.email:
             total = servicing.amount_due(loan, servicing.statement_due_date(loan, today))["total"]
-            send_email(db, b.email, f"Past due notice — loan {loan.loan_number}",
-                       f"Hello {b.name},\n\nWe have not received your payment due "
-                       f"{loan.next_due_date:%m/%d/%Y} on loan {loan.loan_number}. A late charge of "
-                       f"${sum(f.amount for f in fees):,.2f} has been assessed.\n\nTotal amount now due: ${total:,.2f}\n\n"
-                       f"Pay online at {config.portal_url()} or contact us at {s['company_phone']}.\n\n"
-                       f"{s['company_name']}", "late_notice", loan.id)
+            et.send_system(db, "late_notice", b.email, {
+                "name": b.name, "email": b.email, "loan_number": loan.loan_number, "due_date": loan.next_due_date,
+                "late_charge": sum(f.amount for f in fees), "amount_due": total,
+                "days_late": servicing.days_delinquent(loan, today), "portal_link": _portal(s)}, loan_id=loan.id)
             out["late_notices"] += 1
         if s.get("payment_reminders") == "1" and b.email:
             days = int(s.get("reminder_days") or 5)
@@ -36,12 +39,9 @@ def run_daily(db, today: date | None = None) -> dict:
                               db.query(AchAuthorization).filter(AchAuthorization.loan_id == loan.id))
                 amt = servicing.amount_due(loan, loan.next_due_date)["total"]
                 if amt > 0:
-                    note = ("This amount will be drafted automatically from your bank account on file."
-                            if autopay else f"Pay online at {config.portal_url()}.")
-                    send_email(db, b.email, f"Payment reminder — loan {loan.loan_number}",
-                               f"Hello {b.name},\n\nThis is a reminder that your payment of ${amt:,.2f} on loan "
-                               f"{loan.loan_number} is due {loan.next_due_date:%m/%d/%Y}.\n\n{note}\n\n"
-                               f"{s['company_name']}", "reminder", loan.id)
+                    et.send_system(db, "payment_reminder", b.email, {
+                        "name": b.name, "email": b.email, "loan_number": loan.loan_number, "amount_due": amt,
+                        "due_date": loan.next_due_date, "autopay": autopay, "portal_link": _portal(s)}, loan_id=loan.id)
                     out["reminders"] += 1
     out["insurance_notices"] = insurance_notices(db, today, s)
     if s.get("auto_investor_statements") == "1" and today.day == int(s.get("auto_investor_statement_day") or 5):
@@ -70,12 +70,10 @@ def insurance_notices(db, today: date, s: dict) -> int:
         to = ", ".join(x for x in [b.email, p.agent_email] if x)
         if not to:
             continue
-        verb = "expired on" if p.expiration < today else "expires on"
-        ok, _ = send_email(db, to, f"Insurance renewal needed — loan {p.loan.loan_number}",
-                           f"Hello {b.name},\n\nOur records show your {p.kind.lower()} insurance policy "
-                           f"{p.policy_number} with {p.carrier} {verb} {p.expiration:%m/%d/%Y}.\n\nPlease have your "
-                           f"agent send the renewal declarations page naming {s['company_name']} as mortgagee / "
-                           f"loss payee.\n\n{s['company_name']}\n{s['company_phone']}", "insurance", p.loan_id)
+        ok, _ = et.send_system(db, "insurance_notice", to, {
+            "name": b.name, "email": b.email, "loan_number": p.loan.loan_number, "policy_type": p.kind,
+            "policy_number": p.policy_number, "carrier": p.carrier, "expiration_date": p.expiration,
+            "expired": p.expiration < today, "agent_email": p.agent_email}, loan_id=p.loan_id)
         if ok:
             p.notified_for = p.expiration
             n += 1

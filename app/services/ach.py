@@ -9,7 +9,7 @@ from ..db import money
 from ..models import AchAuthorization, AchBatch, AchEntry, Distribution, Investor, Loan, Transaction
 from ..security import decrypt
 from . import nacha, servicing, trust
-from .common import audit, get_settings, send_email
+from .common import audit, get_settings
 
 ZERO = Decimal("0.00")
 
@@ -148,12 +148,13 @@ def _receipt(db, loan: Loan, t: Transaction):
     s = get_settings(db)
     if s.get("payment_receipts") != "1" or not loan.borrower.email:
         return
-    body = (f"Hello {loan.borrower.name},\n\nWe received your payment of ${t.amount:,.2f} on "
-            f"{t.effective_date:%m/%d/%Y} for loan {loan.loan_number}.\n\nPrincipal: ${t.principal:,.2f}\n"
-            f"Interest: ${t.interest:,.2f}\nEscrow: ${t.escrow:,.2f}\nFees: ${t.late_fee + t.fees:,.2f}\n\n"
-            f"Remaining principal balance: ${loan.principal_balance:,.2f}\nNext payment due: "
-            f"{loan.next_due_date:%m/%d/%Y}\n\n{s['company_name']}\n{s['company_phone']}")
-    send_email(db, loan.borrower.email, f"Payment received — loan {loan.loan_number}", body, "receipt", loan.id)
+    from . import email_templates as et
+    b = loan.borrower
+    et.send_system(db, "payment_receipt", b.email, {
+        "name": b.name, "email": b.email, "loan_number": loan.loan_number, "amount": t.amount,
+        "payment_date": t.effective_date, "principal": t.principal, "interest": t.interest, "escrow": t.escrow,
+        "fees": t.late_fee + t.fees, "principal_balance": loan.principal_balance,
+        "next_due_date": loan.next_due_date}, loan_id=loan.id)
 
 
 def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
@@ -166,6 +167,7 @@ def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
             servicing.reverse(db, loan, t, actor, f"ACH return {code} {RETURN_CODES.get(code, '')}")
     e.status = "returned"
     e.return_code = code
+    fee = ZERO
     if loan and charge_fee:
         fee = money(get_settings(db).get("nsf_fee") or 0)
         if fee > 0:
@@ -176,11 +178,11 @@ def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
         if a:
             a.active = False
     if loan and loan.borrower.email:
-        s = get_settings(db)
-        send_email(db, loan.borrower.email, f"Returned payment — loan {loan.loan_number}",
-                   f"Hello {loan.borrower.name},\n\nYour ACH payment of ${e.amount:,.2f} was returned by your bank "
-                   f"({code}: {RETURN_CODES.get(code, 'returned')}). Please contact us to arrange payment.\n\n"
-                   f"{s['company_name']}\n{s['company_phone']}", "ach_return", loan.id)
+        from . import email_templates as et
+        b = loan.borrower
+        et.send_system(db, "ach_return", b.email, {
+            "name": b.name, "email": b.email, "loan_number": loan.loan_number, "amount": e.amount, "return_code": code,
+            "return_reason": RETURN_CODES.get(code, "returned"), "nsf_fee": fee if fee > 0 else ZERO}, loan_id=loan.id)
     audit(db, actor, "ach.return", "ach_entry", e.id, code)
 
 

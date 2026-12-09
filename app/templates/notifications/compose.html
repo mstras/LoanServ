@@ -2,15 +2,16 @@
 <h1>Notify {{ audience }}s</h1><div class="sub">Choose who receives it, write the message, then preview before sending.</div>
 <form method="post" action="/notifications/preview" enctype="multipart/form-data"><input type="hidden" name="audience" value="{{ audience }}">
 <div class="card"><h3 style="margin-top:0">Recipients</h3>
-<div class="row"><div class="field"><label>Send to</label><select name="mode" id="mode" onchange="showPick()">{% for k, label in filters.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></div>
+<div class="row"><div class="field"><label>Send to</label><select name="mode" id="mode" onchange="showPick()">{% for k, label in filters.items() %}<option value="{{ k }}" {{ 'selected' if to and k == 'selected' }}>{{ label }}</option>{% endfor %}</select></div>
 {% if audience == 'borrower' %}<div class="field" id="daysf"><label id="daysl">Days</label><input name="days" value="30"></div>{% endif %}</div>
 <div id="pick_loans" style="display:none"><label>Loans</label><div style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px">{% for l in loans %}<label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="loan_{{ l.id }}" value="1"> {{ l.loan_number }} — {{ l.borrower.name }}</label>{% endfor %}</div></div>
-{% if audience == 'investor' %}<div id="pick_invs" style="display:none"><label>Investors</label><div style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px">{% for i in investors %}<label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="pick_{{ i.id }}" value="1"> {{ i.name }}{% if not i.email %} <span class="muted">(no email)</span>{% endif %}</label>{% endfor %}</div></div>{% endif %}
+<div id="pick_people" style="display:none"><label>{{ audience|capitalize }}s</label><input placeholder="Filter by name…" oninput="for(const l of document.querySelectorAll('#pick_people .pp'))l.style.display=l.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none'" style="margin-bottom:6px;max-width:320px"><div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px">{% for i in people %}<label class="pp" style="font-weight:400;color:var(--ink);display:block"><input type="checkbox" name="pick_{{ i.id }}" value="1" {{ 'checked' if i.id == to }}> {{ i.name }}{% if not i.email %} <span class="muted">(no email)</span>{% endif %}</label>{% endfor %}</div></div>
 </div>
 <div class="card"><h3 style="margin-top:0">Message</h3>
-{% if templates %}<div class="field"><label>Start from a template</label><select onchange="location='/notifications/new?audience={{ audience }}&template='+this.value">{% for x in templates %}<option value="{{ x.id }}" {{ 'selected' if t and x.id == t.id }}>{{ x.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="row"><div class="field"><label>Start from a template</label><select onchange="location='/notifications/new?audience={{ audience }}&to={{ to }}&template='+this.value"><option value="0">Blank message</option>{% for x in templates %}<option value="{{ x.id }}" {{ 'selected' if t and x.id == t.id }}>{{ x.name }}</option>{% endfor %}</select></div>
+<div class="field" style="flex:0;white-space:nowrap"><label>&nbsp;</label><a class="btn secondary sm" href="/notifications/templates?tab=custom">Manage templates</a></div></div>
 <div class="field"><label>Subject</label><input name="subject" required value="{{ t.subject if t }}"></div>
-<div class="field"><label>Message</label><textarea name="body" required style="min-height:260px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">{{ t.body if t }}</textarea></div>
+<div class="field"><label>Message</label><textarea name="body" required style="min-height:260px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">{{ t.body if t else 'Hello {{ name }},\n\n\n\n{{ company_name }}\n{{ company_phone }}' }}</textarea></div>
 {% include "notifications/_fields.html" %}
 <div class="row"><div class="field"><label>Attachment (optional, sent to everyone)</label><input type="file" name="attachment"></div>
 <div class="field"><label>&nbsp;</label><label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="show_in_portal" value="1" checked> Also show in the {{ audience }} portal</label></div></div>
@@ -18,7 +19,7 @@
 <button class="btn">Preview recipients</button></div></form>
 <script>function showPick(){const m=document.getElementById('mode').value;
 document.getElementById('pick_loans').style.display=m=='loans'?'':'none';
-const pi=document.getElementById('pick_invs'); if(pi) pi.style.display=m=='selected'?'':'none';
+document.getElementById('pick_people').style.display=m=='selected'?'':'none';
 const d=document.getElementById('daysf'); if(d){d.style.display=(m=='delinquent'||m=='maturing')?'':'none';document.getElementById('daysl').textContent=m=='delinquent'?'At least this many days late':'Maturing within (days)';}}
 showPick();</script>
 {% endblock %}

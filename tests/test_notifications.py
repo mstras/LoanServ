@@ -139,9 +139,45 @@ def test_check_payment_notice(db):
 
 
 def test_default_templates_seeded_once(db):
-    nt.ensure_templates(db)
-    nt.ensure_templates(db)
     from app.models import NotificationTemplate
-    assert db.query(NotificationTemplate).filter_by(key="deposit_notice").count() == 1
-    assert db.query(NotificationTemplate).count() == len(nt.DEFAULT_TEMPLATES)
+    from app.services import email_templates as et
+    et.ensure_templates(db)
+    et.ensure_templates(db)
+    assert db.query(NotificationTemplate).filter_by(system=True).count() == len(et.SYSTEM)
+    assert db.query(NotificationTemplate).filter_by(system=False).count() == len(et.STARTERS)
+    # a deleted starter stays deleted
+    db.delete(db.query(NotificationTemplate).filter_by(name="Office closure").one())
+    db.flush()
+    et.ensure_templates(db)
+    assert db.query(NotificationTemplate).filter_by(name="Office closure").count() == 0
+
+
+def test_every_automatic_email_renders_with_sample_data(db):
+    from app.services import email_templates as et
+    et.ensure_templates(db)
+    for key in et.SYSTEM:
+        t = et.template(db, key)
+        ctx = et.sample_context(db, t)
+        subject, body = et.render(t.subject, ctx).strip(), et.render(t.body, ctx)
+        assert subject and "{{" not in subject and "{{" not in body, key
+        assert "Hello " in body, key
+
+
+def test_edited_system_template_is_used_and_broken_one_falls_back(db):
+    from app.services import email_templates as et
+    t = et.template(db, "payment_receipt")
+    t.subject = "Thanks! {{ amount|usd }} received on {{ loan_number }}"
+    t.body = "Got it, {{ name }}."
+    ctx = {"name": "Ann", "amount": D("100"), "loan_number": "N1"}  # other fields missing on purpose
+    assert et.render_system(db, "payment_receipt", ctx) == ("Thanks! $100.00 received on N1", "Got it, Ann.\n")
+    assert et.is_customized(t)
+    t.body = "{% if %}"  # broken -> the built-in wording goes out
+    subject, body = et.render_system(db, "payment_receipt", ctx)
+    assert "We received your payment of $100.00" in body
+
+
+def test_selected_borrowers_audience(db):
+    loans, a, z, b1, b2 = setup(db)
+    rows = nt.borrower_audience(db, "selected", borrower_ids=[b2.id])
+    assert [(b.name, [l.loan_number for l in ls]) for b, ls in rows] == [("No Email LLC", ["N2"])]
     _ = (Participation, AchEntry, timedelta)

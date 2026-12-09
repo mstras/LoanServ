@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <div class="head"><div><h1>Notifications</h1><div class="sub">Email borrowers or investors in bulk, and send investors deposit notices for ACH distributions and returns of funds. Every message is kept here and shown in the borrower and investor portals.</div></div>
-<div class="actions"><a class="btn" href="/notifications/new?audience=borrower">Notify borrowers</a><a class="btn" href="/notifications/new?audience=investor">Notify investors</a><a class="btn secondary" href="/notifications/templates">Templates</a></div></div>
+<div class="actions"><a class="btn" href="/notifications/new?audience=borrower">Notify borrowers</a><a class="btn" href="/notifications/new?audience=investor">Notify investors</a><a class="btn secondary" href="/notifications/templates">Email templates</a></div></div>
 {% if not smtp %}<div class="flash warn">SMTP is not configured — messages will be saved and shown in the portals, but not emailed.</div>{% endif %}
 <div class="tablewrap"><table><tr><th>Sent</th><th>Type</th><th>To</th><th>Subject</th><th class="n">Recipients</th><th>Delivery</th><th>By</th></tr>
 {% for n in items %}<tr><td><a href="/notifications/{{ n.id }}">{{ n.created_at|d('%m/%d/%Y %H:%M') }}</a></td>

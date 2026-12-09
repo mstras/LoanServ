@@ -6,11 +6,10 @@ from pathlib import Path
 from sqlalchemy import func
 
 from .. import config
-from ..models import Distribution, Investor, Loan, Statement, Transaction
-from ..templating import render_pdf, render_string
+from ..models import Loan, Statement, Transaction
+from ..templating import render_pdf
 from . import servicing
-from .common import get_settings, send_email
-from .investors import investor_rate
+from .common import get_settings
 
 ZERO = Decimal("0.00")
 
@@ -76,10 +75,12 @@ def email_statement(db, st: Statement) -> tuple[bool, str]:
     loan = st.loan
     b = loan.borrower
     s = get_settings(db)
-    body = render_string("email/statement.txt", loan=loan, b=b, st=st, s=s, portal_link=config.portal_url())
-    ok, err = send_email(db, b.email, f"{s['company_name']} — Loan {loan.loan_number} statement {st.statement_date:%m/%d/%Y}",
-                         body, "statement", loan.id,
-                         attachments=[(Path(st.pdf_path).name, Path(st.pdf_path).read_bytes(), "application/pdf")])
+    from . import email_templates as et
+    ok, err = et.send_system(db, "statement", b.email, {
+        "name": b.name, "email": b.email, "loan_number": loan.loan_number, "statement_date": st.statement_date,
+        "due_date": st.due_date, "amount_due": st.amount_due, "principal_balance": st.principal_balance,
+        "portal_link": config.portal_url() if s.get("portal_enabled") == "1" else ""}, loan_id=loan.id,
+        attachments=[(Path(st.pdf_path).name, Path(st.pdf_path).read_bytes(), "application/pdf")])
     if ok:
         from ..models import now
         st.emailed_at = now()

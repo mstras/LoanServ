@@ -15,7 +15,7 @@ from sqlalchemy import func
 from .. import config
 from ..models import Distribution, FundingEvent, Investor, InvestorStatement, Loan, Participation, now
 from ..templating import render_pdf
-from .common import get_settings, send_email
+from .common import get_settings
 from .investors import investor_rate
 
 ZERO = Decimal("0.00")
@@ -116,15 +116,13 @@ def generate(db, inv: Investor, start: date, end: date, actor: str = "system") -
 def email(db, st: InvestorStatement) -> tuple[bool, str]:
     inv = st.investor
     s = get_settings(db)
+    from . import email_templates as et
     link = config.portal_url("").replace("/portal", "/investor")
-    body = (f"Hello {inv.name},\n\nYour investor statement for {st.period_start:%m/%d/%Y} – {st.period_end:%m/%d/%Y} "
-            f"is attached.\n\nNet distributions for the period: ${st.net:,.2f}\nFunded balance at period end: "
-            f"${st.closing:,.2f}\n\n" + (f"You can also view your statements and positions online: {link}\n\n"
-                                          if s.get("investor_portal_enabled") == "1" else "")
-            + f"{s['company_name']}\n{s['company_phone']}")
-    ok, err = send_email(db, inv.email, f"{s['company_name']} investor statement {st.period_start:%m/%d/%Y}–"
-                         f"{st.period_end:%m/%d/%Y}", body, "investor_statement",
-                         attachments=[(Path(st.pdf_path).name, Path(st.pdf_path).read_bytes(), "application/pdf")])
+    ok, err = et.send_system(db, "investor_statement", inv.email, {
+        "name": inv.name, "email": inv.email, "period_start": st.period_start, "period_end": st.period_end,
+        "net": st.net, "opening_balance": st.opening, "closing_balance": st.closing,
+        "portal_link": link if s.get("investor_portal_enabled") == "1" else ""},
+        attachments=[(Path(st.pdf_path).name, Path(st.pdf_path).read_bytes(), "application/pdf")])
     if ok:
         st.emailed_at, st.email_error = now(), ""
     else:

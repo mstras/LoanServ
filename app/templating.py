@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -39,6 +39,7 @@ env = templates.env
 env.filters["usd"] = usd
 env.filters["pct"] = pct
 env.filters["d"] = fdate
+env.filters["prevday"] = lambda v: (v - timedelta(days=1)) if v else v
 env.globals["today"] = date.today
 from . import __version__  # noqa: E402
 env.globals["version"] = __version__

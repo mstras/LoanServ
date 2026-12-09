@@ -2,6 +2,20 @@
 
 Self-hosted loan servicing for private lenders: payments, monthly daily-balance billing, statements, draws, multi-investor funding, trust accounting, escrow, 1099s and NACHA ACH files, with a direct importer for The Mortgage Office (.TMO) databases. One Docker container (FastAPI). It stores data in SQLite, or in Postgres if you set `DATABASE_URL`.
 
+![Dashboard](docs/screenshots/dashboard.png)
+
+## Screenshots
+
+| | |
+|---|---|
+| **Loan overview** — post payments, what's due, loan summary<br>![Loan overview](docs/screenshots/loan-overview.png) | **Monthly daily-balance billing** — bills issued on the average daily balance<br>![Billing](docs/screenshots/billing.png) |
+| **Draws** — construction budget, holdback, draw requests<br>![Draws](docs/screenshots/draws.png) | **Investors** — dollar funding, per-investor rates and spread, transfers<br>![Investors](docs/screenshots/investors.png) |
+| **NACHA file** — ACH debits with settle, returns and NSF fees<br>![ACH file](docs/screenshots/ach-file.png) | **Trust account** — automatic custodial ledger and reconciliation<br>![Trust account](docs/screenshots/trust.png) |
+| **Billing statement PDF** — emailed to borrowers, with remittance coupon<br>![Statement](docs/screenshots/statement.png) | **Borrower portal** — balance, history, statements, ACH payments<br>![Portal](docs/screenshots/portal.png) |
+| **Loan list**<br>![Loans](docs/screenshots/loans.png) | **Import from The Mortgage Office**<br>![TMO import](docs/screenshots/import.png) |
+
+All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/demo python scripts/seed_demo.py`, then sign in as `demo@example.com` / `demo`.
+
 ## Features
 
 | Area | What it does |

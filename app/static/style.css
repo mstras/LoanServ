@@ -66,3 +66,6 @@ pre.nacha{background:#0f1720;color:#c6e1ff;padding:12px;border-radius:6px;overfl
 .portal-top{background:#152536;color:#fff;padding:14px 28px;display:flex;justify-content:space-between;align-items:center}
 .portal-top a{color:#c9d3e0}
 .portal main{max-width:960px;margin:0 auto}
+.head{margin-bottom:14px}
+.row.tight{flex-wrap:nowrap;gap:4px}.row.tight>*{min-width:0;flex:0 0 auto}
+td .row.tight input,td .row.tight select{padding:4px 6px}

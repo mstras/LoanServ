@@ -104,7 +104,7 @@ docker compose up -d
 
 That's all: Docker creates the `loanserv-data` and `loanserv-db` volumes, and LoanServ creates its folders and a random secret key on first start. Open `http://<server>:8080` and sign in with **admin@example.com / change-me**, then change the password on *Users & access*.
 
-Optional configuration — copy [`.env.example`](.env.example) to `.env` next to `docker-compose.yml` to set the admin login used on first start, the port (`LOANSERV_PORT`), the time zone (`TZ`, default `America/New_York` — business dates and the nightly jobs follow it; each company can also choose how times are shown in Settings), `BASE_URL` for portal links, SMTP for email, and `SECURE_COOKIES=true` when serving over HTTPS behind a reverse proxy. Then fill in **Settings → Company** and **Settings → NACHA** from your bank's ACH origination setup sheet.
+Optional configuration — copy [`.env.example`](.env.example) to `.env` next to `docker-compose.yml` to set the admin login used on first start, the port (`LOANSERV_PORT`), the time zone (`TZ`, default `America/New_York` — business dates and the nightly jobs follow it; each company can also choose how times are shown in Settings), `BASE_URL` for portal links, SMTP for email, `SECURE_COOKIES=true` when serving over HTTPS behind a reverse proxy, and `LOANSERV_UPDATE_CHECK=false` to stop the sidebar from checking GitHub for new releases. Then fill in **Settings → Company** and **Settings → NACHA** from your bank's ACH origination setup sheet.
 
 Prefer SQLite? Remove the `db` service, the `DATABASE_URL` line and `depends_on` from the compose file; data then lives entirely in the `loanserv-data` volume.
 

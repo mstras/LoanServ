@@ -69,6 +69,8 @@ env.globals["today"] = date.today
 env.globals["now_utc"] = lambda: datetime.now(timezone.utc).replace(tzinfo=None)
 from . import __version__  # noqa: E402
 env.globals["version"] = __version__
+from .services import updates as _updates  # noqa: E402
+env.globals["update_available"] = _updates.available
 from .services.parties import ENTITY_TYPES, SUFFIXES, US_STATES  # noqa: E402
 env.globals.update(US_STATES=US_STATES, ENTITY_TYPES=ENTITY_TYPES, SUFFIXES=SUFFIXES)
 

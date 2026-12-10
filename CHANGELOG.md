@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- "Update available" in the sidebar, just above the version number, when a newer LoanServ release is published on GitHub (links to its release notes). Checked in the background every 6 hours; turn off with `LOANSERV_UPDATE_CHECK=false`
+
 ## 1.4.0 — 2026-12-10
 
 **Security & data integrity hardening** (from an independent code review)

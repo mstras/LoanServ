@@ -63,6 +63,7 @@
   {{ item('/admin/users', 'Users & access', 'key', p.startswith('/admin/users')) }}{% endif %}{% endif %}
 
   <div class="navfoot">{% if user %}<div class="who" title="{{ user.email }}">{{ user.email }}</div><a href="/logout" class="signout">Sign out</a>{% endif %}
+  {% set upd = update_available() if user else None %}{% if upd %}<a class="update" href="{{ upd.url }}" target="_blank" rel="noopener" title="LoanServ v{{ upd.version }} is available — see what's new"><span class="dot"></span>Update available: v{{ upd.version }}</a>{% endif %}
   <div class="ver">LoanServ v{{ version }}</div></div>
   </div>
 </nav>

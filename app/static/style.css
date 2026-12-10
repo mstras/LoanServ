@@ -20,6 +20,9 @@ nav.side .navfoot{margin-top:auto;padding:12px 0 14px;border-top:1px solid #2439
 nav.side .who{padding:0 20px;font-size:12px;color:#8696aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 nav.side a.signout{padding:4px 20px;font-size:12.5px;color:#a9b8ca}
 nav.side .ver{padding:4px 20px 0;font-size:11px;color:#5f7389}
+nav.side .update{display:flex;align-items:center;gap:7px;margin:8px 14px 0;padding:6px 10px;border-radius:7px;background:rgba(52,211,153,.12);color:#6ee7b7;font-size:12px;font-weight:600;text-decoration:none}
+nav.side .update:hover{background:rgba(52,211,153,.2)}
+nav.side .update .dot{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.25);flex:none}
 nav.side .navtoggle{display:none}
 @media(max-width:820px){
   .layout{flex-direction:column}

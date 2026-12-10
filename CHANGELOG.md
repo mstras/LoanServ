@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1 — 2026-12-10
+
+- Same app as 1.5.0, rebuilt: the 1.5.0 build stopped on a test-setup problem, so its Docker image was never published. Use this version.
+
 ## 1.5.0 — 2026-12-10
 
 **Backups** (Settings → Backups)

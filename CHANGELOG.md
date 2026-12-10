@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+**Notifications & email templates**
+- Mass notices to borrowers or investors with audience filters, merge fields, attachments, preview, delivery status and retry; shown in the portals
+- Investor deposit notices with ACH credit files (distributions and returns of capital) and check/wire payments; timing set in Settings
+- Every automatic email is an editable template with live preview, test send and reset; custom templates for anything else
+
+**Requests**
+- Borrower payoff statement requests and investor return-of-funds requests from the portals, worked from a new Requests page with an open-count badge
+- Payoff letter emailed to the borrower and an optional closing agent; returns of capital by ACH (queued for the next credit file), check or wire
+
+**Investors**
+- Distribution schedules: daily, weekly, semi-monthly, monthly, quarterly, semi-annual or annual, per investor with a company default
+- Lock-up periods per position before an investor may request a return of funds
+- Returns of capital can be paid by ACH
+
+**Portals**
+- Borrowers save bank accounts and sign up for autopay; investors change their deposit account, held for staff approval by default
+- Notices, request history and payoff letter downloads
+
+**Interface**
+- Sidebar regrouped into sections with icons; Import from TMO moved into Settings
+- Company logo upload, shown in the sidebar, portals, sign-in pages and PDFs
+- "Send email" from borrower and investor pages
+
 ## v1.2.0 — 2026-12-09
 
 **Investor statements**

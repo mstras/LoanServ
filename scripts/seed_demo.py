@@ -46,7 +46,7 @@ def main(name="Harborline Capital LLC"):
     sdb.commit()
     db = company_session(comp.db_key, comp.slug)
     for k, v in {
-        "company_name": "Harborline Capital LLC", "company_phone": "(555) 010-2040",
+        "company_name": name, "company_phone": "(555) 010-2040",
         "company_email": "servicing@harborline.example", "company_address": "100 Example Way\nSpringfield, NJ 07000",
         "nacha_immediate_destination": "021000021", "nacha_destination_name": "DEMO BANK",
         "nacha_immediate_origin": "1999999999", "nacha_origin_name": "HARBORLINE CAPITAL",
@@ -149,9 +149,56 @@ def main(name="Harborline Capital LLC"):
                                  "Cabinets delivered", "seed", inspector="Lee Inspections", pct_complete=D("0.6"))
     from app.services.documents import run_statements
     run_statements(db, TODAY - timedelta(days=8), email=False)
+    db.flush()
+    _extras(db, {k: v[0] for k, v in investors.items()})
     db.commit()
     db.close()
-    print("demo data ready — sign in as demo@example.com / demo")
+    print("demo data ready — sign in as demo@example.com / demo "
+          "(borrower portal: ap@maple.example / demo, investor portal: coastal@example.com / demo)")
+
+
+def _extras(db, inv):
+    """Portal logins, payout schedules, a lock-up, notifications and open requests, so every screen has something."""
+    from app.models import Borrower, Loan, Notification
+    from app.services import ach, notifications as nt, requests as rq
+    maple = db.query(Borrower).filter(Borrower.name == "Maple Street Builders LLC").one()
+    maple.portal_password_hash = hash_password("demo")
+    coastal = inv["Coastal Note Partners"]
+    coastal.portal_password_hash = hash_password("demo")
+    inv["Keystone Income Fund I"].distribution_frequency = "quarterly"
+    inv["R. Alvarez IRA (Custodian)"].distribution_frequency = "weekly"
+    first = db.query(Loan).filter(Loan.loan_number == "HL-2401").one()
+    for p in first.participations:
+        if p.investor_id == coastal.id:
+            p.locked_until = servicing.add_months(TODAY, 9)
+    db.flush()
+
+    # a mass notice and an investor ACH credit file with deposit notices (marked delivered: demo data, no SMTP)
+    base = nt.company_ctx(db)
+    rows = nt.borrower_audience(db, "active")
+    n = nt.create(db, kind="mass", audience="borrower", subject="Holiday office hours",
+                  body="Hello {{ name }},\n\nOur office will be closed December 24–25. Payments received those days "
+                       "post the next business day with no late charge.\n\n{{ company_name }}\n",
+                  recipients=[{"borrower": b, "ctx": nt.borrower_ctx(db, b, ls, base)} for b, ls in rows],
+                  actor="demo@example.com", audience_desc=nt.BORROWER_FILTERS["active"])
+    paid_now = {inv["Bluestone Family Trust"].id, coastal.id}  # the rest stay due on the Distributions page
+    due = [r["investor"].id for r in ach.pending_distributions(db) if r["net"] > 0 and r["investor"].id in paid_now]
+    batch = ach.create_credit_batch(db, TODAY + timedelta(days=1), due, "demo@example.com")
+    d = nt.send_deposit_notices(db, batch, "demo@example.com", background=False)
+    for note in (n, d):
+        note.status = "done"
+        for r in note.recipients:
+            r.status, r.error, r.sent_at = "sent", "", note.created_at
+    db.query(Notification).filter(Notification.id.in_([n.id, d.id])).all()
+
+    from app.services import investor_statements
+    investor_statements.run_batch(db, *investor_statements.previous_month(TODAY), send=False, actor="demo@example.com")
+
+    # requests waiting for staff
+    rq.create_payoff(db, maple, first, TODAY + timedelta(days=14), "Sale of the property", contact_name="Liberty Title",
+                     contact_email="closing@title.example", ip="203.0.113.10")
+    rq.create_capital_return(db, inv["Bluestone Family Trust"], None, D("50000"), "ach", TODAY + timedelta(days=30),
+                             notes="Rebalancing into a new fund.", ip="203.0.113.22")
 
 
 if __name__ == "__main__":

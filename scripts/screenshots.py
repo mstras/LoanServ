@@ -1,0 +1,108 @@
+"""Capture the README screenshots from the demo data.
+
+    DATA_DIR=/tmp/demo python scripts/seed_demo.py && DATA_DIR=/tmp/demo python scripts/seed_demo.py "Seaside Bridge Lending"
+    DATA_DIR=/tmp/demo ENABLE_SCHEDULER=false uvicorn app.main:app --port 8811 &
+    python scripts/screenshots.py [http://127.0.0.1:8811]
+
+Needs Playwright (pip install playwright && playwright install chromium) and pdftoppm (poppler-utils).
+"""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8811").rstrip("/")
+OUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
+W, H = 1440, 960
+
+
+def sign_in(page, path, email, password):
+    page.goto(BASE + path)
+    page.fill("input[name=email]", email)
+    page.fill("input[name=password]", password)
+    page.click("button")
+    page.wait_for_load_state()
+
+
+def shot(page, name, url=None, full=False, before=None):
+    if url:
+        page.goto(BASE + url)
+        page.wait_for_load_state()
+    if before:
+        before(page)
+    page.screenshot(path=str(OUT / f"{name}.png"), full_page=full)
+    print("  ", name)
+
+
+def pdf_shot(page, name, url):
+    body = page.request.get(BASE + url).body()
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = Path(tmp) / "f.pdf"
+        pdf.write_bytes(body)
+        subprocess.run(["pdftoppm", "-png", "-r", "92", "-f", "1", "-l", "1", "-singlefile", str(pdf),
+                        str(OUT / name)], check=True)
+    print("  ", name)
+
+
+def link(page, url, selector):
+    page.goto(BASE + url)
+    return page.locator(selector).first.get_attribute("href")
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        s = br.new_page(viewport={"width": W, "height": H})
+        sign_in(s, "/login", "demo@example.com", "demo")
+        # make sure the Harborline company is selected
+        s.goto(BASE + "/")
+        print("staff")
+        shot(s, "dashboard", "/")
+        shot(s, "loans", "/loans")
+        shot(s, "loan-overview", "/loans/1")
+        shot(s, "billing", "/loans/1?tab=billing")
+        shot(s, "draws", "/loans/1?tab=draws")
+        shot(s, "investors", "/loans/1?tab=investors")
+        shot(s, "distributions", "/ach/distributions")
+        shot(s, "ach-file", link(s, "/ach", "a[href^='/ach/batches/']"))
+        shot(s, "trust", "/trust")
+        shot(s, "requests", "/requests")
+        shot(s, "payoff-request", link(s, "/requests", "td a[href^='/requests/']:has-text('Payoff')"))
+        shot(s, "notifications", "/notifications")
+        shot(s, "deposit-notices", link(s, "/notifications", "tr:has(.badge:has-text('deposit notice')) a[href^='/notifications/']"))
+        shot(s, "compose", "/notifications/new?audience=investor")
+        shot(s, "email-templates", "/notifications/templates")
+        shot(s, "template-editor", "/notifications/templates/auto/deposit_notice")
+        shot(s, "investor-statements", "/investors/statements")
+        shot(s, "import", "/settings/import")
+        shot(s, "settings", "/settings")
+        shot(s, "companies", "/admin/companies")
+        shot(s, "users", "/admin/users")
+        pdf_shot(s, "statement", link(s, "/loans/1?tab=statements", "a[href$='.pdf'][href*='/statements/']"))
+        pdf_shot(s, "investor-statement", "/investors/2/statement.pdf")
+        pdf_shot(s, "payoff-letter", "/loans/1/payoff.pdf")
+
+        print("borrower portal")
+        b = br.new_page(viewport={"width": W, "height": H})
+        sign_in(b, "/portal/login?c=default", "ap@maple.example", "demo")
+        shot(b, "portal", "/portal")
+        shot(b, "portal-requests", "/portal", before=lambda pg: (
+            pg.locator("summary:has-text('Request a payoff statement')").first.click()
+            if pg.locator("summary:has-text('Request a payoff statement')").count() else None,
+            pg.locator("#requests").evaluate("e => e.scrollIntoView({block: 'start'})")))
+
+        print("investor portal")
+        i = br.new_page(viewport={"width": W, "height": 1100})
+        sign_in(i, "/investor/login?c=default", "coastal@example.com", "demo")
+        shot(i, "investor-portal", "/investor")
+        shot(i, "investor-portal-funds", "/investor", before=lambda pg: (
+            pg.locator("summary:has-text('Request a return of funds')").click(),
+            pg.locator("#requests").evaluate("e => e.scrollIntoView({block: 'start'})")))
+        br.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -10,6 +10,7 @@ from ..models import Loan, Statement, Transaction
 from ..templating import render_pdf
 from . import servicing
 from .common import get_settings
+from .parties import party_ctx
 
 ZERO = Decimal("0.00")
 
@@ -77,7 +78,7 @@ def email_statement(db, st: Statement) -> tuple[bool, str]:
     s = get_settings(db)
     from . import email_templates as et
     ok, err = et.send_system(db, "statement", b.email, {
-        "name": b.name, "email": b.email, "loan_number": loan.loan_number, "statement_date": st.statement_date,
+        **party_ctx(b), "loan_number": loan.loan_number, "statement_date": st.statement_date,
         "due_date": st.due_date, "amount_due": st.amount_due, "principal_balance": st.principal_balance,
         "portal_link": config.portal_url() if s.get("portal_enabled") == "1" else ""}, loan_id=loan.id,
         attachments=[(Path(st.pdf_path).name, Path(st.pdf_path).read_bytes(), "application/pdf")])

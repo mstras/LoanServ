@@ -10,6 +10,7 @@ from ..models import Distribution, Investor
 from ..security import encrypt
 from ..services import ach, bank
 from ..services.common import audit, get_settings
+from ..services.parties import party_ctx
 
 router = APIRouter(prefix="/investors")
 ZERO = Decimal("0.00")
@@ -131,8 +132,13 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
     f = await request.form()
     iid = int(f.get("id") or 0)
     i = db.get(Investor, iid) if iid else Investor()
-    for k in ("name", "email", "phone", "address1", "city", "state", "zip", "notes"):
-        setattr(i, k, (f.get(k) or "").strip())
+    from ..services.parties import apply_form
+    problems = apply_form(i, f)
+    if problems:
+        db.rollback()
+        flash(request, "Not saved: " + "; ".join(problems), "err")
+        return redirect(f"/investors/{iid}" if iid else "/investors/new")
+    i.notes = (f.get("notes") or "").strip()
     i.send_1099 = f.get("send_1099") == "1"
     from ..services.schedule import FREQUENCIES
     if "distribution_frequency" in f:
@@ -237,7 +243,7 @@ async def investor_portal_access(request: Request, iid: int, db=Depends(get_db),
         link = config.portal_url(f"/invite/{i.portal_invite_token}").replace("/portal/", "/investor/")
         from ..services import email_templates as et
         ok, err = et.send_system(db, "investor_portal_invite", i.email,
-                                 {"name": i.name, "email": i.email, "invite_link": link})
+                                 {**party_ctx(i), "invite_link": link})
         flash(request, "Invite emailed" if ok else f"Email not sent ({err}). Share this link manually: {link}",
               "ok" if ok else "warn")
     elif action == "password" and f.get("password"):

@@ -345,3 +345,32 @@ def test_logo_upload_rules(tmp_path, monkeypatch):
     assert ctx["logo"] == "/branding/acme/logo?v=7" and ctx["logo_dark"] == "" and not ctx["show_name"]
     branding.remove("acme", "logo")
     assert branding.context("acme", {})["show_name"]
+
+
+def test_party_fields(db):
+    from app.models import Borrower, Investor
+    from app.services.parties import apply_form, norm_state, party_ctx, split_name
+    assert split_name("Smith, John A. Jr.") == ("John", "A.", "Smith", "Jr.")
+    assert split_name("Robert Jones III") == ("Robert", "", "Jones", "III")
+    assert norm_state("new jersey") == "NJ" and norm_state("n.j.") == "NJ"
+    b = Borrower(name="")
+    assert apply_form(b, {"party_type": "individual", "first_name": "Ann", "last_name": "Lee", "suffix": "Jr.",
+                          "state": "ny", "zip": "10001", "email": "ANN@Example.com"}) == []
+    assert (b.name, b.state, b.email) == ("Ann Lee Jr.", "NY", "ann@example.com")
+    e = Investor(name="")
+    assert apply_form(e, {"party_type": "entity", "entity_name": "Oak Fund LP", "entity_type": "Limited partnership",
+                          "formation_state": "Delaware", "first_name": "Sam", "last_name": "Ray"}) == []
+    assert (e.name, e.formation_state, e.greeting_name) == ("Oak Fund LP", "DE", "Sam")
+    assert party_ctx(e)["contact_name"] == "Sam Ray"
+    bad = Borrower(name="")
+    assert len(apply_form(bad, {"party_type": "individual", "first_name": "X", "state": "ZZ", "zip": "12",
+                                "email": "nope"})) == 4
+    # records created with only a name get split on insert; a plain "name" form still works
+    db.add(Borrower(name="Northgate Renovations LLC"))
+    db.add(Borrower(name="Pat Q. Doe"))
+    db.flush()
+    rows = {x.name: x for x in db.query(Borrower)}
+    assert rows["Northgate Renovations LLC"].party_type == "entity"
+    assert (rows["Pat Q. Doe"].first_name, rows["Pat Q. Doe"].last_name) == ("Pat", "Doe")
+    old = Borrower(name="")
+    assert apply_form(old, {"name": "Lee Holdings LLC", "email": ""}) == [] and old.entity_name == "Lee Holdings LLC"

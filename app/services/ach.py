@@ -10,6 +10,7 @@ from ..models import AchAuthorization, AchBatch, AchEntry, Distribution, Investo
 from ..security import decrypt
 from . import nacha, schedule, servicing, trust
 from .common import audit, get_settings
+from .parties import party_ctx
 
 ZERO = Decimal("0.00")
 
@@ -151,7 +152,7 @@ def _receipt(db, loan: Loan, t: Transaction):
     from . import email_templates as et
     b = loan.borrower
     et.send_system(db, "payment_receipt", b.email, {
-        "name": b.name, "email": b.email, "loan_number": loan.loan_number, "amount": t.amount,
+        **party_ctx(b), "loan_number": loan.loan_number, "amount": t.amount,
         "payment_date": t.effective_date, "principal": t.principal, "interest": t.interest, "escrow": t.escrow,
         "fees": t.late_fee + t.fees, "principal_balance": loan.principal_balance,
         "next_due_date": loan.next_due_date}, loan_id=loan.id)
@@ -181,7 +182,7 @@ def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
         from . import email_templates as et
         b = loan.borrower
         et.send_system(db, "ach_return", b.email, {
-            "name": b.name, "email": b.email, "loan_number": loan.loan_number, "amount": e.amount, "return_code": code,
+            **party_ctx(b), "loan_number": loan.loan_number, "amount": e.amount, "return_code": code,
             "return_reason": RETURN_CODES.get(code, "returned"), "nsf_fee": fee if fee > 0 else ZERO}, loan_id=loan.id)
     audit(db, actor, "ach.return", "ach_entry", e.id, code)
 

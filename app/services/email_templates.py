@@ -60,7 +60,10 @@ def render(text: str, ctx: dict) -> str:
 
 
 SIGN = "{{ company_name }}\n{{ company_phone }}\n"
-COMMON_FIELDS = [("name", "Recipient's name"), ("email", "Recipient's email"), ("company_name", "Your company name"),
+COMMON_FIELDS = [("name", "Recipient's full name (or the entity's legal name)"),
+                 ("first_name", "First name — of the person, or of an entity's contact (falls back to the full name)"),
+                 ("last_name", "Last name"), ("contact_name", "Contact person's full name (entities)"),
+                 ("email", "Recipient's email"), ("company_name", "Your company name"),
                  ("company_phone", "Your company phone"), ("company_email", "Your company email"),
                  ("today", "Today's date — use |d")]
 

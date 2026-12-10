@@ -43,6 +43,8 @@ env.filters["prevday"] = lambda v: (v - timedelta(days=1)) if v else v
 env.globals["today"] = date.today
 from . import __version__  # noqa: E402
 env.globals["version"] = __version__
+from .services.parties import ENTITY_TYPES, SUFFIXES, US_STATES  # noqa: E402
+env.globals.update(US_STATES=US_STATES, ENTITY_TYPES=ENTITY_TYPES, SUFFIXES=SUFFIXES)
 
 
 def render_string(name: str, **ctx) -> str:

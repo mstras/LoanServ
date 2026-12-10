@@ -8,6 +8,7 @@ from . import servicing
 from . import email_templates as et
 from .common import audit, get_settings
 from .documents import run_statements
+from .parties import party_ctx
 
 log = logging.getLogger("loanserv.jobs")
 
@@ -28,7 +29,7 @@ def run_daily(db, today: date | None = None) -> dict:
         if fees and s.get("late_notices") == "1" and b.email:
             total = servicing.amount_due(loan, servicing.statement_due_date(loan, today))["total"]
             et.send_system(db, "late_notice", b.email, {
-                "name": b.name, "email": b.email, "loan_number": loan.loan_number, "due_date": loan.next_due_date,
+                **party_ctx(b), "loan_number": loan.loan_number, "due_date": loan.next_due_date,
                 "late_charge": sum(f.amount for f in fees), "amount_due": total,
                 "days_late": servicing.days_delinquent(loan, today), "portal_link": _portal(s)}, loan_id=loan.id)
             out["late_notices"] += 1
@@ -40,7 +41,7 @@ def run_daily(db, today: date | None = None) -> dict:
                 amt = servicing.amount_due(loan, loan.next_due_date)["total"]
                 if amt > 0:
                     et.send_system(db, "payment_reminder", b.email, {
-                        "name": b.name, "email": b.email, "loan_number": loan.loan_number, "amount_due": amt,
+                        **party_ctx(b), "loan_number": loan.loan_number, "amount_due": amt,
                         "due_date": loan.next_due_date, "autopay": autopay, "portal_link": _portal(s)}, loan_id=loan.id)
                     out["reminders"] += 1
     out["insurance_notices"] = insurance_notices(db, today, s)
@@ -71,7 +72,7 @@ def insurance_notices(db, today: date, s: dict) -> int:
         if not to:
             continue
         ok, _ = et.send_system(db, "insurance_notice", to, {
-            "name": b.name, "email": b.email, "loan_number": p.loan.loan_number, "policy_type": p.kind,
+            **party_ctx(b), "loan_number": p.loan.loan_number, "policy_type": p.kind,
             "policy_number": p.policy_number, "carrier": p.carrier, "expiration_date": p.expiration,
             "expired": p.expiration < today, "agent_email": p.agent_email}, loan_id=p.loan_id)
         if ok:

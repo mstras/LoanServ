@@ -1,0 +1,32 @@
+{# Shared form pieces for borrowers and investors. #}
+{% macro state_select(name, value, required=False, blank='—') %}<select name="{{ name }}" {{ 'required' if required }}><option value="">{{ blank }}</option>
+{% set known = US_STATES|map('first')|list %}{% if value and value not in known %}<option value="{{ value }}" selected>{{ value }} (not a US state — choose one)</option>{% endif %}
+{% for code, label in US_STATES %}<option value="{{ code }}" {{ 'selected' if value == code }}>{{ code }} — {{ label }}</option>{% endfor %}</select>{% endmacro %}
+
+{% macro party_fields(p, who) %}{% set ent = p and p.party_type == 'entity' %}
+<div class="field"><label>{{ who|capitalize }} is</label><div class="seg">
+<label><input type="radio" name="party_type" value="individual" {{ 'checked' if not ent }} onchange="partyType(this.form)"> An individual</label>
+<label><input type="radio" name="party_type" value="entity" {{ 'checked' if ent }} onchange="partyType(this.form)"> A business, trust or IRA</label></div></div>
+<div class="ent-only" {{ 'hidden' if not ent }}>
+<div class="row"><div class="field" style="flex:2"><label>Legal name</label><input name="entity_name" value="{{ p.entity_name if p }}" placeholder="e.g. Maple Street Builders LLC"></div>
+<div class="field"><label>Entity type</label><select name="entity_type"><option value=""></option>{% for t in ENTITY_TYPES %}<option {{ 'selected' if p and p.entity_type == t }}>{{ t }}</option>{% endfor %}</select></div>
+<div class="field"><label>State of formation</label>{{ state_select('formation_state', p.formation_state if p else '') }}</div></div>
+<div class="small" style="font-weight:600;margin:2px 0 6px">Contact person / authorized signer</div></div>
+<div class="row"><div class="field"><label>First name</label><input name="first_name" value="{{ p.first_name if p }}" autocomplete="given-name" {{ 'required' if not ent }}></div>
+<div class="field" style="max-width:80px;min-width:60px"><label>Middle</label><input name="middle_name" value="{{ p.middle_name if p }}" autocomplete="additional-name"></div>
+<div class="field"><label>Last name</label><input name="last_name" value="{{ p.last_name if p }}" autocomplete="family-name" {{ 'required' if not ent }}></div>
+<div class="field ind-only" style="max-width:84px;min-width:64px" {{ "hidden" if ent }}><label>Suffix</label><input name="suffix" value="{{ p.suffix if p }}" list="suffixes"></div>
+<div class="field ent-only" style="max-width:150px;min-width:100px" {{ "hidden" if not ent }}><label>Title</label><input name="contact_title" value="{{ p.contact_title if p }}" placeholder="Managing member"></div></div>
+<datalist id="suffixes">{% for x in SUFFIXES %}<option>{{ x }}</option>{% endfor %}</datalist>
+<div class="row"><div class="field"><label>Email</label><input name="email" type="email" value="{{ p.email if p }}" autocomplete="email"></div>
+<div class="field"><label>Phone</label><input name="phone" type="tel" value="{{ p.phone if p }}" autocomplete="tel"></div>
+<div class="field"><label>Mobile</label><input name="mobile_phone" type="tel" value="{{ p.mobile_phone if p }}"></div></div>
+<div class="field"><label>Mailing address</label><input name="address1" value="{{ p.address1 if p }}" autocomplete="address-line1" placeholder="Street"></div>
+<div class="field"><input name="address2" value="{{ p.address2 if p }}" autocomplete="address-line2" placeholder="Apt / suite / unit (optional)"></div>
+<div class="row"><div class="field"><label>City</label><input name="city" value="{{ p.city if p }}" autocomplete="address-level2"></div>
+<div class="field" style="max-width:240px"><label>State</label>{{ state_select('state', p.state if p else '') }}</div>
+<div class="field" style="max-width:130px"><label>ZIP</label><input name="zip" value="{{ p.zip if p }}" inputmode="numeric" pattern="\d{5}(-?\d{4})?" title="5-digit ZIP or ZIP+4" autocomplete="postal-code"></div></div>
+<script>function partyType(f){const e=f.querySelector('[name=party_type]:checked').value=='entity';
+f.querySelectorAll('.ent-only').forEach(x=>x.hidden=!e);f.querySelectorAll('.ind-only').forEach(x=>x.hidden=e);
+f.querySelector('[name=entity_name]').required=e;f.querySelector('[name=first_name]').required=!e;f.querySelector('[name=last_name]').required=!e;}</script>
+{% endmacro %}

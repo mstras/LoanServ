@@ -29,6 +29,7 @@ ZERO = Decimal("0.00")
 
 from .email_templates import (SYSTEM, STARTERS, TemplateError, check, ensure_templates, env, render,  # noqa: F401
                               template)
+from .parties import party_ctx
 
 
 # ------------------------------------------------------------------ merge-field context
@@ -55,7 +56,7 @@ def borrower_ctx(db, b: Borrower, loans: list[Loan], base: dict) -> dict:
                      "principal_balance": loan.principal_balance, "collateral": loan.collateral,
                      "days_late": servicing.days_delinquent(loan, today), "maturity_date": loan.maturity_date,
                      "rate": loan.note_rate})
-    return {**base, "name": b.name, "email": b.email, "loans": rows,
+    return {**base, **party_ctx(b), "loans": rows,
             "loan_numbers": ", ".join(r["loan_number"] for r in rows),
             "amount_due": sum((r["amount_due"] for r in rows), ZERO),
             "next_due_date": min((r["next_due_date"] for r in rows), default=None),
@@ -76,7 +77,7 @@ def investor_ctx(db, inv: Investor, base: dict) -> dict:
         pos.append({"loan_number": loan.loan_number, "balance": bal, "rate": investor_rate(loan, p),
                     "collateral": loan.collateral, "maturity_date": loan.maturity_date,
                     "days_late": servicing.days_delinquent(loan)})
-    return {**base, "name": inv.name, "email": inv.email, "positions": pos,
+    return {**base, **party_ctx(inv), "positions": pos,
             "funded_balance": sum((x["balance"] for x in pos), ZERO),
             "portal_link": investor_portal_link() if s.get("investor_portal_enabled") == "1" else ""}
 

@@ -115,6 +115,26 @@ def months_between(a: date, b: date) -> int:
 
 
 # ------------------------------------------------------------------ import
+def _party(p, r):
+    """Name parts from TMO: FirstName / MI / LastName, with FullName as the entity name when it's a business (TMO
+    then keeps the contact person in FirstName / LastName)."""
+    from ..services.parties import looks_like_entity, norm_state, split_name
+    full, first, last = S(r.get("FullName")) or p.name, S(r.get("FirstName")), S(r.get("LastName"))
+    p.state = norm_state(p.state)
+    p.mobile_phone = S(r.get("PhoneCell"))
+    entity = looks_like_entity(full) or bool(full and last and last.lower() not in full.lower())
+    if entity:
+        p.party_type, p.entity_name = "entity", full
+        p.first_name, p.last_name = first, last
+    else:
+        p.party_type = "individual"
+        if first or last:
+            p.first_name, p.middle_name, p.last_name = first, S(r.get("MI")), last
+            p.suffix = split_name(full)[3]
+        else:
+            p.first_name, p.middle_name, p.last_name, p.suffix = split_name(full)
+
+
 class Importer:
     def __init__(self, db, path: Path, actor: str = "tmo-import", log=print):
         self.db, self.path, self.actor, self._log = db, Path(path), actor, log
@@ -220,6 +240,7 @@ class Importer:
                            notes=f"TMO account {S(r['Account'])}")
             self.db.add(inv)
             self.db.flush()
+            _party(inv, r)
             self.inv_ids[r["RecID"]] = inv.id
             self.counts["investors"] += 1
         self.log(f"Investors: {self.counts['investors']}")
@@ -254,6 +275,7 @@ class Importer:
                              tin_last4=tin[-4:], external_id=S(r["BorrowerRecID"]) or r["RecID"],
                              co_borrower=", ".join(cobor.get(r["RecID"], []))[:200],
                              email_statements=I(r.get("SendPaymentStatement"), 1) != 0)
+                _party(b, r)
                 self.db.add(b)
                 self.db.flush()
                 bid = borrowers_by_key[key] = b.id

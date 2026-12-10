@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Borrowers & investors**
+- Individual or business: first, middle, last name and suffix for people; legal name, entity type, state of formation and a contact person (with title) for LLCs, trusts and IRAs
+- Separate mobile number, second address line for investors, US state dropdowns everywhere, email and ZIP validation
+- Existing records and TMO imports are split into the new fields automatically (TMO first/middle/last and contact names are used)
+- New merge fields: first_name, last_name, contact_name
+
 ## v1.3.0 — 2026-12-10
 
 **Notifications & email templates**

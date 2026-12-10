@@ -1,11 +1,17 @@
-{% extends "base.html" %}{% block content %}
+{% extends "base.html" %}{% from "_party.html" import state_select %}{% block content %}
 <h1>Board a loan</h1><div class="sub">Set up a new origination, or transfer in an existing loan mid-life with its current balances.</div>
 <form method="post" action="/loans/new">
 <div class="card"><h3 style="margin-top:0">Borrower</h3>
 <div class="row"><div class="field"><label>Existing borrower</label><select name="borrower_id"><option value="">— new borrower —</option>
 {% for b in borrowers %}<option value="{{ b.id }}" {{ 'selected' if b.id == borrower_id }}>{{ b.name }}</option>{% endfor %}</select></div>
-<div class="field"><label>New borrower name</label><input name="b_name"></div><div class="field"><label>Email</label><input name="b_email" type="email"></div><div class="field"><label>Phone</label><input name="b_phone"></div></div>
-<div class="row"><div class="field"><label>Address</label><input name="b_address1"></div><div class="field"><label>City</label><input name="b_city"></div><div class="field" style="max-width:90px"><label>State</label><input name="b_state"></div><div class="field" style="max-width:120px"><label>ZIP</label><input name="b_zip"></div></div>
+</div>
+<div id="newb"><div class="field"><label>New borrower is</label><div class="seg"><label><input type="radio" name="b_party_type" value="individual" checked onchange="nb()"> An individual</label><label><input type="radio" name="b_party_type" value="entity" onchange="nb()"> A business, trust or IRA</label></div></div>
+<div class="row nb-ent" hidden><div class="field" style="flex:2"><label>Legal name</label><input name="b_entity_name" placeholder="e.g. Maple Street Builders LLC"></div><div class="field"><label>Entity type</label><select name="b_entity_type"><option value=""></option>{% for t in ENTITY_TYPES %}<option>{{ t }}</option>{% endfor %}</select></div></div>
+<div class="row"><div class="field"><label><span class="nb-ent" hidden>Contact </span>First name</label><input name="b_first_name"></div><div class="field"><label><span class="nb-ent" hidden>Contact </span>Last name</label><input name="b_last_name"></div>
+<div class="field"><label>Email</label><input name="b_email" type="email"></div><div class="field"><label>Phone</label><input name="b_phone" type="tel"></div></div>
+<div class="row"><div class="field"><label>Mailing address</label><input name="b_address1"></div><div class="field"><label>City</label><input name="b_city"></div><div class="field" style="max-width:240px"><label>State</label>{{ state_select('b_state', '') }}</div><div class="field" style="max-width:120px"><label>ZIP</label><input name="b_zip" inputmode="numeric"></div></div></div>
+<script>function nb(){const e=document.querySelector('[name=b_party_type]:checked').value=='entity';document.querySelectorAll('.nb-ent').forEach(x=>x.hidden=!e);}
+const bsel=document.querySelector('[name=borrower_id]');function nbShow(){document.getElementById('newb').style.display=bsel.value?'none':'';}bsel.addEventListener('change',nbShow);nbShow();</script>
 </div>
 <div class="card"><h3 style="margin-top:0">Terms</h3>
 <div class="row"><div class="field"><label>Loan number</label><input name="loan_number" value="{{ suggested }}" required></div>

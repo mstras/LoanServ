@@ -17,6 +17,7 @@ from ..models import Distribution, FundingEvent, Investor, InvestorStatement, Lo
 from ..templating import render_pdf
 from .common import get_settings
 from .investors import investor_rate
+from .parties import party_ctx
 
 ZERO = Decimal("0.00")
 EVENT_CARRIED_CODES = ("PayDwn", "Payoff")
@@ -119,7 +120,7 @@ def email(db, st: InvestorStatement) -> tuple[bool, str]:
     from . import email_templates as et
     link = config.portal_url("").replace("/portal", "/investor")
     ok, err = et.send_system(db, "investor_statement", inv.email, {
-        "name": inv.name, "email": inv.email, "period_start": st.period_start, "period_end": st.period_end,
+        **party_ctx(inv), "period_start": st.period_start, "period_end": st.period_end,
         "net": st.net, "opening_balance": st.opening, "closing_balance": st.closing,
         "portal_link": link if s.get("investor_portal_enabled") == "1" else ""},
         attachments=[(Path(st.pdf_path).name, Path(st.pdf_path).read_bytes(), "application/pdf")])

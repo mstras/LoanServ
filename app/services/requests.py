@@ -9,6 +9,7 @@ from .. import config
 from ..models import Investor, Loan, Participation, ServiceRequest, now
 from . import email_templates as et
 from .common import audit, get_settings, send_email
+from .parties import party_ctx
 
 KINDS = {"payoff": "Payoff statement", "capital_return": "Return of funds"}
 STATUSES = {"new": "New", "in_progress": "In progress", "completed": "Completed", "declined": "Declined",
@@ -57,7 +58,7 @@ def create_payoff(db, b, loan: Loan, good_through: date, reason: str, contact_na
     audit(db, f"portal:{b.email}", "request.payoff", "loan", loan.id, f"good through {good_through}")
     if b.email:
         et.send_system(db, "payoff_request_received", b.email, {
-            "name": b.name, "email": b.email, "loan_number": loan.loan_number, "good_through": good_through,
+            **party_ctx(b), "loan_number": loan.loan_number, "good_through": good_through,
             "reason": r.reason}, loan_id=loan.id)
     _alert_staff(db, r)
     return r
@@ -75,7 +76,7 @@ def complete_payoff(db, r: ServiceRequest, good_through: date, actor: str, send_
     path.write_bytes(pdf)
     from . import servicing
     q = servicing.payoff_quote(loan, good_through)
-    ctx = {"name": b.name, "email": b.email, "loan_number": loan.loan_number, "good_through": good_through,
+    ctx = {**party_ctx(b), "loan_number": loan.loan_number, "good_through": good_through,
            "payoff_amount": q["total"], "per_diem": q["per_diem"], "message": message}
     att = [(path.name, pdf, "application/pdf")]
     sent = 0
@@ -134,7 +135,7 @@ def create_capital_return(db, inv: Investor, loan: Loan | None, amount: Decimal 
           f"{'full' if amount is None else amount} {loan.loan_number if loan else 'all'} {method}")
     if inv.email:
         et.send_system(db, "return_request_received", inv.email, {
-            "name": inv.name, "email": inv.email, "amount": amount, "full_balance": amount is None,
+            **party_ctx(inv), "amount": amount, "full_balance": amount is None,
             "loan_number": loan.loan_number if loan else "", "method": method.upper() if method == "ach" else method,
             "requested_date": requested_date})
     _alert_staff(db, r)
@@ -169,7 +170,7 @@ def decline(db, r: ServiceRequest, reason: str, actor: str):
     who = r.who
     if who and who.email:
         key = "payoff_request_declined" if r.kind == "payoff" else "return_request_declined"
-        et.send_system(db, key, who.email, {"name": who.name, "email": who.email, "reason": reason,
+        et.send_system(db, key, who.email, {**party_ctx(who), "reason": reason,
                                             "loan_number": r.loan.loan_number if r.loan else ""})
     audit(db, actor, "request.declined", "request", r.id, reason[:200])
 

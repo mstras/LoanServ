@@ -107,3 +107,9 @@ nav.side .brandlogo.tile:hover{background:#fff;color:#152536}
 .logo-preview{display:flex;gap:14px;flex-wrap:wrap}
 .logo-preview>div{border:1px solid var(--line);border-radius:8px;padding:14px;min-width:220px;min-height:70px;display:flex;align-items:center;justify-content:center}
 .logo-preview img{max-height:60px;max-width:240px;object-fit:contain}
+.seg{display:flex;gap:0;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden;width:fit-content}
+.seg label{display:flex;align-items:center;gap:6px;margin:0;padding:7px 14px;font-weight:500;color:var(--ink);cursor:pointer;border-right:1px solid var(--line)}
+.seg label:last-child{border-right:0}
+.seg label:has(input:checked){background:#eef4fb;color:var(--brand)}
+.seg input{margin:0}
+[hidden]{display:none!important}

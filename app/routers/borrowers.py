@@ -6,9 +6,9 @@ from ..deps import current_user, flash, redirect, render
 from ..models import Borrower
 from ..security import encrypt, hash_password, token
 from ..services.common import audit
+from ..services.parties import party_ctx
 
 router = APIRouter(prefix="/borrowers")
-FIELDS = ("name", "co_borrower", "email", "phone", "address1", "address2", "city", "state", "zip", "notes")
 
 
 @router.get("")
@@ -37,8 +37,16 @@ async def save_borrower(request: Request, db=Depends(get_db), user=Depends(curre
     f = await request.form()
     bid = int(f.get("id") or 0)
     b = db.get(Borrower, bid) if bid else Borrower()
-    for k in FIELDS:
-        setattr(b, k, (f.get(k) or "").strip())
+    from ..services.parties import apply_form
+    problems = apply_form(b, f)
+    if problems:
+        db.rollback()
+        if not bid:
+            return render(request, "borrower_form.html", b=b, errors=problems)
+        flash(request, "Not saved: " + "; ".join(problems), "err")
+        return redirect(f"/borrowers/{bid}")
+    b.co_borrower = (f.get("co_borrower") or "").strip()
+    b.notes = (f.get("notes") or "").strip()
     b.email_statements = f.get("email_statements") == "1"
     tin = (f.get("tin") or "").replace("-", "").strip()
     if tin:
@@ -65,7 +73,7 @@ async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Dep
         b.portal_invite_token = token()
         link = config.portal_url(f"/invite/{b.portal_invite_token}")
         from ..services import email_templates as et
-        ok, err = et.send_system(db, "portal_invite", b.email, {"name": b.name, "email": b.email, "invite_link": link})
+        ok, err = et.send_system(db, "portal_invite", b.email, {**party_ctx(b), "invite_link": link})
         flash(request, "Invite emailed" if ok else f"Email not sent ({err}). Share this link manually: {link}",
               "ok" if ok else "warn")
     elif action == "password" and f.get("password"):

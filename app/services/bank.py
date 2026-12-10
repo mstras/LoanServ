@@ -12,6 +12,7 @@ from ..security import decrypt, encrypt
 from . import email_templates as et
 from . import nacha
 from .common import audit, get_settings, send_email
+from .parties import party_ctx
 
 
 def clean(routing: str, account: str, account2: str | None = None) -> tuple[str, str]:
@@ -62,7 +63,7 @@ def investor_portal_change(db, inv: Investor, routing: str, account: str, accoun
         audit(db, actor, "investor.bank_change_requested", "investor", inv.id, f"{routing} ****{account[-4:]} from {ip}")
         status = "pending"
     et.send_system(db, "bank_change_investor", inv.email, {
-        "name": inv.name, "email": inv.email, "account_last4": account[-4:], "account_type": account_type,
+        **party_ctx(inv), "account_last4": account[-4:], "account_type": account_type,
         "pending": status == "pending"})
     _alert_staff(db, f"Investor bank account {'change requested' if status == 'pending' else 'changed'}: {inv.name}",
                  f"{inv.name} {'asked to change' if status == 'pending' else 'changed'} their deposit account in the "
@@ -106,7 +107,7 @@ def add_borrower_account(db, b: Borrower, loans: list[Loan], *, name: str, routi
           f"****{account[-4:]} loans {','.join(l.loan_number for l in loans)} autopay={autopay}")
     nums = ", ".join(l.loan_number for l in loans)
     et.send_system(db, "bank_change_borrower", b.email, {
-        "name": b.name, "email": b.email, "account_last4": account[-4:], "account_type": account_type,
+        **party_ctx(b), "account_last4": account[-4:], "account_type": account_type,
         "loan_numbers": nums, "autopay": autopay, "draft_day": draft_day, "removed": False})
     if autopay:
         _alert_staff(db, f"Autopay set up online: {b.name}",
@@ -119,5 +120,5 @@ def remove_borrower_account(db, b: Borrower, a: AchAuthorization):
     a.active = False
     audit(db, f"portal:{b.email}", "portal.bank_remove", "loan", a.loan_id, f"****{a.account_last4}")
     et.send_system(db, "bank_change_borrower", b.email, {
-        "name": b.name, "email": b.email, "account_last4": a.account_last4, "account_type": a.account_type,
+        **party_ctx(b), "account_last4": a.account_last4, "account_type": a.account_type,
         "loan_numbers": a.loan.loan_number, "autopay": a.recurring, "draft_day": a.draft_day, "removed": True})

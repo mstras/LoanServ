@@ -133,6 +133,25 @@ def add_missing_columns(eng, metadata):
                 conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {ddl_type}{default}'))
 
 
+def _fill_party_names(eng):
+    """Split existing borrower/investor names into the separate name fields (once: only rows with none set)."""
+    from sqlalchemy.orm import Session
+    from .models import Borrower, Investor
+    from .services.parties import guess
+    try:
+        with Session(eng) as s:
+            n = 0
+            for cls in (Borrower, Investor):
+                for p in s.query(cls).filter(cls.first_name == "", cls.last_name == "", cls.entity_name == ""):
+                    guess(p)
+                    n += 1
+            if n:
+                s.commit()
+    except Exception:  # noqa: BLE001 — never block startup over this
+        import logging
+        logging.getLogger("loanserv").exception("could not split party names")
+
+
 def safe_key(slug: str) -> str:
     return re.sub(r"[^a-z0-9_]", "_", slug.lower())[:50]
 
@@ -154,6 +173,7 @@ def company_engine(db_key: str):
                 eng = make_engine(f"sqlite:///{config.COMPANIES_DIR / (safe_key(db_key) + '.db')}")
             Base.metadata.create_all(eng)
             add_missing_columns(eng, Base.metadata)
+            _fill_party_names(eng)
             _engines[db_key] = eng
         return eng
 

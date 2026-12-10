@@ -19,7 +19,31 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text, default="")
 
 
-class Borrower(Base):
+class PartyFields:
+    """Name and contact fields shared by borrowers and investors (see services/parties.py). `name` is the display
+    name used everywhere and is rebuilt from these on save."""
+    party_type: Mapped[str] = mapped_column(String(12), default="individual")  # individual | entity
+    first_name: Mapped[str] = mapped_column(String(100), default="")  # the person, or an entity's contact
+    middle_name: Mapped[str] = mapped_column(String(100), default="")
+    last_name: Mapped[str] = mapped_column(String(100), default="")
+    suffix: Mapped[str] = mapped_column(String(20), default="")
+    entity_name: Mapped[str] = mapped_column(String(200), default="")
+    entity_type: Mapped[str] = mapped_column(String(40), default="")
+    formation_state: Mapped[str] = mapped_column(String(20), default="")
+    contact_title: Mapped[str] = mapped_column(String(100), default="")
+    mobile_phone: Mapped[str] = mapped_column(String(50), default="")
+
+    @property
+    def is_entity(self) -> bool:
+        return self.party_type == "entity"
+
+    @property
+    def greeting_name(self) -> str:
+        """First name to open a letter or email with; falls back to the display name."""
+        return self.first_name or self.name
+
+
+class Borrower(PartyFields, Base):
     __tablename__ = "borrowers"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
@@ -268,12 +292,13 @@ class Statement(Base):
     loan: Mapped[Loan] = relationship()
 
 
-class Investor(Base):
+class Investor(PartyFields, Base):
     __tablename__ = "investors"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(200), default="")
     address1: Mapped[str] = mapped_column(String(200), default="")
+    address2: Mapped[str] = mapped_column(String(200), default="")
     city: Mapped[str] = mapped_column(String(100), default="")
     state: Mapped[str] = mapped_column(String(20), default="")
     zip: Mapped[str] = mapped_column(String(20), default="")
@@ -694,3 +719,14 @@ class ServiceRequest(Base):
     @property
     def who(self):
         return self.borrower or self.investor
+
+
+from sqlalchemy import event  # noqa: E402
+
+
+@event.listens_for(Borrower, "before_insert")
+@event.listens_for(Investor, "before_insert")
+def _split_name_on_insert(mapper, connection, target):
+    """Records created with only `name` (imports, quick-add forms) get the name parts filled in."""
+    from .services.parties import guess
+    guess(target)

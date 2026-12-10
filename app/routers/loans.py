@@ -14,6 +14,7 @@ from .. import config
 from ..services import documents, draws, nacha, servicing
 from ..services.investors import investor_rate
 from ..services.boarding import board_loan
+from ..services.parties import norm_state
 from ..services.common import get_settings, audit
 
 class ReadOnlyLoan(Exception):
@@ -73,11 +74,11 @@ async def create_loan(request: Request, db=Depends(get_db), user=Depends(current
     try:
         bid = fint(f.get("borrower_id"))
         if not bid:
-            if not f.get("b_name"):
-                raise ValueError("Choose a borrower or enter a new borrower name")
-            b = Borrower(name=f["b_name"].strip(), email=(f.get("b_email") or "").strip(),
-                         phone=f.get("b_phone") or "", address1=f.get("b_address1") or "",
-                         city=f.get("b_city") or "", state=f.get("b_state") or "", zip=f.get("b_zip") or "")
+            from ..services.parties import apply_form
+            b = Borrower(name="")
+            problems = apply_form(b, {k[2:]: v for k, v in f.items() if k.startswith("b_")})
+            if problems:
+                raise ValueError("New borrower: " + "; ".join(problems))
             db.add(b)
             db.flush()
             bid = b.id
@@ -658,7 +659,7 @@ async def add_property(request: Request, loan_id: int, db=Depends(get_db), user=
     loan = _loan(db, loan_id)
     f = await request.form()
     db.add(Property(loan_id=loan.id, description=f.get("description") or "", street=f.get("street") or "",
-                    city=f.get("city") or "", state=f.get("state") or "", zip=f.get("zip") or "",
+                    city=f.get("city") or "", state=norm_state(f.get("state") or ""), zip=f.get("zip") or "",
                     county=f.get("county") or "", apn=f.get("apn") or "", property_type=f.get("property_type") or "",
                     occupancy=f.get("occupancy") or "", value=fdec(f.get("value")),
                     appraisal_date=fdate(f.get("appraisal_date")), primary=not loan.properties))

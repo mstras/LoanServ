@@ -29,9 +29,11 @@ for r in (auth, branding, admin, dashboard, loans, borrowers, ach, draws, invest
 
 @app.exception_handler(LoginRequired)
 async def _login(request: Request, exc: LoginRequired):
-    if exc.portal == "investor":
-        return RedirectResponse("/investor/login", status_code=303)
-    return RedirectResponse("/portal/login" if exc.portal else f"/login?next={request.url.path}", status_code=303)
+    if exc.portal:
+        prefix = "/investor" if exc.portal == "investor" else "/portal"
+        comp = request.session.get("investor_company" if exc.portal == "investor" else "portal_company")
+        return RedirectResponse(f"{prefix}/login" + (f"?c={comp}" if comp else ""), status_code=303)
+    return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
 
 
 @app.exception_handler(NoCompany)

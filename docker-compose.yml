@@ -13,6 +13,7 @@ services:
       - path: .env
         required: false
     environment:
+      TZ: ${TZ:-America/New_York}   # business dates and the nightly jobs follow this; times shown can be set per company
       DATABASE_URL: postgresql+psycopg://loanserv:${POSTGRES_PASSWORD:-loanserv}@db:5432/loanserv
     volumes:
       - loanserv-data:/data          # company files, statements, uploads, imports, generated secret key

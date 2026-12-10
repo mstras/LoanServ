@@ -177,7 +177,7 @@ def _extras(db, inv):
     base = nt.company_ctx(db)
     rows = nt.borrower_audience(db, "active")
     n = nt.create(db, kind="mass", audience="borrower", subject="Holiday office hours",
-                  body="Hello {{ name }},\n\nOur office will be closed December 24–25. Payments received those days "
+                  body="Hello {{ first_name }},\n\nOur office will be closed December 24–25. Payments received those days "
                        "post the next business day with no late charge.\n\n{{ company_name }}\n",
                   recipients=[{"borrower": b, "ctx": nt.borrower_ctx(db, b, ls, base)} for b, ls in rows],
                   actor="demo@example.com", audience_desc=nt.BORROWER_FILTERS["active"])

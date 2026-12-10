@@ -131,3 +131,10 @@ def party_ctx(p) -> dict:
     """Merge fields for a borrower or investor in any email."""
     return {"name": p.name, "email": p.email, "first_name": p.greeting_name or p.name,
             "last_name": p.last_name or "", "contact_name": contact_name(p) or p.name}
+
+
+def needs_review(p) -> bool:
+    """Records whose name couldn't be split cleanly (e.g. one-word names from an import)."""
+    if p.party_type == "entity":
+        return not p.entity_name
+    return not (p.first_name and p.last_name)

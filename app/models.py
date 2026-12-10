@@ -32,6 +32,9 @@ class PartyFields:
     formation_state: Mapped[str] = mapped_column(String(20), default="")
     contact_title: Mapped[str] = mapped_column(String(100), default="")
     mobile_phone: Mapped[str] = mapped_column(String(50), default="")
+    # the emailed portal link (portal_invite_token) is an invite or a password reset, and expires
+    portal_token_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    portal_last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     @property
     def is_entity(self) -> bool:

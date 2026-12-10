@@ -1,22 +1,43 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .. import config
 from ..db import get_db
 from ..deps import current_user, flash, redirect, render
 from ..models import Borrower
-from ..security import encrypt, hash_password, token
+from ..security import encrypt
 from ..services.common import audit
-from ..services.parties import party_ctx
 
 router = APIRouter(prefix="/borrowers")
 
 
 @router.get("")
-def borrower_list(request: Request, q: str = "", db=Depends(get_db), user=Depends(current_user)):
+def borrower_list(request: Request, q: str = "", show: str = "", db=Depends(get_db), user=Depends(current_user)):
+    from ..services import portal_auth as pa
+    from ..services.parties import needs_review
     query = db.query(Borrower)
     if q:
         query = query.filter(Borrower.name.ilike(f"%{q}%") | Borrower.email.ilike(f"%{q}%"))
-    return render(request, "borrowers.html", borrowers=query.order_by(Borrower.name).all(), q=q)
+    rows = query.order_by(Borrower.name).all()
+    review = sum(1 for b in rows if needs_review(b))
+    if show == "review":
+        rows = [b for b in rows if needs_review(b)]
+    elif show in ("none", "invited", "active", "expired"):
+        rows = [b for b in rows if pa.status(b) == show or (show == "none" and pa.status(b) == "expired")]
+    return render(request, "borrowers.html", borrowers=rows, q=q, show=show, review=review, status=pa.status)
+
+
+@router.post("/invite")
+async def bulk_invite(request: Request, db=Depends(get_db), user=Depends(current_user)):
+    from ..services import portal_auth as pa
+    f = await request.form()
+    ids = [int(k[4:]) for k in f.keys() if k.startswith("sel_")]
+    people = db.query(Borrower).filter(Borrower.id.in_(ids)).all() if ids else []
+    n, count = pa.bulk_invite(db, pa.BORROWER, people, user.email)
+    db.commit()
+    if not n:
+        flash(request, "Nobody to invite — the people you picked have no email address or already have access", "warn")
+        return redirect("/borrowers?show=none")
+    flash(request, f"Sending {count} portal invite{'s' if count != 1 else ''}")
+    return redirect(f"/notifications/{n.id}")
 
 
 @router.get("/new")
@@ -66,23 +87,29 @@ async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Dep
     b = db.get(Borrower, bid)
     f = await request.form()
     action = f.get("action")
-    if action == "invite":
+    from ..services import portal_auth as pa
+    if action in ("invite", "reset"):
         if not b.email:
-            flash(request, "Borrower needs an email address first", "err")
-            return redirect(f"/borrowers/{bid}")
-        b.portal_invite_token = token()
-        link = config.portal_url(f"/invite/{b.portal_invite_token}")
-        from ..services import email_templates as et
-        ok, err = et.send_system(db, "portal_invite", b.email, {**party_ctx(b), "invite_link": link})
-        flash(request, "Invite emailed" if ok else f"Email not sent ({err}). Share this link manually: {link}",
-              "ok" if ok else "warn")
-    elif action == "password" and f.get("password"):
-        b.portal_password_hash = hash_password(f["password"])
-        flash(request, "Portal password set")
+            flash(request, "Add an email address first", "err")
+            return redirect(f"/borrowers/{b.id}")
+        if action == "invite":
+            ok, err, link = pa.send_invite(db, pa.BORROWER, b)
+        else:
+            from ..services import email_templates as et
+            from ..services.parties import party_ctx
+            link = pa.issue_link(db, pa.BORROWER, [b], "reset")
+            ok, err = et.send_system(db, pa.BORROWER.reset_template, b.email,
+                                     {**party_ctx(b), "reset_link": link, "expires_minutes": pa.RESET_HOURS * 60,
+                                      "account_count": 1})
+        what = "Invite" if action == "invite" else "Password reset link"
+        flash(request, f"{what} emailed to {b.email}" if ok else
+              f"Email not sent ({err}). Give them this link yourself — it works once and expires "
+              f"{'in 7 days' if action == 'invite' else 'in 1 hour'}: {link}", "ok" if ok else "warn")
     elif action == "disable":
-        b.portal_password_hash = ""
-        b.portal_invite_token = ""
-        flash(request, "Portal access disabled")
+        b.portal_password_hash = b.portal_invite_token = ""
+        b.portal_token_expires = None
+        flash(request, "Portal access removed — they're signed out right away")
     audit(db, user.email, f"borrower.portal_{action}", "borrower", bid)
     db.commit()
-    return redirect(f"/borrowers/{bid}")
+    back = f.get("next") or ""
+    return redirect(back if back.startswith("/loans/") else f"/borrowers/{bid}")

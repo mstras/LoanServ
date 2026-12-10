@@ -1,4 +1,0 @@
-{% extends "portal/base.html" %}{% block content %}<div class="center card"><h1>Borrower sign in</h1><p class="sub">View your loan, statements and make payments.</p>
-{% if error %}<div class="flash err">{{ error }}</div>{% endif %}
-<form method="post" action="/portal/login"><div class="field"><label>Email</label><input name="email" type="email" required autofocus></div><div class="field"><label>Password</label><input name="password" type="password" required></div><button class="btn" style="width:100%">Sign in</button></form>
-<p class="small muted">No password yet? Ask us to send you an invite link.</p></div>{% endblock %}

@@ -5,93 +5,31 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import func
 
 from ..db import get_db
 from ..deps import flash, portal_investor, redirect, render
-from ..models import ServiceRequest, Distribution, Investor, InvestorStatement
+from ..models import ServiceRequest, Distribution, InvestorStatement
 from ..security import check_password, hash_password
 from ..services import investor_statements as ist
 from ..services import bank, servicing
+from ..services import portal_auth as pa
+from .portal_signin import add_signin_routes
 from ..services import schedule as sched
 from ..services import requests as rq
 from ..services import notifications as nt
-from ..services.common import audit, get_settings
+from ..services.common import get_settings
 from ..services.investors import investor_rate
 from ..services.tax import investor_1099_rows
 
 router = APIRouter(prefix="/investor")
 ZERO = Decimal("0.00")
 CTX = {"portal_title": "Investor portal", "logout_url": "/investor/logout"}
+add_signin_routes(router, pa.INVESTOR, CTX)
 
 
 def _enabled(db):
     if get_settings(db).get("investor_portal_enabled") != "1":
         raise HTTPException(404)
-
-
-def _keep_company(request):
-    comp = request.session.get("investor_company")
-    request.session.clear()
-    request.session["investor_company"] = comp
-
-
-@router.get("/login")
-def login_page(request: Request, db=Depends(get_db)):
-    _enabled(db)
-    return render(request, "investor_portal/login.html", s=get_settings(db), error="", **CTX)
-
-
-@router.post("/login")
-async def login(request: Request, db=Depends(get_db)):
-    _enabled(db)
-    f = await request.form()
-    email = (f.get("email") or "").strip().lower()
-    inv = db.query(Investor).filter(func.lower(Investor.email) == email).first() if email else None
-    if not inv or not check_password(f.get("password") or "", inv.portal_password_hash):
-        audit(db, f"investor:{email}", "investor_portal.login_failed")
-        db.commit()
-        return render(request, "investor_portal/login.html", s=get_settings(db), error="Invalid email or password", **CTX)
-    _keep_company(request)
-    request.session["investor_id"] = inv.id
-    audit(db, f"investor:{inv.email}", "investor_portal.login", "investor", inv.id)
-    db.commit()
-    return redirect("/investor")
-
-
-@router.get("/logout")
-def logout(request: Request):
-    comp = request.session.get("investor_company")
-    request.session.pop("investor_id", None)
-    return redirect(f"/investor/login?c={comp}" if comp else "/investor/login")
-
-
-@router.get("/invite/{tok}")
-def invite(request: Request, tok: str, db=Depends(get_db)):
-    _enabled(db)
-    inv = db.query(Investor).filter(Investor.portal_invite_token == tok).first() if len(tok) > 20 else None
-    if not inv:
-        raise HTTPException(404)
-    return render(request, "portal/invite.html", s=get_settings(db), b=inv, tok=tok, error="", **CTX)
-
-
-@router.post("/invite/{tok}")
-async def accept_invite(request: Request, tok: str, db=Depends(get_db)):
-    inv = db.query(Investor).filter(Investor.portal_invite_token == tok).first() if len(tok) > 20 else None
-    if not inv:
-        raise HTTPException(404)
-    f = await request.form()
-    pw = f.get("password") or ""
-    if len(pw) < 10 or pw != f.get("confirm"):
-        return render(request, "portal/invite.html", s=get_settings(db), b=inv, tok=tok,
-                      error="Passwords must match and be at least 10 characters", **CTX)
-    inv.portal_password_hash = hash_password(pw)
-    inv.portal_invite_token = ""
-    audit(db, f"investor:{inv.email}", "investor_portal.password_set", "investor", inv.id)
-    db.commit()
-    _keep_company(request)
-    request.session["investor_id"] = inv.id
-    return redirect("/investor")
 
 
 @router.get("")

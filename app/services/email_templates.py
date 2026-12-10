@@ -67,7 +67,7 @@ COMMON_FIELDS = [("name", "Recipient's full name (or the entity's legal name)"),
                  ("company_phone", "Your company phone"), ("company_email", "Your company email"),
                  ("today", "Today's date — use |d")]
 
-DEPOSIT_BODY = """Hello {{ name }},
+DEPOSIT_BODY = """Hello {{ first_name }},
 
 {% if method == 'ACH' %}We have initiated an ACH deposit of {{ amount|usd }} to your {{ account_type }} account ending {{ account_last4 }}. It should settle on {{ effective_date|d }}.
 {% else %}We sent you a payment of {{ amount|usd }} by {{ method }}{% if reference %} (reference {{ reference }}){% endif %} on {{ effective_date|d }}.
@@ -89,7 +89,9 @@ _D = date.today
 
 
 def _sample_common(name="Maple Street Builders LLC"):
-    return {"name": name, "email": "ap@maple.example", "company_name": "Your Company LLC",
+    first = "Morgan" if "Fund" in name else "Jordan"
+    return {"name": name, "first_name": first, "last_name": "Reyes", "contact_name": f"{first} Reyes",
+            "email": "ap@maple.example", "company_name": "Your Company LLC",
             "company_phone": "(555) 010-0000", "company_email": "servicing@example.com", "today": _D()}
 
 
@@ -99,7 +101,7 @@ SYSTEM: dict[str, dict] = {
         name="Loan statement", audience="borrower", setting="",
         when="With each borrower statement emailed from Statements (PDF attached), and the monthly automatic run.",
         subject="{{ company_name }} — Loan {{ loan_number }} statement {{ statement_date|d }}",
-        body="Hello {{ name }},\n\nYour loan statement for loan {{ loan_number }} dated {{ statement_date|d }} is attached.\n\n"
+        body="Hello {{ first_name }},\n\nYour loan statement for loan {{ loan_number }} dated {{ statement_date|d }} is attached.\n\n"
              "Amount due: {{ amount_due|usd }}\nDue date:   {{ due_date|d }}\nPrincipal balance: {{ principal_balance|usd }}\n\n"
              "{% if portal_link %}You can also view statements and pay online at {{ portal_link }}\n{% endif %}\n" + SIGN,
         fields=[("loan_number", "Loan number"), ("statement_date", "Statement date"), ("due_date", "Payment due date"),
@@ -112,7 +114,7 @@ SYSTEM: dict[str, dict] = {
         name="Payment receipt", audience="borrower", setting="payment_receipts",
         when="When a borrower's payment is posted (ACH settlement or manual entry).",
         subject="Payment received — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nWe received your payment of {{ amount|usd }} on {{ payment_date|d }} for loan "
+        body="Hello {{ first_name }},\n\nWe received your payment of {{ amount|usd }} on {{ payment_date|d }} for loan "
              "{{ loan_number }}.\n\nPrincipal: {{ principal|usd }}\nInterest: {{ interest|usd }}\nEscrow: {{ escrow|usd }}\n"
              "Fees: {{ fees|usd }}\n\nRemaining principal balance: {{ principal_balance|usd }}\n"
              "Next payment due: {{ next_due_date|d }}\n\n" + SIGN,
@@ -127,7 +129,7 @@ SYSTEM: dict[str, dict] = {
         name="Payment reminder", audience="borrower", setting="payment_reminders",
         when="A set number of days before each due date (nightly job; days set in Settings).",
         subject="Payment reminder — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nThis is a reminder that your payment of {{ amount_due|usd }} on loan {{ loan_number }} "
+        body="Hello {{ first_name }},\n\nThis is a reminder that your payment of {{ amount_due|usd }} on loan {{ loan_number }} "
              "is due {{ due_date|d }}.\n\n{% if autopay %}This amount will be drafted automatically from your bank account "
              "on file.{% elif portal_link %}Pay online at {{ portal_link }}.{% endif %}\n\n" + SIGN,
         fields=[("loan_number", "Loan number"), ("amount_due", "Amount due"), ("due_date", "Due date"),
@@ -138,7 +140,7 @@ SYSTEM: dict[str, dict] = {
         name="Past due notice", audience="borrower", setting="late_notices",
         when="When a late charge is assessed (nightly job).",
         subject="Past due notice — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nWe have not received your payment due {{ due_date|d }} on loan {{ loan_number }}. "
+        body="Hello {{ first_name }},\n\nWe have not received your payment due {{ due_date|d }} on loan {{ loan_number }}. "
              "A late charge of {{ late_charge|usd }} has been assessed.\n\nTotal amount now due: {{ amount_due|usd }}\n\n"
              "{% if portal_link %}Pay online at {{ portal_link }} or contact us at {{ company_phone }}.{% else %}"
              "Please contact us at {{ company_phone }}.{% endif %}\n\n" + SIGN,
@@ -150,7 +152,7 @@ SYSTEM: dict[str, dict] = {
         name="Returned payment", audience="borrower", setting="",
         when="When a borrower's ACH draft is returned by their bank.",
         subject="Returned payment — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nYour ACH payment of {{ amount|usd }} was returned by your bank ({{ return_code }}: "
+        body="Hello {{ first_name }},\n\nYour ACH payment of {{ amount|usd }} was returned by your bank ({{ return_code }}: "
              "{{ return_reason }}).{% if nsf_fee %} A returned payment fee of {{ nsf_fee|usd }} has been assessed.{% endif %} "
              "Please contact us to arrange payment.\n\n" + SIGN,
         fields=[("loan_number", "Loan number"), ("amount", "Returned amount"), ("return_code", "NACHA return code, e.g. R01"),
@@ -161,7 +163,7 @@ SYSTEM: dict[str, dict] = {
         name="Insurance renewal", audience="borrower", setting="insurance_notices",
         when="When a hazard/flood policy is within the lead window of expiring (borrower, with the agent copied).",
         subject="Insurance renewal needed — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nOur records show your {{ policy_type|lower }} insurance policy {{ policy_number }} with "
+        body="Hello {{ first_name }},\n\nOur records show your {{ policy_type|lower }} insurance policy {{ policy_number }} with "
              "{{ carrier }} {{ 'expired on' if expired else 'expires on' }} {{ expiration_date|d }}.\n\nPlease have your agent "
              "send the renewal declarations page naming {{ company_name }} as mortgagee / loss payee.\n\n" + SIGN,
         fields=[("loan_number", "Loan number"), ("policy_type", "Policy type, e.g. Hazard"), ("policy_number", "Policy number"),
@@ -173,15 +175,16 @@ SYSTEM: dict[str, dict] = {
         name="Borrower portal invite", audience="borrower", setting="",
         when="When you click Invite on a borrower's portal access.",
         subject="Your {{ company_name }} borrower portal",
-        body="Hello {{ name }},\n\nYou can now view your loan, statements and make payments online.\n"
-             "Set your password here: {{ invite_link }}\n\n" + SIGN,
-        fields=[("invite_link", "One-time link to set a password")],
-        sample=dict(invite_link="https://loans.example.com/portal/invite/abc123")),
+        body="Hello {{ first_name }},\n\nYou can now view your loan, statements and make payments online.\n"
+             "Set your password here: {{ invite_link }}\n\nThis link works once and expires in {{ expires_days }} days.\n\n"
+             + SIGN,
+        fields=[("invite_link", "One-time link to set a password"), ("expires_days", "Days until the link expires")],
+        sample=dict(invite_link="https://loans.example.com/portal/invite/abc123", expires_days=7)),
     "bank_change_borrower": dict(
         name="Bank account change (borrower)", audience="borrower", setting="",
         when="When a borrower adds or removes a bank account, or sets up or stops autopay, in the portal.",
         subject="{{ 'Bank account removed' if removed else 'Bank account added' }} — {{ company_name }}",
-        body="Hello {{ name }},\n\n{% if removed %}The {{ account_type }} account ending {{ account_last4 }} was removed from "
+        body="Hello {{ first_name }},\n\n{% if removed %}The {{ account_type }} account ending {{ account_last4 }} was removed from "
              "loan {{ loan_numbers }}{% if autopay %} and automatic payments from it have stopped{% endif %}.\n"
              "{% else %}The {{ account_type }} account ending {{ account_last4 }} was added to loan {{ loan_numbers }}."
              "{% if autopay %}\nYour regular payment will be drafted automatically on day {{ draft_day }} of each month."
@@ -196,7 +199,7 @@ SYSTEM: dict[str, dict] = {
         name="Deposit account change (investor)", audience="investor", setting="",
         when="When an investor changes their deposit account in the investor portal.",
         subject="Your deposit account {{ 'change request' if pending else 'was changed' }} — {{ company_name }}",
-        body="Hello {{ name }},\n\n{% if pending %}We received a request to send your distributions to the "
+        body="Hello {{ first_name }},\n\n{% if pending %}We received a request to send your distributions to the "
              "{{ account_type }} account ending {{ account_last4 }}. We'll confirm before any payment goes there; until "
              "then, deposits continue to your current account.{% else %}Your distributions will now be deposited to the "
              "{{ account_type }} account ending {{ account_last4 }}.{% endif %}\n\nIf you did not make this change, "
@@ -208,7 +211,7 @@ SYSTEM: dict[str, dict] = {
         name="Payoff request received", audience="borrower", setting="",
         when="When a borrower requests a payoff statement in the portal.",
         subject="We received your payoff request — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nWe received your request for a payoff statement on loan {{ loan_number }}, good through "
+        body="Hello {{ first_name }},\n\nWe received your request for a payoff statement on loan {{ loan_number }}, good through "
              "{{ good_through|d }}. We'll email it to you{% if reason %} ({{ reason|lower }}){% endif %} shortly, usually "
              "within one business day.\n\nQuestions? Call us at {{ company_phone }}.\n\n{{ company_name }}\n",
         fields=[("loan_number", "Loan number"), ("good_through", "Requested payoff date"), ("reason", "Reason they gave")],
@@ -218,7 +221,7 @@ SYSTEM: dict[str, dict] = {
         when="When staff send a payoff statement from the Requests page (PDF attached). Also sent to a closing agent "
              "if the borrower named one.",
         subject="Payoff statement — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nAttached is the payoff statement for loan {{ loan_number }}. The amount to pay the "
+        body="Hello {{ first_name }},\n\nAttached is the payoff statement for loan {{ loan_number }}. The amount to pay the "
              "loan in full is {{ payoff_amount|usd }}, good through {{ good_through|d }}. After that date add "
              "{{ per_diem|usd }} per day.\n\n{% if message %}{{ message }}\n\n{% endif %}Please call us at "
              "{{ company_phone }} to confirm wire instructions by phone before sending funds.\n\n{{ company_name }}\n",
@@ -231,7 +234,7 @@ SYSTEM: dict[str, dict] = {
         name="Payoff request declined", audience="borrower", setting="",
         when="When staff decline a borrower's payoff request.",
         subject="Your payoff request — loan {{ loan_number }}",
-        body="Hello {{ name }},\n\nWe weren't able to prepare the payoff statement you requested for loan "
+        body="Hello {{ first_name }},\n\nWe weren't able to prepare the payoff statement you requested for loan "
              "{{ loan_number }}.\n\n{{ reason }}\n\nPlease call us at {{ company_phone }}.\n\n{{ company_name }}\n",
         fields=[("loan_number", "Loan number"), ("reason", "Reason entered by staff")],
         sample=dict(loan_number="HL-2401", reason="Please contact us so we can verify who is requesting it.")),
@@ -239,7 +242,7 @@ SYSTEM: dict[str, dict] = {
         name="Return of funds request received", audience="investor", setting="",
         when="When an investor requests a return of funds in the investor portal.",
         subject="We received your request for a return of funds",
-        body="Hello {{ name }},\n\nWe received your request for a return of "
+        body="Hello {{ first_name }},\n\nWe received your request for a return of "
              "{% if full_balance %}your full funded balance{% else %}{{ amount|usd }}{% endif %}"
              "{% if loan_number %} from loan {{ loan_number }}{% endif %}, paid by {{ method }}"
              "{% if requested_date %} on or after {{ requested_date|d }}{% endif %}.\n\nWe'll review it and be in touch. "
@@ -254,7 +257,7 @@ SYSTEM: dict[str, dict] = {
         name="Return of funds request declined", audience="investor", setting="",
         when="When staff decline an investor's return of funds request.",
         subject="Your return of funds request",
-        body="Hello {{ name }},\n\nWe weren't able to process your return of funds request"
+        body="Hello {{ first_name }},\n\nWe weren't able to process your return of funds request"
              "{% if loan_number %} for loan {{ loan_number }}{% endif %} at this time.\n\n{{ reason }}\n\n"
              "Please call us at {{ company_phone }} to discuss.\n\n{{ company_name }}\n",
         fields=[("loan_number", "Loan (blank = all positions)"), ("reason", "Reason entered by staff")],
@@ -277,7 +280,7 @@ SYSTEM: dict[str, dict] = {
         name="Investor statement", audience="investor", setting="",
         when="With each investor statement emailed (PDF attached), and the monthly automatic run.",
         subject="{{ company_name }} investor statement {{ period_start|d }}–{{ period_end|d }}",
-        body="Hello {{ name }},\n\nYour investor statement for {{ period_start|d }} – {{ period_end|d }} is attached.\n\n"
+        body="Hello {{ first_name }},\n\nYour investor statement for {{ period_start|d }} – {{ period_end|d }} is attached.\n\n"
              "Net distributions for the period: {{ net|usd }}\nFunded balance at period end: {{ closing_balance|usd }}\n\n"
              "{% if portal_link %}You can also view your statements and positions online: {{ portal_link }}\n\n{% endif %}"
              + SIGN,
@@ -291,26 +294,69 @@ SYSTEM: dict[str, dict] = {
         name="Investor portal invite", audience="investor", setting="",
         when="When you click Invite on an investor's portal access.",
         subject="Your {{ company_name }} investor portal",
-        body="Hello {{ name }},\n\nYou can now view your loan positions, distributions, statements and tax documents online.\n"
-             "Set your password here: {{ invite_link }}\n\n" + SIGN,
-        fields=[("invite_link", "One-time link to set a password")],
-        sample=dict(invite_link="https://loans.example.com/investor/invite/abc123")),
+        body="Hello {{ first_name }},\n\nYou can now view your loan positions, distributions, statements and tax documents online.\n"
+             "Set your password here: {{ invite_link }}\n\nThis link works once and expires in {{ expires_days }} days.\n\n"
+             + SIGN,
+        fields=[("invite_link", "One-time link to set a password"), ("expires_days", "Days until the link expires")],
+        sample=dict(invite_link="https://loans.example.com/investor/invite/abc123", expires_days=7)),
+    "portal_password_reset": dict(
+        name="Borrower password reset", audience="borrower", setting="",
+        when="When someone clicks \"Forgot your password?\" on the borrower portal sign-in page, or staff send a reset link.",
+        subject="Reset your {{ company_name }} borrower portal password",
+        body="Hello {{ first_name }},\n\nWe received a request to reset your {{ company_name }} borrower portal password. Choose a new "
+             "password here:\n{{ reset_link }}\n\nThe link works once and expires in {{ expires_minutes }} minutes."
+             "{% if account_count > 1 %} The new password will sign you in to all {{ account_count }} accounts that use this "
+             "email.{% endif %}\n\n\nIf you didn't ask for this, ignore this email — your password won't change.\n\n" + SIGN,
+        fields=[("reset_link", "One-time link to choose a new password"), ("expires_minutes", "Minutes until it expires"),
+                ("account_count", "How many accounts share this email")],
+        sample=dict(reset_link="https://loans.example.com/portal/invite/abc123", expires_minutes=60,
+                    account_count=1)),
+    "investor_password_reset": dict(
+        name="Investor password reset", audience="investor", setting="",
+        when="When someone clicks \"Forgot your password?\" on the investor portal sign-in page, or staff send a reset link.",
+        subject="Reset your {{ company_name }} investor portal password",
+        body="Hello {{ first_name }},\n\nWe received a request to reset your {{ company_name }} investor portal password. Choose a new "
+             "password here:\n{{ reset_link }}\n\nThe link works once and expires in {{ expires_minutes }} minutes."
+             "{% if account_count > 1 %} The new password will sign you in to all {{ account_count }} accounts that use this "
+             "email.{% endif %}\n\n\nIf you didn't ask for this, ignore this email — your password won't change.\n\n" + SIGN,
+        fields=[("reset_link", "One-time link to choose a new password"), ("expires_minutes", "Minutes until it expires"),
+                ("account_count", "How many accounts share this email")],
+        sample=dict(reset_link="https://loans.example.com/investor/invite/abc123", expires_minutes=60,
+                    account_count=1)),
+    "portal_login_code": dict(
+        name="Borrower sign-in code", audience="borrower", setting="portal_2fa",
+        when="At sign-in to the borrower portal when two-step verification is on.",
+        subject="Your {{ company_name }} sign-in code: {{ code }}",
+        body="Hello {{ first_name }},\n\nYour {{ company_name }} borrower portal sign-in code is:\n\n    {{ code }}\n\n"
+             "It expires in {{ expires_minutes }} minutes. If you didn't just try to sign in, change your password and "
+             "call us at {{ company_phone }}.\n\n{{ company_name }}\n",
+        fields=[("code", "The 6-digit code"), ("expires_minutes", "Minutes until it expires")],
+        sample=dict(code="482913", expires_minutes=10)),
+    "investor_login_code": dict(
+        name="Investor sign-in code", audience="investor", setting="investor_2fa",
+        when="At sign-in to the investor portal when two-step verification is on.",
+        subject="Your {{ company_name }} sign-in code: {{ code }}",
+        body="Hello {{ first_name }},\n\nYour {{ company_name }} investor portal sign-in code is:\n\n    {{ code }}\n\n"
+             "It expires in {{ expires_minutes }} minutes. If you didn't just try to sign in, change your password and "
+             "call us at {{ company_phone }}.\n\n{{ company_name }}\n",
+        fields=[("code", "The 6-digit code"), ("expires_minutes", "Minutes until it expires")],
+        sample=dict(code="482913", expires_minutes=10)),
 }
 
 # Starter custom templates, added once per company (deleting one keeps it deleted).
 STARTERS = [
     dict(name="General announcement", audience="borrower", subject="An update from {{ company_name }}",
-         body="Hello {{ name }},\n\n[Your message here]\n\nIf you have any questions, call us at {{ company_phone }}.\n\n"
+         body="Hello {{ first_name }},\n\n[Your message here]\n\nIf you have any questions, call us at {{ company_phone }}.\n\n"
               "{{ company_name }}\n"),
     dict(name="Payment reminder (all loans)", audience="borrower", subject="Upcoming payment — {{ company_name }}",
-         body="Hello {{ name }},\n\nThis is a reminder of your upcoming loan payment{{ 's' if loans|length > 1 }}:\n\n"
+         body="Hello {{ first_name }},\n\nThis is a reminder of your upcoming loan payment{{ 's' if loans|length > 1 }}:\n\n"
               "{% for l in loans %}  Loan {{ l.loan_number }}: {{ l.amount_due|usd }} due {{ l.next_due_date|d }}\n{% endfor %}\n"
               "{% if portal_link %}Pay online at {{ portal_link }}\n{% endif %}\n" + SIGN),
     dict(name="Office closure", audience="borrower", subject="{{ company_name }} office closure",
-         body="Hello {{ name }},\n\nOur office will be closed on [date]. Payments received that day will be posted the next "
+         body="Hello {{ first_name }},\n\nOur office will be closed on [date]. Payments received that day will be posted the next "
               "business day with no late charge.\n\n{{ company_name }}\n"),
     dict(name="Investor update", audience="investor", subject="Investor update from {{ company_name }}",
-         body="Hello {{ name }},\n\n[Your message here]\n\nYour current funded balance is {{ funded_balance|usd }} across "
+         body="Hello {{ first_name }},\n\n[Your message here]\n\nYour current funded balance is {{ funded_balance|usd }} across "
               "{{ positions|length }} loan{{ 's' if positions|length != 1 }}.\n{% if portal_link %}\nView your positions "
               "and statements at {{ portal_link }}\n{% endif %}\n" + SIGN),
 ]
@@ -341,6 +387,7 @@ CUSTOM_SAMPLE = {
 
 
 def ensure_templates(db):
+    upgrade_greetings(db)
     have = {t.key for t in db.query(NotificationTemplate).filter(NotificationTemplate.system.is_(True))}
     for key, d in SYSTEM.items():
         if key not in have:
@@ -355,9 +402,26 @@ def ensure_templates(db):
     db.flush()
 
 
+def _legacy(text: str) -> str:
+    """The wording before emails greeted people by first name (1.3.0 and earlier)."""
+    return text.replace("Hello {{ first_name }},", "Hello {{ name }},")
+
+
+def upgrade_greetings(db):
+    """Templates nobody edited move to the first-name greeting; edited ones are left alone."""
+    defaults = {k: d["body"] for k, d in SYSTEM.items()}
+    starters = {t["name"]: t["body"] for t in STARTERS}
+    for t in db.query(NotificationTemplate).filter(NotificationTemplate.body.like("%Hello {{ name }},%")):
+        new = defaults.get(t.key) if t.system else starters.get(t.name)
+        if new and t.body == _legacy(new):
+            t.body = new
+
+
 def template(db, key: str) -> NotificationTemplate:
     t = db.query(NotificationTemplate).filter(NotificationTemplate.key == key,
                                               NotificationTemplate.system.is_(True)).first()
+    if t and key in SYSTEM and t.body == _legacy(SYSTEM[key]["body"]) and t.body != SYSTEM[key]["body"]:
+        t.body = SYSTEM[key]["body"]
     if not t:
         ensure_templates(db)
         t = db.query(NotificationTemplate).filter(NotificationTemplate.key == key).first()

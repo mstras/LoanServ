@@ -7,7 +7,9 @@ Participations come in two flavours:
     by the house, transfers between investors and returns of capital all move the share automatically.
 
 Each investor earns `lender_rate` (default: note rate less the loan's servicing-fee strip). The
-servicer keeps the difference ("spread") plus all late charges and fees.
+servicer keeps the difference ("spread") plus fees, and late charges unless Settings passes a share of them
+through (investor_late_charge_share, applied to payments dated on or after each change, so past
+distributions are never rewritten).
 
 Distributions are reconciled as deltas against what has already been recorded, so a reversal or a
 backdated correction produces offsetting rows instead of rewriting history that may have been paid.
@@ -27,13 +29,37 @@ def investor_rate(loan: Loan, p: Participation) -> Decimal:
     return loan.note_rate - (loan.servicing_fee_rate or 0)
 
 
-def _split(loan: Loan, p: Participation, t: Transaction, share: Decimal):
+def late_share_schedule(db) -> list[tuple]:
+    """[(from_date, fraction)] from the setting "YYYY-MM-DD:pct;…" (oldest first)."""
+    from datetime import date as _d
+    from .common import get_settings
+    out = []
+    for part in (get_settings(db).get("investor_late_charge_share") or "").split(";"):
+        if ":" in part:
+            d, pct = part.split(":", 1)
+            try:
+                out.append((_d.fromisoformat(d.strip()), Decimal(pct.strip()) / 100))
+            except (ValueError, ArithmeticError):
+                continue
+    return sorted(out)
+
+
+def late_share_on(schedule, day) -> Decimal:
+    frac = ZERO
+    for since, f in schedule:
+        if day >= since:
+            frac = f
+    return frac
+
+
+def _split(loan: Loan, p: Participation, t: Transaction, share: Decimal, late_frac: Decimal = ZERO):
     prin = money(t.principal * share)
     gross = money(t.interest * share)
     fee = ZERO
     if loan.note_rate:
         fee = gross - money(gross * investor_rate(loan, p) / loan.note_rate)
-    return prin, gross, fee
+    other = money((t.late_fee or ZERO) * share * late_frac) if late_frac else ZERO
+    return prin, gross, fee, other
 
 
 def sync_distributions(db, loan: Loan):
@@ -52,6 +78,7 @@ def sync_distributions(db, loan: Loan):
     timeline += [(t.effective_date, 1, t.id, "t", t) for t in pays]
     timeline.sort(key=lambda x: x[:3])
 
+    schedule = late_share_schedule(db)
     bal = {p.id: (p.board_amount or ZERO) for p in parts}
     by_inv = {p.investor_id: p for p in parts}
     desired = {}
@@ -73,29 +100,30 @@ def sync_distributions(db, loan: Loan):
                 share = min(max(share, Decimal(0)), Decimal(1))
             if share <= 0:
                 continue
-            prin, gross, fee = _split(loan, p, t, share)
-            desired[(t.id, p.investor_id)] = (prin, gross, fee)
+            prin, gross, fee, other = _split(loan, p, t, share, late_share_on(schedule, t.effective_date))
+            desired[(t.id, p.investor_id)] = (prin, gross, fee, other)
             if p.pct is None:
                 bal[p.id] -= prin
     for p in parts:
         p.balance = money(p.pct * loan.principal_balance) if p.pct is not None else bal[p.id]
 
-    have = defaultdict(lambda: [ZERO, ZERO, ZERO])
+    have = defaultdict(lambda: [ZERO, ZERO, ZERO, ZERO])
     for d in existing_rows:
         h = have[(d.transaction_id, d.investor_id)]
         h[0] += d.principal
         h[1] += d.interest
         h[2] += d.servicing_fee
+        h[3] += d.other or ZERO
     dates = {t.id: t.effective_date for t in pays}
     for key in set(desired) | set(have):
         tid, inv = key
-        w = desired.get(key, (ZERO, ZERO, ZERO))
+        w = desired.get(key, (ZERO, ZERO, ZERO, ZERO))
         h = have[key]
-        dp, di, df = w[0] - h[0], w[1] - h[1], w[2] - h[2]
-        if dp or di or df:
+        dp, di, df, do = w[0] - h[0], w[1] - h[1], w[2] - h[2], w[3] - h[3]
+        if dp or di or df or do:
             db.add(Distribution(investor_id=inv, loan_id=loan.id, transaction_id=tid,
                                 effective_date=dates.get(tid) or loan.next_due_date, principal=dp, interest=di,
-                                servicing_fee=df, net=dp + di - df, taxable=di - df))
+                                servicing_fee=df, other=do, net=dp + di - df + do, taxable=di - df + do))
     db.flush()
 
 

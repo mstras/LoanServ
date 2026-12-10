@@ -23,8 +23,16 @@ async def login(request: Request, sdb=Depends(get_sysdb)):
     nxt = f.get("next") or "/"
     if not nxt.startswith("/") or nxt.startswith("//"):
         nxt = "/"
+    from ..services import portal_auth as pa
+    ek, ik = f"staff:{email}", f"ip:{pa.client_ip(request)}"
+    locked = pa.lockout_message(ek, ik)
+    if locked:
+        return render(request, "login.html", next=nxt, error=locked)
     if not user or not user.active or not check_password(f.get("password") or "", user.password_hash):
-        return render(request, "login.html", next=nxt, error="Invalid email or password")
+        pa.per_email.fail(ek)
+        pa.per_ip.fail(ik)
+        return render(request, "login.html", next=nxt, error=pa.lockout_message(ek, ik) or "Invalid email or password")
+    pa.per_email.ok(ek)
     companies = user_companies(sdb, user)
     if not companies and not user.is_superadmin:
         return render(request, "login.html", next=nxt, error="Your account has no company access yet. Ask an administrator.")

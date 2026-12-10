@@ -1,7 +1,16 @@
 {% extends "base.html" %}{% block content %}
-<div class="head"><h1>Borrowers</h1><div class="actions"><form><input name="q" value="{{ q }}" placeholder="Search name or email"></form><a class="btn" href="/borrowers/new">New borrower</a></div></div>
-<div class="tablewrap"><table><tr><th>Name</th><th>Email</th><th>Phone</th><th>Loans</th><th>Portal</th></tr>
-{% for b in borrowers %}<tr><td><a href="/borrowers/{{ b.id }}">{{ b.name }}</a>{% if b.co_borrower %} <span class="muted">& {{ b.co_borrower }}</span>{% endif %}</td><td>{{ b.email }}</td><td>{{ b.phone }}</td>
-<td>{% for l in b.loans %}<a href="/loans/{{ l.id }}">{{ l.loan_number }}</a> {% endfor %}</td><td>{% if b.portal_password_hash %}<span class="badge ok">active</span>{% elif b.portal_invite_token %}<span class="badge warn">invited</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="5" class="muted">No borrowers yet.</td></tr>{% endfor %}</table></div>
+<div class="head"><h1>Borrowers</h1><div class="actions"><form><input name="q" value="{{ q }}" placeholder="Search name or email">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}</form><a class="btn" href="/borrowers/new">New borrower</a></div></div>
+<div class="tabs">{% for k, label in [('', 'All'), ('none', 'No portal access'), ('invited', 'Invited'), ('active', 'Portal active'), ('review', 'Names to review' ~ (' (' ~ review ~ ')' if review else ''))] %}<a href="?show={{ k }}{{ '&q=' ~ q if q }}" class="{{ 'on' if show == k }}">{{ label }}</a>{% endfor %}</div>
+{% if show == 'review' %}<p class="small muted">These names couldn't be split into first and last name (usually one-word names from an import). Open each one to fix it.</p>{% endif %}
+<form method="post" action="/borrowers/invite" id="bulk">
+<div class="row" style="margin:0 0 8px;align-items:center"><div style="flex:0 0 auto"><button class="btn secondary sm" type="button" onclick="for(const c of document.querySelectorAll('.inv'))c.checked=true;cnt()">Select all with an active loan</button></div>
+<div style="flex:0 0 auto"><button class="btn sm" onclick="return n()&&confirm('Email a portal invite to '+n()+' borrower(s)?')">Invite selected (<span id="nsel">0</span>)</button></div>
+<div class="small muted">Invites go only to people with an email and no portal access; each link expires in 7 days.</div></div>
+<div class="tablewrap"><table><tr><th></th><th>Name</th><th>Email</th><th>Phone</th><th>Loans</th><th>Portal</th></tr>
+{% for b in borrowers %}{% set st = status(b) %}<tr><td>{% if b.email and st != 'active' %}<input type="checkbox" name="sel_{{ b.id }}" value="1" class="{{ 'inv' if b.loans|selectattr('status', 'equalto', 'active')|rejectattr('frozen')|list }}" onchange="cnt()">{% endif %}</td>
+<td><a href="/borrowers/{{ b.id }}">{{ b.name }}</a>{% if b.co_borrower %} <span class="muted">& {{ b.co_borrower }}</span>{% endif %}</td><td>{{ b.email }}</td><td>{{ b.phone or b.mobile_phone }}</td>
+<td>{% for l in b.loans %}<a href="/loans/{{ l.id }}">{{ l.loan_number }}</a> {% endfor %}</td>
+<td>{% if st == 'active' %}<span class="badge ok">active</span>{% elif st == 'invited' %}<span class="badge warn">invited</span>{% elif st == 'expired' %}<span class="badge err">invite expired</span>{% elif not b.email %}<span class="small muted">no email</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No borrowers{{ ' match' if show or q else ' yet' }}.</td></tr>{% endfor %}</table></div></form>
+<script>function n(){return document.querySelectorAll('#bulk input[name^=sel_]:checked').length}function cnt(){document.getElementById('nsel').textContent=n()}</script>
 {% endblock %}

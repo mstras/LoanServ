@@ -74,8 +74,8 @@ def superadmin_only(user: User = Depends(current_user)) -> User:
 
 def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
     bid = request.session.get("borrower_id")
-    b = db.get(Borrower, bid) if bid else None
-    if not b:
+    b = db.get(Borrower, bid) if bid and bid in (request.session.get("borrower_ids") or [bid]) else None
+    if not b or not b.portal_password_hash:  # access removed -> signed out right away
         raise LoginRequired(portal=True)
     return b
 
@@ -83,7 +83,7 @@ def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
 def portal_investor(request: Request, db=Depends(get_db)):
     from .models import Investor
     iid = request.session.get("investor_id")
-    i = db.get(Investor, iid) if iid else None
+    i = db.get(Investor, iid) if iid and iid in (request.session.get("investor_ids") or [iid]) else None
     if not i or not i.portal_password_hash:
         raise LoginRequired(portal="investor")
     return i
@@ -134,10 +134,23 @@ def _branding(request: Request) -> dict:
     return branding.context(None, None)
 
 
+def _set_display_tz(request: Request):
+    db = getattr(request.state, "db", None)
+    if db is None:
+        return
+    try:
+        from .services.common import get_settings
+        from .templating import display_tz
+        display_tz.set(get_settings(db).get("timezone") or None)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def render(request: Request, name: str, **ctx):
     msgs = request.session.pop("flash", [])
     ctx.setdefault("open_requests", _open_requests(request))
     ctx.setdefault("brand", _branding(request))
+    _set_display_tz(request)
     return templates.TemplateResponse(request, name, {"flashes": msgs, "user": getattr(request.state, "user", None),
                                                       "company": getattr(request.state, "company", None),
                                                       **ctx})

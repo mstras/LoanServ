@@ -10,11 +10,14 @@ from ..deps import fdate, fdec, flash, portal_borrower, redirect, render
 from ..models import ServiceRequest, AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
 from ..security import check_password, encrypt, hash_password
 from ..services import bank, nacha, servicing
+from ..services import portal_auth as pa
+from .portal_signin import add_signin_routes
 from ..services import requests as rq
 from ..services import notifications as nt
 from ..services.common import audit, get_settings
 
 router = APIRouter(prefix="/portal")
+add_signin_routes(router, pa.BORROWER, {})
 
 
 def _enabled(db):
@@ -27,68 +30,6 @@ def _own_loan(db, b: Borrower, loan_id: int) -> Loan:
     if not loan or loan.borrower_id != b.id:
         raise HTTPException(404)
     return loan
-
-
-@router.get("/login")
-def login_page(request: Request, db=Depends(get_db)):
-    _enabled(db)
-    return render(request, "portal/login.html", s=get_settings(db), error="")
-
-
-@router.post("/login")
-async def login(request: Request, db=Depends(get_db)):
-    _enabled(db)
-    f = await request.form()
-    email = (f.get("email") or "").strip().lower()
-    b = db.query(Borrower).filter(Borrower.email.ilike(email)).first() if email else None
-    if not b or not check_password(f.get("password") or "", b.portal_password_hash):
-        audit(db, f"portal:{email}", "portal.login_failed")
-        db.commit()
-        return render(request, "portal/login.html", s=get_settings(db), error="Invalid email or password")
-    comp = request.session.get("portal_company")
-    request.session.clear()
-    request.session["portal_company"] = comp
-    request.session["borrower_id"] = b.id
-    audit(db, f"portal:{b.email}", "portal.login", "borrower", b.id)
-    db.commit()
-    return redirect("/portal")
-
-
-@router.get("/logout")
-def logout(request: Request):
-    comp = request.session.get("portal_company")
-    request.session.clear()
-    return redirect(f"/portal/login?c={comp}" if comp else "/portal/login")
-
-
-@router.get("/invite/{tok}")
-def invite(request: Request, tok: str, db=Depends(get_db)):
-    _enabled(db)
-    b = db.query(Borrower).filter(Borrower.portal_invite_token == tok).first() if len(tok) > 20 else None
-    if not b:
-        raise HTTPException(404)
-    return render(request, "portal/invite.html", s=get_settings(db), b=b, tok=tok, error="")
-
-
-@router.post("/invite/{tok}")
-async def accept_invite(request: Request, tok: str, db=Depends(get_db)):
-    b = db.query(Borrower).filter(Borrower.portal_invite_token == tok).first() if len(tok) > 20 else None
-    if not b:
-        raise HTTPException(404)
-    f = await request.form()
-    pw = f.get("password") or ""
-    if len(pw) < 10 or pw != f.get("confirm"):
-        return render(request, "portal/invite.html", s=get_settings(db), b=b, tok=tok,
-                      error="Passwords must match and be at least 10 characters")
-    b.portal_password_hash = hash_password(pw)
-    b.portal_invite_token = ""
-    audit(db, f"portal:{b.email}", "portal.password_set", "borrower", b.id)
-    db.commit()
-    comp = request.session.get("portal_company")
-    request.session.clear()
-    request.session["portal_company"] = comp
-    request.session["borrower_id"] = b.id
-    return redirect("/portal")
 
 
 @router.get("")

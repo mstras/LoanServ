@@ -98,6 +98,16 @@ def DT(v) -> datetime | None:
     return None
 
 
+def TS(v) -> datetime | None:
+    """A TMO timestamp (local time) as UTC, the way LoanServ stores timestamps."""
+    dt = DT(v)
+    if not dt:
+        return None
+    from ..templating import local_zone
+    from datetime import timezone as _tz
+    return dt.replace(tzinfo=local_zone()).astimezone(_tz.utc).replace(tzinfo=None)
+
+
 def D(v) -> date | None:
     dt = DT(v)
     return dt.date() if dt else None
@@ -341,7 +351,7 @@ class Importer:
             base = dict(loan_id=lid, effective_date=D(r["DateRec"]) or D(r["SysCreatedDate"]), due_date=D(r["DateDue"]),
                         reference=S(r["Reference"])[:100], memo=S(r["Notes"]), historical=True, source_code=st[:20],
                         external_id=r["RecID"], created_by=(S(r["SysCreatedBy"]) or "TMO")[:200],
-                        created_at=DT(r["SysCreatedDate"]) or now(), principal_after=M(r["LoanBalance"]),
+                        created_at=TS(r["SysCreatedDate"]) or now(), principal_after=M(r["LoanBalance"]),
                         method=PAY_METHOD.get(I(r["PayMethod"]), "") if not S(r["ACH_TraceNumber"]) else "ach",
                         reserve=M(r["ToReserve"]), principal=ZERO, interest=ZERO, escrow=ZERO, late_fee=ZERO,
                         fees=ZERO, suspense=ZERO, is_payoff=False, reversed=False, installments=0, adb=ZERO)
@@ -405,7 +415,7 @@ class Importer:
             items.append(dict(loan_id=lid, investor_id=iid, effective_date=d, kind=DRAW_KIND.get(I(r["DrawType"]), "adjust"),
                               amount=M(r["Amount"]), reference=S(r["Reference"])[:100], memo=S(r["Notes"]),
                               historical=True, external_id=r["RecID"], created_by=(S(r["SysCreatedBy"]) or "TMO")[:200],
-                              created_at=DT(r["SysCreatedDate"]) or now()))
+                              created_at=TS(r["SysCreatedDate"]) or now()))
         self.bulk(FundingEvent, items, "funding_events")
         self.log(f"Investor funding events (draws/transfers/paydowns): {self.counts['funding_events']}")
 
@@ -429,7 +439,7 @@ class Importer:
                               taxable=money(N(r["ToInterest"]) + N(r["ToDefaultInterest"]) + N(r["ToLateCharge"])
                                             + N(r["ToOtherTaxable"])), paid=True, paid_date=D(r["CheckDate"]) or eff,
                               reference=(S(r["CheckNo"]) or S(r["ACH_TraceNumber"]))[:60], code=S(r["PmtCode"])[:20],
-                              historical=True, ach_entry_id=None, created_at=DT(r["SysCreatedDate"]) or now()))
+                              historical=True, ach_entry_id=None, created_at=TS(r["SysCreatedDate"]) or now()))
         self.bulk(Distribution, items, "investor_history")
         self.log(f"Investor payment history: {self.counts['investor_history']}")
 
@@ -466,7 +476,7 @@ class Importer:
             items.append(dict(loan_id=lid, type="fee", effective_date=d, amount=amt, fees=amt, historical=True,
                               source_code="Charge", reference=S(r["Reference"])[:100],
                               memo=desc + (f" (still owed ${owed:,.2f})" if owed else ""), external_id=r["RecID"],
-                              created_by=(S(r["SysCreatedBy"]) or "TMO")[:200], created_at=DT(r["SysCreatedDate"]) or now(),
+                              created_by=(S(r["SysCreatedBy"]) or "TMO")[:200], created_at=TS(r["SysCreatedDate"]) or now(),
                               principal=ZERO, interest=ZERO, escrow=ZERO, late_fee=ZERO, suspense=ZERO, reserve=ZERO,
                               principal_after=ZERO, is_payoff=False, reversed=False, installments=0, adb=ZERO,
                               method=""))
@@ -530,7 +540,7 @@ class Importer:
                 lid = self.loan_ids.get(r["ParentRecID"])
                 if lid:
                     items.append(dict(loan_id=lid, author=S(r["CreatedName"]) or "TMO",
-                                      at=DT(r["CallDate"]) or DT(r["SysCreatedDate"]) or now(),
+                                      at=TS(r["CallDate"]) or TS(r["SysCreatedDate"]) or now(),
                                       text=f"{S(r['CallType'])} {S(r['Subject'])}\n{S(r['MemoText'])}".strip()))
         self.bulk(LoanNote, items, "notes")
         for iid, text in inv_notes.items():
@@ -551,7 +561,7 @@ class Importer:
             f = folder / fn
             items.append(dict(loan_id=lid, investor_id=iid, description=S(r["Description"])[:300], file_name=fn[:300],
                               path=str(f) if fn and f.exists() else "", doc_date=D(r["SysCreatedDate"]), source="tmo",
-                              created_at=DT(r["SysCreatedDate"]) or now()))
+                              created_at=TS(r["SysCreatedDate"]) or now()))
         self.bulk(Document, items, "documents")
         found = sum(1 for i in items if i["path"])
         self.log(f"Attachments: {self.counts['documents']} indexed, {found} files found in {folder}")
@@ -573,7 +583,7 @@ class Importer:
                               amount=M(r["Amount"]), reference=S(r["Reference"])[:100], payee=S(r["PayName"])[:200],
                               memo=S(r["Memo"]), cleared=cleared, cleared_date=d if cleared else None, source="tmo",
                               external_id=r["RecID"], created_by=(S(r["SysCreatedBy"]) or "TMO")[:200],
-                              created_at=DT(r["SysCreatedDate"]) or now()))
+                              created_at=TS(r["SysCreatedDate"]) or now()))
         self.bulk(TrustEntry, items, "trust_entries")
         self.log(f"Trust account entries: {self.counts['trust_entries']}")
 
@@ -589,7 +599,7 @@ class Importer:
             items.append(dict(kind="debit" if deb >= cred else "credit", effective_date=eff,
                               file_name=f"TMO_{S(r['TransNumber']) or r['RecID'][:8]}.txt", content=r["FileText"] or "",
                               entry_count=I(r["EntryCount"]), total=max(deb, cred), status="archived",
-                              created_by="tmo-import", created_at=DT(r["CreationDateTime"]) or now()))
+                              created_by="tmo-import", created_at=TS(r["CreationDateTime"]) or now()))
         self.bulk(AchBatch, items, "ach_files")
         self.log(f"Historical ACH files: {self.counts['ach_files']}")
 

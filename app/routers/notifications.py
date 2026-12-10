@@ -176,7 +176,7 @@ def edit_auto(request: Request, key: str, db=Depends(get_db), user=Depends(curre
 def new_custom(request: Request, audience: str = "borrower", db=Depends(get_db), user=Depends(current_user)):
     aud = audience if audience in ("borrower", "investor") else "borrower"
     t = NotificationTemplate(key="", system=False, name="", audience=aud, subject="",
-                             body="Hello {{ name }},\n\n\n\n{{ company_name }}\n{{ company_phone }}\n")
+                             body="Hello {{ first_name }},\n\n\n\n{{ company_name }}\n{{ company_phone }}\n")
     return _editor(request, db, t)
 
 

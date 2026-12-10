@@ -16,7 +16,7 @@ from ..services.jobs import run_daily
 router = APIRouter(prefix="/settings")
 CHECKBOXES = {"auto_statements", "payment_reminders", "late_notices", "payment_receipts", "portal_enabled",
               "portal_ach_enabled", "nacha_balanced", "nacha_crlf", "insurance_notices",
-              "investor_portal_enabled", "auto_investor_statements", "portal_bank_accounts", "portal_autopay"}
+              "investor_portal_enabled", "auto_investor_statements", "portal_bank_accounts", "portal_autopay", "portal_2fa", "investor_2fa"}
 
 
 @router.get("")
@@ -30,7 +30,11 @@ def settings_page(request: Request, db=Depends(get_db), user=Depends(admin_only)
                    for u, r in members]
     finally:
         sdb.close()
+    from ..services.investors import late_share_on, late_share_schedule
+    from datetime import date as _date
+    late = late_share_schedule(db)
     return render(request, "settings/index.html", s=get_settings(db), members=members, roles=ROLES,
+                  late_schedule=late, late_now=late_share_on(late, _date.today()) * 100,
                   smtp=smtp_configured(), smtp_from=config.SMTP_FROM, smtp_host=config.SMTP_HOST)
 
 
@@ -54,6 +58,34 @@ async def save_settings(request: Request, db=Depends(get_db), user=Depends(admin
     db.commit()
     flash(request, "Settings saved")
     return redirect(f"/settings#{section or ''}")
+
+
+@router.post("/late-share")
+async def late_share(request: Request, db=Depends(get_db), user=Depends(admin_only)):
+    """Change the share of late charges passed through to investors, from a date (default today) forward."""
+    from datetime import date
+    from decimal import Decimal, InvalidOperation
+    from ..deps import fdate
+    from ..services.investors import late_share_on, late_share_schedule
+    f = await request.form()
+    try:
+        pct = Decimal((f.get("pct") or "0").strip().rstrip("%"))
+        if not 0 <= pct <= 100:
+            raise ValueError
+    except (InvalidOperation, ValueError):
+        flash(request, "Enter a percentage from 0 to 100", "err")
+        return redirect("/settings#investors")
+    since = fdate(f.get("since"), date.today())
+    sched = [(d, fr) for d, fr in late_share_schedule(db) if d < since] + [(since, pct / 100)]
+    if late_share_on(sched[:-1], since) == pct / 100:
+        flash(request, "No change")
+        return redirect("/settings#investors")
+    set_setting(db, "investor_late_charge_share", ";".join(f"{d.isoformat()}:{(fr * 100).normalize():f}" for d, fr in sched))
+    audit(db, user.email, "settings.late_charge_share", detail=f"{pct}% from {since}")
+    db.commit()
+    flash(request, f"Investors receive {pct.normalize():f}% of late charges collected on payments dated {since:%m/%d/%Y} "
+                   "or later. Distributions already calculated before that date are unchanged.")
+    return redirect("/settings#investors")
 
 
 @router.post("/logo")

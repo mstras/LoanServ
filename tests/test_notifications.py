@@ -374,3 +374,39 @@ def test_party_fields(db):
     assert (rows["Pat Q. Doe"].first_name, rows["Pat Q. Doe"].last_name) == ("Pat", "Doe")
     old = Borrower(name="")
     assert apply_form(old, {"name": "Lee Holdings LLC", "email": ""}) == [] and old.entity_name == "Lee Holdings LLC"
+
+
+def test_greeting_upgrade_leaves_edited_templates(db):
+    from app.models import NotificationTemplate
+    from app.services import email_templates as et
+    et.ensure_templates(db)
+    stock = et.template(db, "payment_receipt")
+    edited = et.template(db, "late_notice")
+    stock.body = et._legacy(stock.body)  # as stored by 1.3.0
+    edited.body = "Hello {{ name }},\nPay up.\n"
+    db.flush()
+    et.upgrade_greetings(db)
+    assert "Hello {{ first_name }}," in stock.body
+    assert edited.body == "Hello {{ name }},\nPay up.\n"
+    assert db.query(NotificationTemplate).count() > 0
+
+
+def test_late_charge_share_is_dated(db):
+    from app.models import Distribution
+    from app.services.investors import late_share_on, late_share_schedule, sync_distributions
+    loans, a, z, *_ = setup(db)
+    loan = loans[1]  # A 60% / Z 40%
+    early = servicing.post(db, loan, "t", type="payment", amount=D("1000"), effective_date=date(2026, 2, 1))
+    late = servicing.post(db, loan, "t", type="payment", amount=D("1000"), effective_date=date(2026, 4, 15))
+    set_setting(db, "investor_late_charge_share", "2026-04-01:50")
+    sched = late_share_schedule(db)
+    assert late_share_on(sched, date(2026, 3, 31)) == 0 and late_share_on(sched, date(2026, 4, 1)) == D("0.5")
+    early.late_fee = late.late_fee = D("100")  # as if each payment had collected a $100 late charge
+    db.flush()
+    sync_distributions(db, loan)
+    other = {}
+    for d in db.query(Distribution).filter(Distribution.loan_id == loan.id):
+        k = (d.transaction_id, d.investor_id)
+        other[k] = other.get(k, D(0)) + d.other
+    assert other.get((early.id, a.id), D(0)) == 0  # before the share started
+    assert other[(late.id, a.id)] == D("30.00") and other[(late.id, z.id)] == D("20.00")  # 50% of $100 by share

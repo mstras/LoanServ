@@ -69,6 +69,8 @@ def main():
         shot(s, "distributions", "/ach/distributions")
         shot(s, "ach-file", link(s, "/ach", "a[href^='/ach/batches/']"))
         shot(s, "trust", "/trust")
+        shot(s, "borrowers", "/borrowers")
+        shot(s, "borrower-form", "/borrowers/1")
         shot(s, "requests", "/requests")
         shot(s, "payoff-request", link(s, "/requests", "td a[href^='/requests/']:has-text('Payoff')"))
         shot(s, "notifications", "/notifications")
@@ -87,6 +89,7 @@ def main():
 
         print("borrower portal")
         b = br.new_page(viewport={"width": W, "height": H})
+        shot(b, "portal-signin", "/portal/login?c=default")
         sign_in(b, "/portal/login?c=default", "ap@maple.example", "demo")
         shot(b, "portal", "/portal")
         shot(b, "portal-requests", "/portal", before=lambda pg: (

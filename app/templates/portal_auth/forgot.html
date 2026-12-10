@@ -1,0 +1,6 @@
+{% extends "portal/base.html" %}{% block content %}<div class="center card"><h1>Reset your password</h1>
+{% if sent %}<p>If <b>{{ email }}</b> has access to the {{ kind.label|lower }} portal, we've emailed a link to choose a new password. It works for {{ minutes }} minutes.</p>
+<p class="small muted">Nothing arrived? Check your spam folder, or contact us{% if s.company_phone %} at {{ s.company_phone }}{% endif %}.</p><a class="btn secondary" href="{{ kind.prefix }}/login">Back to sign in</a>
+{% else %}<p class="sub">Enter the email address you sign in with and we'll send you a link.</p>
+<form method="post" action="{{ kind.prefix }}/forgot"><div class="field"><label>Email</label><input name="email" type="email" required autofocus></div><button class="btn" style="width:100%">Email me a reset link</button></form>
+<p class="small"><a href="{{ kind.prefix }}/login">Back to sign in</a></p>{% endif %}</div>{% endblock %}

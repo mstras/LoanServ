@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 {% if n.status == 'sending' %}<meta http-equiv="refresh" content="4">{% endif %}
-<div class="head"><div><h1>{{ 'Deposit notices' if n.kind == 'deposit' else 'Notification' }}</h1>
+<div class="head"><div><h1>{{ 'Deposit notices' if n.kind == 'deposit' else 'Portal invites' if n.kind == 'invite' else 'Notification' }}</h1>
 <div class="sub">{{ n.created_at|d('%m/%d/%Y %H:%M') }} by {{ n.created_by }} · {{ n.audience_desc }}{% if n.ach_batch_id %} · <a href="/ach/batches/{{ n.ach_batch_id }}">ACH file #{{ n.ach_batch_id }}</a>{% endif %}{% if n.status == 'sending' %} · <span class="badge warn">sending…</span>{% endif %}</div></div>
 <div class="actions">{% if n.count('failed') %}<form method="post" action="/notifications/{{ n.id }}/retry"><button class="btn secondary">Retry {{ n.count('failed') }} failed</button></form>{% endif %}<a class="btn secondary" href="/notifications">All notifications</a></div></div>
 <div class="grid g4"><div class="card stat"><div class="label">Recipients</div><div class="value sm">{{ n.recipients|length }}</div></div><div class="card stat"><div class="label">Emailed</div><div class="value sm">{{ n.count('sent') }}</div></div>

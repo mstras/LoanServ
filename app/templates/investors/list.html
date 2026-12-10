@@ -1,6 +1,15 @@
 {% extends "base.html" %}{% block content %}
 <div class="head"><h1>Investors</h1><div class="actions"><a class="btn secondary" href="/investors/statements">Investor statements</a><a class="btn" href="/investors/new">New investor</a></div></div>
-<div class="tablewrap"><table><tr><th>Investor</th><th>Email</th><th class="n">Active loans</th><th class="n">Funded principal</th><th class="n">Undistributed</th></tr>
-{% for r in rows %}<tr><td><a href="/investors/{{ r.i.id }}">{{ r.i.name }}</a></td><td>{{ r.i.email }}</td><td class="n">{{ r.loans }}</td><td class="n">{{ r.share|usd }}</td><td class="n">{{ r.owed|usd }}</td></tr>
-{% else %}<tr><td colspan="5" class="muted">No investors yet.</td></tr>{% endfor %}</table></div>
+<div class="tabs">{% for k, label in [('', 'All'), ('none', 'No portal access'), ('invited', 'Invited'), ('active', 'Portal active'), ('review', 'Names to review' ~ (' (' ~ review ~ ')' if review else ''))] %}<a href="?show={{ k }}" class="{{ 'on' if show == k }}">{{ label }}</a>{% endfor %}</div>
+{% if show == 'review' %}<p class="small muted">These names couldn't be split into first and last name (usually one-word names from an import). Open each one to fix it.</p>{% endif %}
+<form method="post" action="/investors/invite" id="bulk">
+<div class="row" style="margin:0 0 8px;align-items:center"><div style="flex:0 0 auto"><button class="btn secondary sm" type="button" onclick="for(const c of document.querySelectorAll('.inv'))c.checked=true;cnt()">Select all with active loans</button></div>
+<div style="flex:0 0 auto"><button class="btn sm" onclick="return n()&&confirm('Email a portal invite to '+n()+' investor(s)?')">Invite selected (<span id="nsel">0</span>)</button></div>
+<div class="small muted">Invites go only to people with an email and no portal access; each link expires in 7 days.</div></div>
+<div class="tablewrap"><table><tr><th></th><th>Investor</th><th>Email</th><th class="n">Active loans</th><th class="n">Funded principal</th><th class="n">Undistributed</th><th>Portal</th></tr>
+{% for r in rows %}<tr><td>{% if r.i.email and r.status != 'active' %}<input type="checkbox" name="sel_{{ r.i.id }}" value="1" class="{{ 'inv' if r.loans }}" onchange="cnt()">{% endif %}</td>
+<td><a href="/investors/{{ r.i.id }}">{{ r.i.name }}</a></td><td>{{ r.i.email }}</td><td class="n">{{ r.loans }}</td><td class="n">{{ r.share|usd }}</td><td class="n">{{ r.owed|usd }}</td>
+<td>{% if r.status == 'active' %}<span class="badge ok">active</span>{% elif r.status == 'invited' %}<span class="badge warn">invited</span>{% elif r.status == 'expired' %}<span class="badge err">invite expired</span>{% elif not r.i.email %}<span class="small muted">no email</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No investors{{ ' match' if show else ' yet' }}.</td></tr>{% endfor %}</table></div></form>
+<script>function n(){return document.querySelectorAll('#bulk input[name^=sel_]:checked').length}function cnt(){document.getElementById('nsel').textContent=n()}</script>
 {% endblock %}

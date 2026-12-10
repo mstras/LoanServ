@@ -27,6 +27,10 @@ DEFAULTS = {
     "investor_portal_enabled": "1",
     "deposit_notices": "upload",
     "distribution_frequency": "monthly",
+    "investor_late_charge_share": "",  # "YYYY-MM-DD:pct;…" — share of late charges passed to investors, by date
+    "portal_2fa": "0",  # borrower portal: email a sign-in code
+    "investor_2fa": "1",  # investor portal: email a sign-in code (they can request money and change bank details)
+    "timezone": "",  # IANA zone for showing times; blank = the server's TZ (default US Eastern)
     "logo_show_name": "0",  # show the company name next to the uploaded logo
     "logo_version": "0",  # cache-buster for logo URLs
     "default_lockup_months": "0",  # default lock-up for new investor positions (no return requests before it ends)  # default investor payout schedule (see services/schedule.py)

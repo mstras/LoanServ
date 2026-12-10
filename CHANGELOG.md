@@ -6,7 +6,23 @@
 - Individual or business: first, middle, last name and suffix for people; legal name, entity type, state of formation and a contact person (with title) for LLCs, trusts and IRAs
 - Separate mobile number, second address line for investors, US state dropdowns everywhere, email and ZIP validation
 - Existing records and TMO imports are split into the new fields automatically (TMO first/middle/last and contact names are used)
-- New merge fields: first_name, last_name, contact_name
+- New merge fields: first_name, last_name, contact_name; built-in emails now greet by first name (templates you edited are left alone)
+- Borrowers and Investors lists: portal status tabs, "Names to review", and Invite selected (sent in the background with delivery status); "Invite to portal" on each loan's page
+
+**Portal sign-in**
+- "Forgot your password?" emails a reset link that works once for 1 hour; invite links expire after 7 days
+- One email can reach several borrower or investor records, with an account picker and switcher
+- Failed sign-ins lock out for 15 minutes after 5 tries (staff sign-in too)
+- Optional two-step sign-in with emailed 6-digit codes and "remember this device for 30 days"; on by default for investors (needs SMTP)
+- Staff send invite or reset links instead of setting passwords; removing access signs the person out immediately
+- Shows when each person last signed in
+
+**Investors**
+- Optional share of late charges passed through to investors, from a chosen date forward; included in 1099-INT income
+
+**Other**
+- Times are shown in the company's time zone (Settings; default US Eastern) instead of UTC; TMO timestamps are imported as local time
+- The compose file sets `TZ` (default America/New_York)
 
 ## v1.3.0 — 2026-12-10
 

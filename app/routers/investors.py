@@ -10,15 +10,16 @@ from ..models import Distribution, Investor
 from ..security import encrypt
 from ..services import ach, bank
 from ..services.common import audit, get_settings
-from ..services.parties import party_ctx
 
 router = APIRouter(prefix="/investors")
 ZERO = Decimal("0.00")
 
 
 @router.get("")
-def investor_list(request: Request, db=Depends(get_db), user=Depends(current_user)):
+def investor_list(request: Request, show: str = "", db=Depends(get_db), user=Depends(current_user)):
     from sqlalchemy import func
+    from ..services import portal_auth as pa
+    from ..services.parties import needs_review
     from ..models import Loan, Participation
     invs = db.query(Investor).order_by(Investor.name).all()
     owed = dict(db.query(Distribution.investor_id, func.sum(Distribution.net))
@@ -30,8 +31,28 @@ def investor_list(request: Request, db=Depends(get_db), user=Depends(current_use
             n, total = pos.get(inv_id, (0, ZERO))
             pos[inv_id] = (n + 1, total + bal)
     rows = [{"i": i, "owed": owed.get(i.id) or ZERO, "share": pos.get(i.id, (0, ZERO))[1],
-             "loans": pos.get(i.id, (0, ZERO))[0]} for i in invs]
-    return render(request, "investors/list.html", rows=rows)
+             "loans": pos.get(i.id, (0, ZERO))[0], "status": pa.status(i)} for i in invs]
+    review = sum(1 for r in rows if needs_review(r["i"]))
+    if show == "review":
+        rows = [r for r in rows if needs_review(r["i"])]
+    elif show in ("none", "invited", "active"):
+        rows = [r for r in rows if r["status"] == show or (show == "none" and r["status"] == "expired")]
+    return render(request, "investors/list.html", rows=rows, show=show, review=review)
+
+
+@router.post("/invite")
+async def bulk_invite(request: Request, db=Depends(get_db), user=Depends(current_user)):
+    from ..services import portal_auth as pa
+    f = await request.form()
+    ids = [int(k[4:]) for k in f.keys() if k.startswith("sel_")]
+    people = db.query(Investor).filter(Investor.id.in_(ids)).all() if ids else []
+    n, count = pa.bulk_invite(db, pa.INVESTOR, people, user.email)
+    db.commit()
+    if not n:
+        flash(request, "Nobody to invite — the people you picked have no email address or already have access", "warn")
+        return redirect("/investors?show=none")
+    flash(request, f"Sending {count} portal invite{'s' if count != 1 else ''}")
+    return redirect(f"/notifications/{n.id}")
 
 
 @router.get("/new")
@@ -230,28 +251,31 @@ async def save_investor_statement(request: Request, iid: int, db=Depends(get_db)
 
 @router.post("/{iid}/portal")
 async def investor_portal_access(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
-    from .. import config
-    from ..security import hash_password, token
     i = db.get(Investor, iid)
     f = await request.form()
     action = f.get("action")
-    if action == "invite":
+    from ..services import portal_auth as pa
+    if action in ("invite", "reset"):
         if not i.email:
             flash(request, "Add an email address first", "err")
-            return redirect(f"/investors/{iid}")
-        i.portal_invite_token = token()
-        link = config.portal_url(f"/invite/{i.portal_invite_token}").replace("/portal/", "/investor/")
-        from ..services import email_templates as et
-        ok, err = et.send_system(db, "investor_portal_invite", i.email,
-                                 {**party_ctx(i), "invite_link": link})
-        flash(request, "Invite emailed" if ok else f"Email not sent ({err}). Share this link manually: {link}",
-              "ok" if ok else "warn")
-    elif action == "password" and f.get("password"):
-        i.portal_password_hash = hash_password(f["password"])
-        flash(request, "Portal password set")
+            return redirect(f"/investors/{i.id}")
+        if action == "invite":
+            ok, err, link = pa.send_invite(db, pa.INVESTOR, i)
+        else:
+            from ..services import email_templates as et
+            from ..services.parties import party_ctx
+            link = pa.issue_link(db, pa.INVESTOR, [i], "reset")
+            ok, err = et.send_system(db, pa.INVESTOR.reset_template, i.email,
+                                     {**party_ctx(i), "reset_link": link, "expires_minutes": pa.RESET_HOURS * 60,
+                                      "account_count": 1})
+        what = "Invite" if action == "invite" else "Password reset link"
+        flash(request, f"{what} emailed to {i.email}" if ok else
+              f"Email not sent ({err}). Give them this link yourself — it works once and expires "
+              f"{'in 7 days' if action == 'invite' else 'in 1 hour'}: {link}", "ok" if ok else "warn")
     elif action == "disable":
         i.portal_password_hash = i.portal_invite_token = ""
-        flash(request, "Portal access disabled")
+        i.portal_token_expires = None
+        flash(request, "Portal access removed — they're signed out right away")
     audit(db, user.email, f"investor.portal_{action}", "investor", iid)
     db.commit()
     return redirect(f"/investors/{iid}")

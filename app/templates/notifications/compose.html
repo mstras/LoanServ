@@ -11,7 +11,7 @@
 <div class="row"><div class="field"><label>Start from a template</label><select onchange="location='/notifications/new?audience={{ audience }}&to={{ to }}&template='+this.value"><option value="0">Blank message</option>{% for x in templates %}<option value="{{ x.id }}" {{ 'selected' if t and x.id == t.id }}>{{ x.name }}</option>{% endfor %}</select></div>
 <div class="field" style="flex:0;white-space:nowrap"><label>&nbsp;</label><a class="btn secondary sm" href="/notifications/templates?tab=custom">Manage templates</a></div></div>
 <div class="field"><label>Subject</label><input name="subject" required value="{{ t.subject if t }}"></div>
-<div class="field"><label>Message</label><textarea name="body" required style="min-height:260px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">{{ t.body if t else 'Hello {{ name }},\n\n\n\n{{ company_name }}\n{{ company_phone }}' }}</textarea></div>
+<div class="field"><label>Message</label><textarea name="body" required style="min-height:260px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">{{ t.body if t else 'Hello {{ first_name }},\n\n\n\n{{ company_name }}\n{{ company_phone }}' }}</textarea></div>
 {% include "notifications/_fields.html" %}
 <div class="row"><div class="field"><label>Attachment (optional, sent to everyone)</label><input type="file" name="attachment"></div>
 <div class="field"><label>&nbsp;</label><label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="show_in_portal" value="1" checked> Also show in the {{ audience }} portal</label></div></div>

@@ -1,0 +1,2 @@
+{% extends "portal/base.html" %}{% block content %}<div class="center card"><h1>Choose an account</h1><p class="sub">Your email has access to more than one account. You can switch at any time from the top of the page.</p>
+{% for p in people %}<a class="btn {{ 'secondary' if p.id != current }}" style="display:block;margin-bottom:8px;text-align:left" href="{{ kind.prefix }}/switch/{{ p.id }}">{{ p.name }}</a>{% endfor %}</div>{% endblock %}

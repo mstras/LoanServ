@@ -1,3 +1,7 @@
+import os
+from contextvars import ContextVar
+from datetime import timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -27,10 +31,31 @@ def pct(v, places=3):
     return f"{s}%"
 
 
+display_tz: ContextVar[str | None] = ContextVar("display_tz", default=None)
+
+
+def local_zone() -> ZoneInfo:
+    """The company's time zone for showing timestamps (Settings), else TZ, else US Eastern."""
+    for name in (display_tz.get(), os.environ.get("TZ"), "America/New_York"):
+        try:
+            if name:
+                return ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+    return ZoneInfo("UTC")
+
+
+def to_local(v: datetime) -> datetime:
+    """Stored timestamps are UTC without a zone; convert for display."""
+    return (v.replace(tzinfo=timezone.utc) if v.tzinfo is None else v).astimezone(local_zone()).replace(tzinfo=None)
+
+
 def fdate(v, fmt="%m/%d/%Y"):
     if not v:
         return ""
-    if isinstance(v, (date, datetime)):
+    if isinstance(v, datetime):
+        return to_local(v).strftime(fmt)
+    if isinstance(v, date):
         return v.strftime(fmt)
     return str(v)
 
@@ -41,6 +66,7 @@ env.filters["pct"] = pct
 env.filters["d"] = fdate
 env.filters["prevday"] = lambda v: (v - timedelta(days=1)) if v else v
 env.globals["today"] = date.today
+env.globals["now_utc"] = lambda: datetime.now(timezone.utc).replace(tzinfo=None)
 from . import __version__  # noqa: E402
 env.globals["version"] = __version__
 from .services.parties import ENTITY_TYPES, SUFFIXES, US_STATES  # noqa: E402
@@ -54,6 +80,8 @@ def render_string(name: str, **ctx) -> str:
 def render_pdf(name: str, **ctx) -> bytes:
     from weasyprint import HTML  # imported lazily: heavy
 
+    if ctx.get("s") and ctx["s"].get("timezone"):
+        display_tz.set(ctx["s"]["timezone"])
     if "brand" not in ctx:
         from .db import current_company
         from .services import branding

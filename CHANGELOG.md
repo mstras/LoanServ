@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-10
 
 **Security & data integrity hardening** (from an independent code review)
 - Each company's data is isolated more strictly: file paths, uploads and the TMO imports folder are per company (`/data/files/<short-name>/imports`); portals return "not found" when turned off; many pages now check the record exists before acting

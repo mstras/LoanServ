@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+import re
 
 from sqlalchemy import func
 
@@ -56,7 +57,8 @@ def statement_context(db, loan: Loan, statement_date: date) -> dict:
 def generate_statement(db, loan: Loan, statement_date: date) -> Statement:
     ctx = statement_context(db, loan, statement_date)
     pdf = render_pdf("pdf/statement.html", **ctx)
-    path = _storage("statements", loan.loan_number, f"{loan.loan_number}_{statement_date:%Y-%m-%d}.pdf")
+    safe_num = re.sub(r"[^A-Za-z0-9._-]", "_", loan.loan_number) or str(loan.id)
+    path = _storage("statements", safe_num, f"{safe_num}_{statement_date:%Y-%m-%d}.pdf")
     path.write_bytes(pdf)
     st = (db.query(Statement).filter(Statement.loan_id == loan.id, Statement.statement_date == statement_date).first())
     if not st:
@@ -91,7 +93,7 @@ def email_statement(db, st: Statement) -> tuple[bool, str]:
 
 
 def run_statements(db, statement_date: date, loan_ids=None, email=True) -> dict:
-    q = db.query(Loan).filter(Loan.status == "active")
+    q = db.query(Loan).filter(Loan.status == "active", Loan.frozen.is_(False))
     if loan_ids:
         q = q.filter(Loan.id.in_(loan_ids))
     res = {"generated": 0, "emailed": 0, "errors": []}

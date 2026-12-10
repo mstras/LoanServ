@@ -13,7 +13,7 @@ from pathlib import Path
 from sqlalchemy import func
 
 from .. import config
-from ..models import Distribution, FundingEvent, Investor, InvestorStatement, Loan, Participation, now
+from ..models import Distribution, FundingEvent, Investor, InvestorStatement, Loan, Participation, Transaction, now
 from ..templating import render_pdf
 from .common import get_settings
 from .investors import investor_rate
@@ -22,11 +22,28 @@ ZERO = Decimal("0.00")
 EVENT_CARRIED_CODES = ("PayDwn", "Payoff")
 
 
+def _reversed_txn_ids(db) -> set[int]:
+    return {tid for (tid,) in db.query(Transaction.id).filter(Transaction.reversed.is_(True))}
+
+
+def _loan_balance_at(db, loan: Loan, d: date) -> Decimal:
+    t = (db.query(Transaction)
+         .filter(Transaction.loan_id == loan.id, Transaction.reversed.is_(False),
+                 Transaction.type != "reversal", Transaction.effective_date <= d)
+         .order_by(Transaction.effective_date.desc(), Transaction.id.desc()).first())
+    if t:
+        return t.principal_after
+    return loan.board_principal if loan.funding_date <= d else ZERO
+
+
 def _after(db, inv_id: int, d: date):
     """Funding-event and principal movements per loan strictly after `d`."""
+    rev_ids = _reversed_txn_ids(db)
     ev = defaultdict(lambda: ZERO)
-    for loan_id, amt in (db.query(FundingEvent.loan_id, FundingEvent.amount)
-                         .filter(FundingEvent.investor_id == inv_id, FundingEvent.effective_date > d)):
+    for loan_id, amt, tid in (db.query(FundingEvent.loan_id, FundingEvent.amount, FundingEvent.transaction_id)
+                              .filter(FundingEvent.investor_id == inv_id, FundingEvent.effective_date > d)):
+        if tid is not None and tid in rev_ids:
+            continue
         ev[loan_id] += amt
     pr = defaultdict(lambda: ZERO)
     for loan_id, amt in (db.query(Distribution.loan_id, Distribution.principal)
@@ -67,21 +84,25 @@ def statement_context(db, inv: Investor, start: date, end: date) -> dict:
     ytd = (db.query(func.coalesce(func.sum(Distribution.taxable), 0))
            .filter(Distribution.investor_id == inv.id, Distribution.paid.is_(True),
                    Distribution.paid_date >= date(end.year, 1, 1), Distribution.paid_date <= end).scalar())
+    rev_ids = _reversed_txn_ids(db)
     ev = defaultdict(lambda: ZERO)
-    for loan_id, amt in (db.query(FundingEvent.loan_id, FundingEvent.amount)
-                         .filter(FundingEvent.investor_id == inv.id, FundingEvent.effective_date >= start,
-                                 FundingEvent.effective_date <= end)):
+    for loan_id, amt, tid in (db.query(FundingEvent.loan_id, FundingEvent.amount, FundingEvent.transaction_id)
+                              .filter(FundingEvent.investor_id == inv.id, FundingEvent.effective_date >= start,
+                                      FundingEvent.effective_date <= end)):
+        if tid is not None and tid in rev_ids:
+            continue
         ev[loan_id] += amt
     parts = {p.loan_id: p for p in inv.participations}
     rows = []
     for loan_id in sorted(set(opening) | set(closing) | set(ev), key=lambda i: db.get(Loan, i).loan_number):
         loan = db.get(Loan, loan_id)
         p = parts.get(loan_id)
+        loan_bal = _loan_balance_at(db, loan, end)
         rows.append({"loan": loan, "rate": investor_rate(loan, p) if p else loan.note_rate,
                      "opening": opening.get(loan_id, ZERO), "funded": ev.get(loan_id, ZERO),
                      "closing": closing.get(loan_id, ZERO),
-                     "pct": (closing.get(loan_id, ZERO) / loan.principal_balance)
-                     if loan.principal_balance and loan.status == "active" else None})
+                     "pct": (closing.get(loan_id, ZERO) / loan_bal)
+                     if loan_bal > 0 else None})
     pct_parts = [p for p in inv.participations if p.pct is not None and p.loan.status == "active"]
     return {"s": s, "inv": inv, "start": start, "end": end, "dists": dists, "totals": totals, "rows": rows,
             "opening_total": sum(opening.values(), ZERO), "closing_total": sum(closing.values(), ZERO),

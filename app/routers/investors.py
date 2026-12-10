@@ -4,8 +4,9 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
+from .. import config
 from ..db import get_db
-from ..deps import current_user, fdate, flash, redirect, render
+from ..deps import current_user, fdate, flash, redirect, render, safe_redirect_url
 from ..models import Distribution, Investor
 from ..security import encrypt
 from ..services import ach, bank
@@ -80,10 +81,13 @@ def stored_statement(sid: int, db=Depends(get_db), user=Depends(current_user)):
     from pathlib import Path
     from ..models import InvestorStatement
     st = db.get(InvestorStatement, sid)
-    if not st or not Path(st.pdf_path).exists():
+    if not st or not st.pdf_path:
         raise HTTPException(404)
-    return Response(Path(st.pdf_path).read_bytes(), media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{Path(st.pdf_path).name}"'})
+    p = Path(st.pdf_path).resolve()
+    if not p.exists() or config.company_storage().resolve() not in p.parents:
+        raise HTTPException(404)
+    return Response(p.read_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{p.name}"'})
 
 
 @router.post("/statements/{sid}/email")
@@ -91,10 +95,12 @@ def email_stored(request: Request, sid: int, db=Depends(get_db), user=Depends(cu
     from ..models import InvestorStatement
     from ..services import investor_statements as ist
     st = db.get(InvestorStatement, sid)
+    if not st:
+        raise HTTPException(404)
     ok, err = ist.email(db, st)
     db.commit()
     flash(request, "Statement emailed" if ok else f"Email failed: {err}", "ok" if ok else "err")
-    return redirect(request.headers.get("referer") or f"/investors/{st.investor_id}")
+    return redirect(safe_redirect_url(request.headers.get("referer"), f"/investors/{st.investor_id}", request))
 
 
 @router.get("/{iid}")
@@ -131,6 +137,8 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
     f = await request.form()
     iid = int(f.get("id") or 0)
     i = db.get(Investor, iid) if iid else Investor()
+    if not i:
+        raise HTTPException(404)
     for k in ("name", "email", "phone", "address1", "city", "state", "zip", "notes"):
         setattr(i, k, (f.get(k) or "").strip())
     i.send_1099 = f.get("send_1099") == "1"
@@ -168,6 +176,8 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
 @router.post("/{iid}/bank-pending")
 async def bank_pending(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
     i = db.get(Investor, iid)
+    if not i:
+        raise HTTPException(404)
     f = await request.form()
     if f.get("action") == "approve":
         bank.approve_pending(db, i, user.email)
@@ -202,6 +212,8 @@ def investor_statement(iid: int, start: str = "", end: str = "", db=Depends(get_
     """Preview for any period without saving."""
     from ..services import investor_statements as ist
     i = db.get(Investor, iid)
+    if not i:
+        raise HTTPException(404)
     ps, pe = ist.previous_month(date.today())
     return Response(ist.statement_pdf(db, i, fdate(start, ps), fdate(end, pe)), media_type="application/pdf")
 
@@ -211,6 +223,8 @@ async def save_investor_statement(request: Request, iid: int, db=Depends(get_db)
     from ..services import investor_statements as ist
     f = await request.form()
     i = db.get(Investor, iid)
+    if not i:
+        raise HTTPException(404)
     ps, pe = ist.previous_month(date.today())
     st = ist.generate(db, i, fdate(f.get("start"), ps), fdate(f.get("end"), pe), user.email)
     msg = "Statement saved"
@@ -224,9 +238,10 @@ async def save_investor_statement(request: Request, iid: int, db=Depends(get_db)
 
 @router.post("/{iid}/portal")
 async def investor_portal_access(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
-    from .. import config
     from ..security import hash_password, token
     i = db.get(Investor, iid)
+    if not i:
+        raise HTTPException(404)
     f = await request.form()
     action = f.get("action")
     if action == "invite":
@@ -256,6 +271,8 @@ def investor_1099_pdf(iid: int, year: int, db=Depends(get_db), user=Depends(curr
     from ..services.tax import investor_1099_rows
     from ..templating import render_pdf
     i = db.get(Investor, iid)
+    if not i:
+        raise HTTPException(404)
     row = next((r for r in investor_1099_rows(db, year) if r["investor"].id == iid), None)
     amount = row["interest"] if row else ZERO
     pdf = render_pdf("pdf/1099int.html", s=get_settings(db), inv=i, year=year, amount=amount)

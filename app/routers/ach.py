@@ -60,6 +60,8 @@ def batch_detail(request: Request, bid: int, db=Depends(get_db), user=Depends(cu
 @router.get("/batches/{bid}/download")
 def batch_download(bid: int, db=Depends(get_db), user=Depends(current_user)):
     b = db.get(AchBatch, bid)
+    if not b:
+        raise HTTPException(404)
     audit(db, user.email, "ach.download", "ach_batch", bid)
     db.commit()
     return Response(b.content, media_type="text/plain",
@@ -69,6 +71,8 @@ def batch_download(bid: int, db=Depends(get_db), user=Depends(current_user)):
 @router.post("/batches/{bid}/status")
 async def batch_status(request: Request, bid: int, db=Depends(get_db), user=Depends(current_user)):
     b = db.get(AchBatch, bid)
+    if not b:
+        raise HTTPException(404)
     f = await request.form()
     action = f.get("action")
     if action == "sent" and b.status == "generated":
@@ -106,10 +110,14 @@ async def batch_status(request: Request, bid: int, db=Depends(get_db), user=Depe
 @router.post("/entries/{eid}/return")
 async def entry_return(request: Request, eid: int, db=Depends(get_db), user=Depends(current_user)):
     e = db.get(AchEntry, eid)
+    if not e:
+        raise HTTPException(404)
     f = await request.form()
-    ach.return_entry(db, e, f.get("code") or "R01", user.email, charge_fee=f.get("fee") == "1")
+    code = f.get("code") or "R01"
+    ach.return_entry(db, e, code, user.email, charge_fee=f.get("fee") == "1")
     db.commit()
-    flash(request, f"Entry marked returned ({f.get('code')}); payment reversed")
+    flash(request, f"Entry marked returned ({code}); " +
+          ("distribution reset and trust entry reversed" if e.kind == "credit" else "payment reversed"))
     return redirect(f"/ach/batches/{e.batch_id}")
 
 

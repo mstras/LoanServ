@@ -22,9 +22,10 @@ def create_company(sdb, name: str, slug: str | None = None, db_key: str | None =
     base = slug or slugify(name)
     slug = base
     n = 2
-    while sdb.query(Company).filter((Company.slug == slug) | (Company.db_key == slug)).first():
+    while sdb.query(Company).filter((Company.slug == slug) | (Company.db_key == (db_key or safe_key(slug)))).first():
         slug = f"{base}-{n}"
         n += 1
+        db_key = None
     count = sdb.query(Company).count()
     comp = Company(name=name.strip(), slug=slug, db_key=db_key or safe_key(slug), color=COLORS[count % len(COLORS)])
     sdb.add(comp)

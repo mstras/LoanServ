@@ -33,7 +33,11 @@ def days360(a: date, b: date) -> int:
     if b < a:
         return -days360(b, a)
     d1, d2 = a.day, b.day
-    if d1 == 31 or (a.month == 2 and d1 == calendar.monthrange(a.year, 2)[1]):
+    a_eom_feb = a.month == 2 and d1 == calendar.monthrange(a.year, 2)[1]
+    b_eom_feb = b.month == 2 and d2 == calendar.monthrange(b.year, 2)[1]
+    if a_eom_feb and b_eom_feb:
+        d2 = 30
+    if d1 == 31 or a_eom_feb:
         d1 = 30
     if d2 == 31 and d1 >= 30:
         d2 = 30
@@ -149,8 +153,64 @@ def bill_due_for(loan: Loan, cycle_end: date) -> date:
     return add_months(date(nxt.year, nxt.month, 1), 0, loan.first_payment_date.day)
 
 
+def _load_adb_bills(loan: Loan) -> list[Bill]:
+    """Reconstruct the unpaid ADB bill queue in memory without mutating persisted loan state."""
+    from sqlalchemy.orm import object_session
+    bills: list[Bill] = []
+    last_bill_due = None
+    if loan.frozen:
+        if loan.accrued_interest and loan.accrued_interest > 0:
+            bills.append(Bill(loan.next_due_date, loan.accrued_interest, loan.accrued_interest, ZERO))
+        loan._bills = bills
+        loan._last_bill_due = last_bill_due
+        return bills
+    if loan.board_unpaid_interest and loan.board_unpaid_interest > 0:
+        bills.append(Bill(loan.board_next_due, loan.board_unpaid_interest, loan.board_unpaid_interest, ZERO))
+    sess = object_session(loan)
+    if sess is not None and loan.id is not None:
+        txns = (sess.query(Transaction)
+                .filter(Transaction.loan_id == loan.id, Transaction.reversed.is_(False),
+                        Transaction.historical.is_(False), Transaction.type.in_(("finance_charge", "payment")))
+                .order_by(Transaction.effective_date, Transaction.id).all())
+        for t in txns:
+            if t.type == "finance_charge":
+                charge = t.interest
+                due = t.due_date or bill_due_for(loan, t.effective_date)
+                principal = t.principal_after if due >= loan.maturity_date else ZERO
+                amount = charge + loan.escrow_payment + principal
+                bills.append(Bill(due, amount, charge, loan.escrow_payment, principal))
+                last_bill_due = due
+            elif t.type == "payment":
+                if t.is_payoff:
+                    bills.clear()
+                    continue
+                rem_i, rem_e, rem_p = t.interest, t.escrow, t.principal
+                while bills and (rem_i > 0 or rem_e > 0 or rem_p > 0):
+                    b = bills[0]
+                    di = min(rem_i, b.interest)
+                    b.interest -= di
+                    rem_i -= di
+                    de = min(rem_e, b.escrow)
+                    b.escrow -= de
+                    rem_e -= de
+                    dp = min(rem_p, b.principal)
+                    b.principal -= dp
+                    rem_p -= dp
+                    if b.total <= 0:
+                        bills.pop(0)
+                    else:
+                        break
+    loan._bills = bills
+    loan._last_bill_due = last_bill_due
+    return bills
+
+
 def _bills(loan: Loan) -> list:
-    return getattr(loan, "_bills", None) or []
+    if hasattr(loan, "_bills") and loan._bills is not None:
+        return loan._bills
+    if is_adb(loan):
+        return _load_adb_bills(loan)
+    return []
 
 
 @dataclass
@@ -324,6 +384,7 @@ def _reset(loan: Loan):
     loan.last_payment_amount = ZERO
     if loan.status == "paid_off":
         loan.status = "active"
+        loan.paid_off_date = None
 
 
 def _accrue_to(loan: Loan, d: date):
@@ -356,32 +417,34 @@ def _apply_payment(loan: Loan, t: Transaction):
         funds += loan.escrow_balance
         t.escrow = -loan.escrow_balance
         loan.escrow_balance = ZERO
+        avail = max(funds, ZERO)
         for key, attr in (("late_fees", "late_fee"), ("fees", "fees")):
-            amt = min(funds, q["items"][key])
+            amt = min(avail, q["items"][key])
             setattr(t, attr, getattr(t, attr) + amt)
-            funds -= amt
+            avail -= amt
         loan.unpaid_late_fees -= t.late_fee
         loan.unpaid_fees -= t.fees
-        pen = min(funds, q["items"]["prepayment_penalty"])
+        pen = min(avail, q["items"]["prepayment_penalty"])
         t.fees += pen
-        funds -= pen
-        interest = min(funds, q["items"]["interest"])
+        avail -= pen
+        interest = min(avail, q["items"]["interest"])
         t.interest = interest
-        funds -= interest
+        avail -= interest
         loan.accrued_interest = q["items"]["interest"] - interest
         if is_adb(loan):
             _accrue_to(loan, eff)
             loan.adb_accum = Decimal(0)
             loan._bills = []
         loan.accrual_from = max(loan.accrual_from, eff)
-        prin = min(funds, loan.principal_balance)
+        prin = min(avail, loan.principal_balance)
         t.principal = prin
         loan.principal_balance -= prin
-        funds -= prin
-        loan.suspense_balance = funds  # overpayment held for refund
+        avail -= prin
+        loan.suspense_balance = avail  # overpayment held for refund
         if loan.principal_balance <= 0:
             loan.accrued_interest = ZERO
             loan.status = "paid_off"
+            loan.paid_off_date = eff
     elif is_adb(loan):
         _apply_adb_payment(loan, t, funds)
         funds = loan.suspense_balance
@@ -425,6 +488,7 @@ def _apply_payment(loan: Loan, t: Transaction):
         if loan.principal_balance <= 0:
             loan.principal_balance = ZERO
             loan.status = "paid_off"
+            loan.paid_off_date = eff
 
     t.suspense = loan.suspense_balance - start_suspense
     _set_adb_next_due(loan)
@@ -479,6 +543,7 @@ def _apply_adb_payment(loan: Loan, t: Transaction, funds: Decimal):
     if loan.principal_balance <= 0 and loan.accrued_interest <= 0:
         loan.principal_balance = ZERO
         loan.status = "paid_off"
+        loan.paid_off_date = eff
 
 
 def _apply_finance_charge(loan: Loan, t: Transaction):
@@ -604,6 +669,10 @@ def post(db, loan: Loan, actor: str, **kw) -> Transaction:
 
 
 def reverse(db, loan: Loan, t: Transaction, actor: str, reason: str) -> Transaction:
+    if loan.frozen:
+        raise ValueError("This loan is an archived import and is read-only")
+    if t.loan_id != loan.id or t.reversed or t.historical or t.type == "reversal":
+        raise ValueError("This transaction cannot be reversed")
     t.reversed = True
     r = Transaction(loan_id=loan.id, type="reversal", effective_date=date.today(), amount=t.amount,
                     reversal_of_id=t.id, memo=f"Reversal of #{t.id}: {reason}", created_by=actor)
@@ -621,8 +690,6 @@ def assess_late_fees(db, loan: Loan, as_of: date, actor: str = "system") -> list
     if loan.frozen or loan.status != "active":
         return created
     if is_adb(loan):
-        if not hasattr(loan, "_bills"):
-            rebuild(db, loan)
         for b in list(_bills(loan)):
             d = b.due_date
             if d + timedelta(days=loan.grace_days) < as_of and (loan.late_fee_through is None or d > loan.late_fee_through):

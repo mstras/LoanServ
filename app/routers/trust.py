@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..db import get_db, money
-from ..deps import current_user, fdate, fdec, fint, flash, redirect, render
+from ..deps import current_user, fdate, fdec, fint, flash, redirect, render, safe_redirect_url
 from ..models import TrustAccount, TrustEntry
 from ..security import encrypt
 from ..services import trust
@@ -52,6 +52,8 @@ async def save_account(request: Request, db=Depends(get_db), user=Depends(curren
     f = await request.form()
     aid = fint(f.get("id"))
     a = db.get(TrustAccount, aid) if aid else TrustAccount()
+    if not a:
+        raise HTTPException(404)
     a.name = f.get("name") or "Trust account"
     a.bank_name = f.get("bank_name") or ""
     a.routing = (f.get("routing") or "")[:9]
@@ -98,7 +100,7 @@ async def clear_entries(request: Request, aid: int, db=Depends(get_db), user=Dep
         e.cleared_date = date.today() if mark else None
     audit(db, user.email, "trust.clear" if mark else "trust.unclear", "trust_account", aid, f"{len(ids)} entries")
     db.commit()
-    return redirect(request.headers.get("referer") or f"/trust?account={aid}")
+    return redirect(safe_redirect_url(request.headers.get("referer"), f"/trust?account={aid}", request))
 
 
 @router.post("/{aid}/statement")

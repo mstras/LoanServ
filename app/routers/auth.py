@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 
 from ..db import get_sysdb
-from ..deps import current_user, flash, redirect, render, user_companies
+from ..deps import current_user, flash, redirect, render, safe_redirect_url, user_companies
 from ..security import check_password
 from ..system_models import Company, User
 
@@ -12,7 +12,7 @@ router = APIRouter()
 
 @router.get("/login")
 def login_page(request: Request, next: str = "/"):
-    return render(request, "login.html", next=next, error="")
+    return render(request, "login.html", next=safe_redirect_url(next, "/"), error="")
 
 
 @router.post("/login")
@@ -20,9 +20,7 @@ async def login(request: Request, sdb=Depends(get_sysdb)):
     f = await request.form()
     email = (f.get("email") or "").strip().lower()
     user = sdb.query(User).filter(User.email == email).first()
-    nxt = f.get("next") or "/"
-    if not nxt.startswith("/") or nxt.startswith("//"):
-        nxt = "/"
+    nxt = safe_redirect_url(f.get("next"), "/")
     if not user or not user.active or not check_password(f.get("password") or "", user.password_hash):
         return render(request, "login.html", next=nxt, error="Invalid email or password")
     companies = user_companies(sdb, user)

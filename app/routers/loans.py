@@ -38,8 +38,6 @@ def _loan(db, loan_id) -> Loan:
     loan = db.get(Loan, loan_id)
     if not loan:
         raise HTTPException(404)
-    if not loan.frozen:
-        servicing.rebuild(db, loan)  # populate in-memory bill queue for ADB loans
     return loan
 
 
@@ -249,9 +247,13 @@ async def post_txn(request: Request, loan_id: int, db=Depends(get_db), user=Depe
             raise ValueError("Unknown transaction type")
         kw = dict(type=typ, effective_date=fdate(f.get("effective_date"), date.today()), memo=f.get("memo") or "",
                   reference=f.get("reference") or "", amount=money(fdec(f.get("amount"))))
+        if typ in ("fee", "draw", "escrow_disbursement", "suspense_refund", "late_fee") and kw["amount"] <= 0:
+            raise ValueError("Amount must be positive")
         if typ == "waiver":
             kw["late_fee"] = money(fdec(f.get("waive_late")))
             kw["fees"] = money(fdec(f.get("waive_fees")))
+            if kw["late_fee"] < 0 or kw["fees"] < 0 or (kw["late_fee"] + kw["fees"]) <= 0:
+                raise ValueError("Enter a positive amount to waive")
             kw["amount"] = kw["late_fee"] + kw["fees"]
         if typ == "adjustment":
             for k in ("principal", "interest", "escrow", "suspense", "late_fee", "fees"):
@@ -341,8 +343,13 @@ def del_escrow_item(loan_id: int, item_id: int, db=Depends(get_db), user=Depends
 async def disburse_escrow(request: Request, loan_id: int, item_id: int, db=Depends(get_db), user=Depends(current_user)):
     loan = _loan(db, loan_id)
     it = db.get(EscrowItem, item_id)
+    if not it or it.loan_id != loan.id:
+        raise HTTPException(404)
     f = await request.form()
     amt = money(fdec(f.get("amount"))) if f.get("amount") else it.amount
+    if amt <= 0:
+        flash(request, "Disbursement amount must be positive", "err")
+        return redirect(f"/loans/{loan_id}?tab=escrow")
     d = fdate(f.get("effective_date"), date.today())
     servicing.post(db, loan, user.email, type="escrow_disbursement", amount=amt, effective_date=d,
                    reference=f.get("reference") or "", memo=f"{it.kind} — {it.payee}")
@@ -365,14 +372,17 @@ async def add_ach(request: Request, loan_id: int, db=Depends(get_db), user=Depen
     if not nacha.valid_routing(routing):
         flash(request, "Routing number failed the ABA checksum", "err")
         return redirect(f"/loans/{loan_id}?tab=ach")
-    if not acct.isalnum() or len(acct) > 17:
-        flash(request, "Account number must be 1–17 letters/digits", "err")
+    if not acct.isalnum() or not 4 <= len(acct) <= 17:
+        flash(request, "Account number must be 4–17 letters/digits", "err")
         return redirect(f"/loans/{loan_id}?tab=ach")
-    a = AchAuthorization(loan_id=loan.id, account_name=f.get("account_name") or loan.borrower.name, routing=routing,
-                         account_enc=encrypt(acct), account_last4=acct[-4:], account_type=f.get("account_type") or "checking",
+    atype = f.get("account_type") if f.get("account_type") in ("checking", "savings") else "checking"
+    sec = f.get("sec_code") if f.get("sec_code") in ("PPD", "CCD", "WEB") else "PPD"
+    day = min(max(fint(f.get("draft_day"), 1), 1), 28)
+    a = AchAuthorization(loan_id=loan.id, account_name=(f.get("account_name") or loan.borrower.name)[:100], routing=routing,
+                         account_enc=encrypt(acct), account_last4=acct[-4:], account_type=atype,
                          recurring=True, amount_mode=f.get("amount_mode") or "regular",
-                         fixed_amount=money(fdec(f.get("fixed_amount"))), draft_day=fint(f.get("draft_day"), 1),
-                         sec_code=f.get("sec_code") or "PPD", authorized_via=f.get("authorized_via") or "signed form")
+                         fixed_amount=money(fdec(f.get("fixed_amount"))), draft_day=day,
+                         sec_code=sec, authorized_via=(f.get("authorized_via") or "signed form")[:100])
     db.add(a)
     audit(db, user.email, "ach.auth_add", "loan", loan.id, f"{routing} ****{acct[-4:]}")
     db.commit()
@@ -473,6 +483,8 @@ async def participation_funding(request: Request, loan_id: int, pid: int, db=Dep
     loan = _loan(db, loan_id)
     f = await request.form()
     p = db.get(Participation, pid)
+    if not p or p.loan_id != loan.id:
+        raise HTTPException(404)
     try:
         amt = fdec(f.get("amount"))
         if f.get("direction") == "return":
@@ -501,10 +513,22 @@ async def participation_funding(request: Request, loan_id: int, pid: int, db=Dep
 
 
 @router.post("/{loan_id}/participations/{pid}/delete")
-def del_participation(loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
+def del_participation(request: Request, loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
+    from ..models import Distribution
     p = db.get(Participation, pid)
     if p and p.loan_id == loan_id:
+        has_dists = db.query(Distribution).filter(
+            Distribution.loan_id == loan_id, Distribution.investor_id == p.investor_id
+        ).first()
+        if has_dists:
+            flash(request, "Cannot remove a participation with distribution history — return capital or transfer instead", "err")
+            return redirect(f"/loans/{loan_id}?tab=investors")
+        loan = p.loan
         db.delete(p)
+        db.flush()
+        db.refresh(loan)
+        if not loan.frozen:
+            servicing.rebuild(db, loan)
         audit(db, user.email, "participation.delete", "loan", loan_id, pid)
         db.commit()
     return redirect(f"/loans/{loan_id}?tab=investors")
@@ -541,15 +565,20 @@ def statement_preview(loan_id: int, db=Depends(get_db), user=Depends(current_use
 @router.get("/statements/{sid}.pdf")
 def statement_pdf(sid: int, db=Depends(get_db), user=Depends(current_user)):
     st = db.get(Statement, sid)
-    if not st:
+    if not st or not st.pdf_path:
         raise HTTPException(404)
-    return Response(Path(st.pdf_path).read_bytes(), media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{Path(st.pdf_path).name}"'})
+    p = Path(st.pdf_path).resolve()
+    if not p.exists() or config.company_storage().resolve() not in p.parents:
+        raise HTTPException(404)
+    return Response(p.read_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{p.name}"'})
 
 
 @router.post("/statements/{sid}/email")
 def statement_email(request: Request, sid: int, db=Depends(get_db), user=Depends(current_user)):
     st = db.get(Statement, sid)
+    if not st:
+        raise HTTPException(404)
     ok, err = documents.email_statement(db, st)
     db.commit()
     flash(request, "Statement emailed" if ok else f"Email failed: {err}", "ok" if ok else "err")
@@ -682,7 +711,12 @@ async def add_policy(request: Request, loan_id: int, db=Depends(get_db), user=De
     loan = _loan(db, loan_id)
     f = await request.form()
     pid = fint(f.get("policy_id"))
-    pol = db.get(InsurancePolicy, pid) if pid else InsurancePolicy(loan_id=loan.id)
+    if pid:
+        pol = db.get(InsurancePolicy, pid)
+        if not pol or pol.loan_id != loan.id:
+            raise HTTPException(404)
+    else:
+        pol = InsurancePolicy(loan_id=loan.id)
     for k in ("kind", "carrier", "policy_number", "insured_name", "agent_name", "agent_phone", "agent_email"):
         setattr(pol, k, (f.get(k) or "").strip())
     pol.coverage = fdec(f.get("coverage"))
@@ -716,6 +750,9 @@ async def add_note(request: Request, loan_id: int, db=Depends(get_db), user=Depe
     return redirect(f"/loans/{loan_id}?tab=notes")
 
 
+MAX_DOC_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
 @router.post("/{loan_id}/documents")
 async def upload_doc(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
     import re
@@ -724,12 +761,19 @@ async def upload_doc(request: Request, loan_id: int, db=Depends(get_db), user=De
     if not up or not getattr(up, "filename", ""):
         flash(request, "Choose a file", "err")
         return redirect(f"/loans/{loan_id}?tab=notes")
-    safe = re.sub(r"[^A-Za-z0-9._ -]", "_", up.filename)[:150]
+    safe = re.sub(r"[^A-Za-z0-9._ -]", "_", Path(up.filename).name)[:150]
     folder = config.company_storage() / "documents" / str(loan_id)
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / f"{date.today():%Y%m%d}_{safe}"
+    written = 0
     with open(dest, "wb") as out:
         while chunk := await up.read(1 << 20):
+            written += len(chunk)
+            if written > MAX_DOC_BYTES:
+                out.close()
+                dest.unlink(missing_ok=True)
+                flash(request, "File exceeds the 50 MB upload limit", "err")
+                return redirect(f"/loans/{loan_id}?tab=notes")
             out.write(chunk)
     db.add(Document(loan_id=loan_id, description=f.get("description") or safe, file_name=safe, path=str(dest),
                     doc_date=date.today()))
@@ -744,7 +788,7 @@ def get_doc(doc_id: int, db=Depends(get_db), user=Depends(current_user)):
     d = db.get(Document, doc_id)
     if not d or not d.path or not Path(d.path).exists():
         raise HTTPException(404, "File not available")
-    root = config.STORAGE_DIR.resolve()
+    root = config.company_storage().resolve()
     if root not in Path(d.path).resolve().parents:
         raise HTTPException(403)
     return FileResponse(d.path, filename=d.file_name)

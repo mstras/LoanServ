@@ -37,6 +37,8 @@ async def save_borrower(request: Request, db=Depends(get_db), user=Depends(curre
     f = await request.form()
     bid = int(f.get("id") or 0)
     b = db.get(Borrower, bid) if bid else Borrower()
+    if not b:
+        raise HTTPException(404)
     for k in FIELDS:
         setattr(b, k, (f.get(k) or "").strip())
     b.email_statements = f.get("email_statements") == "1"
@@ -56,6 +58,8 @@ async def save_borrower(request: Request, db=Depends(get_db), user=Depends(curre
 @router.post("/{bid}/portal")
 async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Depends(current_user)):
     b = db.get(Borrower, bid)
+    if not b:
+        raise HTTPException(404)
     f = await request.form()
     action = f.get("action")
     if action == "invite":

@@ -1,5 +1,5 @@
 import re
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,6 +13,7 @@ from ..services import notifications as nt
 from ..services.common import audit, get_settings, send_email, smtp_configured
 
 router = APIRouter(prefix="/notifications")
+MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024  # 25 MB
 
 
 def _ids(form, prefix):
@@ -78,14 +79,22 @@ async def preview(request: Request, db=Depends(get_db), user=Depends(current_use
         if up is not None and getattr(up, "filename", ""):
             folder = config.company_storage() / "notifications"
             folder.mkdir(parents=True, exist_ok=True)
-            name = re.sub(r"[^A-Za-z0-9._-]", "_", up.filename)[:120]
-            dest = folder / f"{date.today():%Y%m%d%H%M%S}_{name}"
+            name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(up.filename).name)[:120]
+            dest = folder / f"{datetime.now():%Y%m%d%H%M%S}_{name}"
+            written = 0
             with open(dest, "wb") as out:
                 while chunk := await up.read(1 << 20):
+                    written += len(chunk)
+                    if written > MAX_ATTACHMENT_BYTES:
+                        out.close()
+                        dest.unlink(missing_ok=True)
+                        raise ValueError("Attachment must be 25 MB or smaller")
                     out.write(chunk)
             attachment = str(dest)
         elif f.get("attachment_path"):
-            attachment = f.get("attachment_path")
+            cand = Path(f.get("attachment_path")).resolve()
+            if config.company_storage().resolve() in cand.parents:
+                attachment = str(cand)
     except Exception as e:  # noqa: BLE001
         flash(request, str(e), "err")
         return redirect(f"/notifications/new?audience={audience}")
@@ -103,23 +112,29 @@ async def preview(request: Request, db=Depends(get_db), user=Depends(current_use
 @router.post("/send")
 async def send(request: Request, db=Depends(get_db), user=Depends(current_user)):
     f = await request.form()
+    audience = f.get("audience") if f.get("audience") in ("borrower", "investor") else "borrower"
     keep = set(_ids(f, "r_"))
     recips, desc = _audience(db, f)
     recips = [r for r in recips if (r.get("borrower") or r.get("investor")).id in keep]
     if not recips:
         flash(request, "No recipients selected", "err")
-        return redirect(f"/notifications/new?audience={f.get('audience')}")
+        return redirect(f"/notifications/new?audience={audience}")
     attachment = f.get("attachment_path") or ""
-    if attachment and config.STORAGE_DIR.resolve() not in Path(attachment).resolve().parents:
+    if attachment and config.company_storage().resolve() not in Path(attachment).resolve().parents:
         attachment = ""
-    n = nt.create(db, kind="mass", audience=f.get("audience"), subject=f.get("subject"), body=f.get("body"),
-                  recipients=recips, actor=user.email, audience_desc=desc, attachment_path=attachment,
-                  show_in_portal=f.get("show_in_portal") == "1")
+    try:
+        n = nt.create(db, kind="mass", audience=audience, subject=f.get("subject") or "", body=f.get("body") or "",
+                      recipients=recips, actor=user.email, audience_desc=desc, attachment_path=attachment,
+                      show_in_portal=f.get("show_in_portal") == "1")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, str(e), "err")
+        return redirect(f"/notifications/new?audience={audience}")
     if f.get("save_template") == "1" and f.get("template_name"):
-        db.add(NotificationTemplate(name=f.get("template_name")[:200], audience=f.get("audience"),
-                                    subject=f.get("subject"), body=f.get("body")))
+        db.add(NotificationTemplate(name=f.get("template_name")[:200], audience=audience,
+                                    subject=f.get("subject") or "", body=f.get("body") or ""))
     nt.start(db, n)
-    flash(request, f"Sending to {len(recips)} {f.get('audience')}s")
+    flash(request, f"Sending to {len(recips)} {audience}s")
     return redirect(f"/notifications/{n.id}")
 
 
@@ -280,6 +295,8 @@ def detail(request: Request, nid: int, db=Depends(get_db), user=Depends(current_
 @router.post("/{nid}/retry")
 def retry(request: Request, nid: int, db=Depends(get_db), user=Depends(current_user)):
     n = db.get(Notification, nid)
+    if not n:
+        raise HTTPException(404)
     n.status = "sending"
     nt.start(db, n)
     flash(request, "Retrying failed deliveries")

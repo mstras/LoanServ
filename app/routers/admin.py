@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 
 from ..companies import create_company
-from ..db import company_session, get_sysdb
+from ..db import company_session, current_company, get_sysdb
 from ..deps import flash, redirect, render, superadmin_only
 from ..security import hash_password
 from ..system_models import ROLES, Company, Membership, User
@@ -15,6 +15,7 @@ router = APIRouter(prefix="/admin")
 
 def _stats(comp: Company) -> dict:
     from ..models import Investor, Loan
+    prev = current_company.get()
     db = company_session(comp.db_key, comp.slug)
     try:
         active = db.query(func.count(Loan.id)).filter(Loan.status == "active").scalar() or 0
@@ -24,6 +25,7 @@ def _stats(comp: Company) -> dict:
         return {"active": active, "upb": upb, "total": total, "investors": investors}
     finally:
         db.close()
+        current_company.set(prev)
 
 
 @router.get("/companies")
@@ -43,6 +45,8 @@ async def save_company(request: Request, sdb=Depends(get_sysdb), user=Depends(su
         return redirect("/admin/companies")
     if cid:
         comp = sdb.get(Company, cid)
+        if not comp:
+            raise HTTPException(404)
         comp.name = name
         comp.active = f.get("active") == "1"
         comp.color = f.get("color") or comp.color

@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, Money, Rate
@@ -307,6 +307,7 @@ class Investor(Base):
 
 class Participation(Base):
     __tablename__ = "participations"
+    __table_args__ = (UniqueConstraint("loan_id", "investor_id", name="uq_participation_loan_investor"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"))
     investor_id: Mapped[int] = mapped_column(ForeignKey("investors.id"))

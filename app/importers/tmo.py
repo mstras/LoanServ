@@ -16,6 +16,7 @@ import io
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -25,14 +26,15 @@ from sqlalchemy import delete, insert, select
 
 from .. import config
 from ..db import money
-from ..models import (AchAuthorization, AchBatch, BillingCycle, Borrower, Distribution, Document, FundingEvent,
-                      ImportRun, InsurancePolicy, Investor, Loan, LoanNote, Participation, Property,
-                      Transaction, TrustAccount, TrustEntry, now)
+from ..models import (AchAuthorization, AchBatch, AchEntry, BillingCycle, Borrower, BudgetLine, Distribution, Document,
+                      DrawAllocation, DrawRequest, EscrowItem, FundingEvent, ImportRun, InsurancePolicy, Investor,
+                      InvestorStatement, Loan, LoanNote, NotificationRecipient, Participation, Property, ServiceRequest,
+                      Statement, Transaction, TrustAccount, TrustEntry, now)
 from ..security import encrypt
 from ..services import servicing
 
 ZERO = Decimal("0.00")
-csv.field_size_limit(sys.maxsize)
+csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
 
 PAY_METHOD = {0: "", 1: "cash", 2: "check", 5: "other", 6: "wire", 7: "ach"}
 DRAW_KIND = {0: "fund", 1: "paydown", 2: "transfer", 3: "adjust"}
@@ -60,12 +62,23 @@ def tables(path: Path) -> list[str]:
 
 
 def rows(path: Path, table: str):
-    proc = subprocess.Popen(["mdb-export", "-D", "%Y-%m-%d %H:%M:%S", "-T", "%Y-%m-%d %H:%M:%S",
-                             str(path), table], stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE)
-    reader = csv.DictReader(io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="replace", newline=""))
-    yield from reader
-    proc.wait()
+    with tempfile.TemporaryFile() as err_file:
+        proc = subprocess.Popen(
+            ["mdb-export", "-D", "%Y-%m-%d %H:%M:%S", "-T", "%Y-%m-%d %H:%M:%S", str(path), table],
+            stdout=subprocess.PIPE, stderr=err_file,
+        )
+        try:
+            reader = csv.DictReader(io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="replace", newline=""))
+            yield from reader
+            rc = proc.wait()
+        except BaseException:
+            proc.terminate()
+            proc.wait()
+            raise
+        if rc != 0:
+            err_file.seek(0)
+            msg = err_file.read(2000).decode("utf-8", errors="replace").strip()
+            raise TmoImportError(f"mdb-export failed for table '{table}' (exit {rc}): {msg}")
 
 
 def S(v) -> str:
@@ -169,9 +182,13 @@ class Importer:
         self.log("Removing previous TMO import…")
         db = self.db
         loan_ids = [i for (i,) in db.execute(select(Loan.id).where(Loan.source == "tmo"))]
-        for model in (Distribution, FundingEvent, BillingCycle, Property, InsurancePolicy, LoanNote, Document,
-                      Participation, AchAuthorization):
-            if loan_ids and hasattr(model, "loan_id"):
+        if loan_ids:
+            draw_ids = [i for (i,) in db.execute(select(DrawRequest.id).where(DrawRequest.loan_id.in_(loan_ids)))]
+            if draw_ids:
+                db.execute(delete(DrawAllocation).where(DrawAllocation.draw_id.in_(draw_ids)))
+            for model in (Distribution, FundingEvent, BillingCycle, Property, InsurancePolicy, LoanNote, Document,
+                          Participation, AchEntry, AchAuthorization, Statement, EscrowItem, DrawRequest, BudgetLine,
+                          ServiceRequest):
                 db.execute(delete(model).where(model.loan_id.in_(loan_ids)))
         db.execute(delete(Distribution).where(Distribution.historical.is_(True)))
         db.execute(delete(Document).where(Document.source == "tmo"))
@@ -182,9 +199,20 @@ class Importer:
         db.execute(delete(AchBatch).where(AchBatch.created_by == "tmo-import"))
         db.execute(delete(TrustAccount).where(TrustAccount.external_id != "",
                                               ~TrustAccount.id.in_(select(TrustEntry.account_id))))
-        db.execute(delete(Investor).where(Investor.external_id != "",
-                                          ~Investor.id.in_(select(Participation.investor_id))))
-        db.execute(delete(Borrower).where(Borrower.external_id != "", ~Borrower.id.in_(select(Loan.borrower_id))))
+        orphan_inv_ids = [i for (i,) in db.execute(select(Investor.id).where(
+            Investor.external_id != "", ~Investor.id.in_(select(Participation.investor_id))))]
+        if orphan_inv_ids:
+            db.execute(delete(InvestorStatement).where(InvestorStatement.investor_id.in_(orphan_inv_ids)))
+            db.execute(delete(NotificationRecipient).where(NotificationRecipient.investor_id.in_(orphan_inv_ids)))
+            db.execute(delete(ServiceRequest).where(ServiceRequest.investor_id.in_(orphan_inv_ids)))
+            db.execute(delete(AchEntry).where(AchEntry.investor_id.in_(orphan_inv_ids)))
+            db.execute(delete(Investor).where(Investor.id.in_(orphan_inv_ids)))
+        orphan_bor_ids = [i for (i,) in db.execute(select(Borrower.id).where(
+            Borrower.external_id != "", ~Borrower.id.in_(select(Loan.borrower_id))))]
+        if orphan_bor_ids:
+            db.execute(delete(NotificationRecipient).where(NotificationRecipient.borrower_id.in_(orphan_bor_ids)))
+            db.execute(delete(ServiceRequest).where(ServiceRequest.borrower_id.in_(orphan_bor_ids)))
+            db.execute(delete(Borrower).where(Borrower.id.in_(orphan_bor_ids)))
         db.flush()
 
     # ---------------------------------------------------------------
@@ -519,16 +547,17 @@ class Importer:
     def attachments(self):
         if "APP Attachments" not in self.names:
             return
-        folder = config.company_storage() / "tmo_attachments"
+        folder = (config.company_storage() / "tmo_attachments").resolve()
         items = []
         for r in rows(self.path, "APP Attachments"):
             lid, iid = self.loan_ids.get(r["OwnerRecID"]), self.inv_ids.get(r["OwnerRecID"])
             if not lid and not iid:
                 continue
-            fn = S(r["FileName"])
-            f = folder / fn
+            fn = Path(S(r["FileName"]).replace("\\", "/")).name
+            f = (folder / fn).resolve() if fn else None
+            valid = bool(f and folder in f.parents and f.exists())
             items.append(dict(loan_id=lid, investor_id=iid, description=S(r["Description"])[:300], file_name=fn[:300],
-                              path=str(f) if fn and f.exists() else "", doc_date=D(r["SysCreatedDate"]), source="tmo",
+                              path=str(f) if valid else "", doc_date=D(r["SysCreatedDate"]), source="tmo",
                               created_at=DT(r["SysCreatedDate"]) or now()))
         self.bulk(Document, items, "documents")
         found = sum(1 for i in items if i["path"])
@@ -603,7 +632,7 @@ def run_import(db, path, actor="tmo-import", replace=False, log=print) -> dict:
 
 
 def log_path(run_id: int, slug: str = "") -> Path:
-    return config.DATA_DIR / "imports" / f"import_{slug or 'default'}_{run_id}.log"
+    return config.STORAGE_DIR / (slug or "default") / "imports" / f"import_{run_id}.log"
 
 
 def run_import_job(run_id: int, path: str, actor: str, replace: bool, db_key: str, slug: str):

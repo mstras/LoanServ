@@ -77,6 +77,7 @@ def invite(request: Request, tok: str, db=Depends(get_db)):
 
 @router.post("/invite/{tok}")
 async def accept_invite(request: Request, tok: str, db=Depends(get_db)):
+    _enabled(db)
     inv = db.query(Investor).filter(Investor.portal_invite_token == tok).first() if len(tok) > 20 else None
     if not inv:
         raise HTTPException(404)
@@ -241,7 +242,11 @@ def cancel_request(request: Request, rid: int, db=Depends(get_db), inv=Depends(p
     r = db.get(ServiceRequest, rid)
     if not r or r.investor_id != inv.id:
         raise HTTPException(404)
-    rq.cancel(db, r, f"investor portal:{inv.email}")
-    db.commit()
-    flash(request, "Request cancelled")
+    try:
+        rq.cancel(db, r, f"investor portal:{inv.email}")
+        db.commit()
+        flash(request, "Request cancelled")
+    except ValueError as e:
+        db.rollback()
+        flash(request, str(e), "err")
     return redirect("/investor#requests")

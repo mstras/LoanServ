@@ -122,6 +122,8 @@ async def update(request: Request, rid: int, db=Depends(get_db), user=Depends(cu
             from ..models import now
             r.handled_at = now()
         elif action == "reopen" and not r.is_open:
+            if r.status == "completed" and r.kind == "capital_return" and r.result_amount:
+                raise ValueError("Completed capital return requests cannot be reopened")
             r.status = "in_progress"
         db.commit()
         flash(request, "Request updated")

@@ -1,3 +1,5 @@
+<img src="app/static/icons/mark.svg" width="64" height="64" alt="LoanServ logo">
+
 # LoanServ
 
 Self-hosted loan servicing for private lenders: payments, monthly daily-balance billing, statements, draws, multi-investor funding, trust accounting, escrow, 1099s and NACHA ACH files, with a direct importer for The Mortgage Office (.TMO) databases. One Docker container (FastAPI). It stores data in SQLite, or in Postgres if you set `DATABASE_URL`.
@@ -107,6 +109,8 @@ That's all: Docker creates the `loanserv-data` and `loanserv-db` volumes, and Lo
 Optional configuration — copy [`.env.example`](.env.example) to `.env` next to `docker-compose.yml` to set the admin login used on first start, the port (`LOANSERV_PORT`), the time zone (`TZ`, default `America/New_York` — business dates and the nightly jobs follow it; each company can also choose how times are shown in Settings), `BASE_URL` for portal links, SMTP for email, `SECURE_COOKIES=true` when serving over HTTPS behind a reverse proxy, and `LOANSERV_UPDATE_CHECK=false` to stop the sidebar from checking GitHub for new releases. Then fill in **Settings → Company** and **Settings → NACHA** from your bank's ACH origination setup sheet.
 
 Prefer SQLite? Remove the `db` service, the `DATABASE_URL` line and `depends_on` from the compose file; data then lives entirely in the `loanserv-data` volume.
+
+**Install as an app:** LoanServ is a progressive web app. In Chrome or Edge use *Install* in the address bar; on iPhone or iPad use *Share → Add to Home Screen*; on Android use *Add to Home screen*. Staff get the LoanServ app; borrowers and investors who install from their portal get an app that opens their company's portal. Installing needs HTTPS (or `localhost`). Pages and account data are never stored on the device: without a connection the app shows an "offline" page.
 
 **Backups:** back up both volumes (for example `docker run --rm -v loanserv_loanserv-data:/d -v "$PWD":/b alpine tar czf /b/loanserv-data.tgz -C /d .`, and `pg_dump` for the database). The data volume holds the generated secret key that encrypts stored bank and tax ID numbers — without it they can't be decrypted. To manage the key yourself, set `SECRET_KEY` / `ENCRYPTION_KEY` in `.env`.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New LoanServ logo, used in the sidebar, on the staff sign-in page, as the browser tab icon and in the README
+- Install LoanServ as an app on desktop, iPhone/iPad and Android (progressive web app): staff install the LoanServ app, and borrowers and investors install an app that opens their company's portal. Pages and data are never stored on the device; there's an offline page when the connection drops
 - "Update available" in the sidebar, just above the version number, when a newer LoanServ release is published on GitHub (links to its release notes). Checked in the background every 6 hours; turn off with `LOANSERV_UPDATE_CHECK=false`
 
 ## 1.4.0 — 2026-12-10

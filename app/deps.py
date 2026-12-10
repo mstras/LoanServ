@@ -142,6 +142,14 @@ def _branding(request: Request) -> dict:
     return branding.context(None, None)
 
 
+def _pwa_manifest(request: Request) -> str:
+    from .routers.pwa import manifest_url
+    path = request.url.path
+    key = "investor_company" if path.startswith("/investor") else "portal_company"
+    slug = request.query_params.get("c") or request.session.get(key) or current_company.get()
+    return manifest_url(path, slug)
+
+
 def _set_display_tz(request: Request):
     db = getattr(request.state, "db", None)
     if db is None:
@@ -158,6 +166,9 @@ def render(request: Request, name: str, **ctx):
     msgs = request.session.pop("flash", [])
     ctx.setdefault("open_requests", _open_requests(request))
     ctx.setdefault("brand", _branding(request))
+    ctx.setdefault("pwa_manifest", _pwa_manifest(request))
+    if ctx["pwa_manifest"] != "/manifest.webmanifest":
+        ctx.setdefault("pwa_title", (ctx.get("s") or {}).get("company_name") or "Portal")
     _set_display_tz(request)
     return templates.TemplateResponse(request, name, {"flashes": msgs, "user": getattr(request.state, "user", None),
                                                       "company": getattr(request.state, "company", None),

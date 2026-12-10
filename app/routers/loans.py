@@ -342,9 +342,15 @@ async def save_payoff(request: Request, loan_id: int, db=Depends(get_db), user=D
     loan_docs.set_sharing(doc, f.get("share_borrower") == "1", f.get("share_investors") == "1")
     db.add(doc)
     audit(db, user.email, "document.upload", "loan", loan.id, f"{name} (payoff statement; {loan_docs.sharing_text(doc)})")
+    note = ""
+    if (doc.share_borrower or doc.share_investors) and f.get("notify") == "1":
+        res = loan_docs.notify(db, loan, [doc], doc.share_borrower, doc.share_investors)
+        audit(db, user.email, "document.notify", "loan", loan.id, loan_docs.notify_text(res) or "nobody to email")
+        note = loan_docs.notify_text(res)
     db.commit()
     flash(request, "Payoff statement saved to the loan's documents"
-                   + (f" and {loan_docs.sharing_text(doc)}" if doc.share_borrower or doc.share_investors else ""))
+                   + (f" and {loan_docs.sharing_text(doc)}" if doc.share_borrower or doc.share_investors else "")
+                   + (f" — {note}" if note else ""))
     return redirect(f"/loans/{loan.id}?tab=documents")
 
 
@@ -809,7 +815,7 @@ async def upload_docs(request: Request, loan_id: int, db=Depends(get_db), user=D
     when = fdate(f.get("doc_date"), date.today())
     typed = (f.get("description") or "").strip()[:300]
     share_b, share_i = f.get("share_borrower") == "1", f.get("share_investors") == "1"
-    saved, too_big, cats = [], [], set()
+    saved, too_big, cats, new_docs = [], [], set(), []
     for up in files:
         name = loan_docs.safe_name(up.filename)
         dest = loan_docs.new_path(loan.id, name)
@@ -831,16 +837,22 @@ async def upload_docs(request: Request, loan_id: int, db=Depends(get_db), user=D
                        category=category, size=written, uploaded_by=user.email)
         loan_docs.set_sharing(doc, share_b, share_i)
         db.add(doc)
+        new_docs.append(doc)
         audit(db, user.email, "document.upload", "loan", loan.id,
               f"{name} ({loan_docs.label(category)}; {loan_docs.sharing_text(doc)})")
         saved.append(name)
         cats.add(category)
+    note = ""
+    if new_docs and (share_b or share_i) and f.get("notify") == "1":
+        res = loan_docs.notify(db, loan, new_docs, share_b, share_i)
+        audit(db, user.email, "document.notify", "loan", loan.id, loan_docs.notify_text(res) or "nobody to email")
+        note = loan_docs.notify_text(res)
     db.commit()
     if saved:
         where = f" to {loan_docs.label(next(iter(cats)))}" if len(cats) == 1 and cats != {"other"} else ""
         shared = " and ".join(w for w, on in (("the borrower", share_b), ("investors", share_i)) if on)
         flash(request, f"Uploaded {len(saved)} file{'s' if len(saved) != 1 else ''}{where}"
-                       + (f", shared with {shared}" if shared else ""))
+                       + (f", shared with {shared}" if shared else "") + (f" — {note}" if note else ""))
     if too_big:
         flash(request, f"Skipped (over {loan_docs.MAX_BYTES // 1024 // 1024} MB): {', '.join(too_big)}", "err")
     return redirect(back)
@@ -867,12 +879,19 @@ async def edit_doc(request: Request, doc_id: int, db=Depends(get_db), user=Depen
     if f.get("category") in loan_docs.LABELS:
         d.category = f["category"]
     d.doc_date = fdate(f.get("doc_date"), d.doc_date or date.today())
+    was_b, was_i = bool(d.share_borrower), bool(d.share_investors)
+    note = ""
     if loan_docs.set_sharing(d, f.get("share_borrower") == "1", f.get("share_investors") == "1"):
         audit(db, user.email, "document.share", "loan", d.loan_id, f"{d.file_name}: {loan_docs.sharing_text(d)}")
+        new_b, new_i = d.share_borrower and not was_b, d.share_investors and not was_i
+        if (new_b or new_i) and f.get("notify") == "1":
+            res = loan_docs.notify(db, db.get(Loan, d.loan_id), [d], new_b, new_i)
+            audit(db, user.email, "document.notify", "loan", d.loan_id, loan_docs.notify_text(res) or "nobody to email")
+            note = loan_docs.notify_text(res)
     audit(db, user.email, "document.edit", "loan", d.loan_id, f"{d.file_name}: {d.description} "
                                                               f"({loan_docs.label(d.category)})")
     db.commit()
-    flash(request, "Document updated")
+    flash(request, "Document updated" + (f" — {note}" if note else ""))
     return redirect(f"/loans/{d.loan_id}?tab=documents")
 
 

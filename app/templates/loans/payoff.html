@@ -18,5 +18,7 @@
 <h3 style="margin-top:0">Keep this payoff statement</h3>
 <p class="small muted" style="margin-top:0">Saves the PDF for a {{ on|d }} payoff to the loan's Documents tab.</p>
 <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><label><input type="checkbox" name="share_borrower" value="1"> Show it in the borrower portal</label><label><input type="checkbox" name="share_investors" value="1"> Show it to investors in this loan</label>
-<button class="btn secondary">Save to loan documents</button></div></form>{% endif %}
+<label class="notifybox" hidden><input type="checkbox" name="notify" value="1" checked> Email them that it's ready</label>
+<button class="btn secondary">Save to loan documents</button></div></form>
+<script>(function(){var f=document.querySelector("form[action$='/payoff/save']");if(!f)return;function nb(){var on=!!f.querySelector("input[name^=share_]:checked");f.querySelector(".notifybox").hidden=!on}f.addEventListener("change",nb);nb()})()</script>{% endif %}
 {% endblock %}

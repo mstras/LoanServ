@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-10
 
 **Loan documents**
 - New **Documents** tab on each loan (notes moved to their own **Notes** tab), with a count on the tab
@@ -13,6 +13,7 @@
 - Each loan document can be shown in the **borrower portal** and/or to the **investors in that loan** — chosen when uploading or later under Edit; shared documents carry a badge and a "Shared in portals" filter
 - The borrower portal gets a **Documents** section and the investor portal a **Loan documents** section; people only ever see documents shared from their own loans, and stop seeing them as soon as sharing is turned off. Portal views and downloads are in the audit log
 - **Save to loan documents** on the payoff quote page keeps the payoff statement PDF on the loan, optionally shared with the borrower right away
+- **Email them that it's ready**: when sharing, tick it to email the borrower and/or each investor in the loan — one email per person listing the documents, with a link to their portal (files are never attached). Only people who can sign in to that portal are emailed; anyone without a portal account yet is named on screen. Re-saving an already shared document doesn't email again. Two new editable templates: *Document shared with borrower* and *Document shared with investor*
 
 ## 1.5.1 — 2026-12-10
 

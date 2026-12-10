@@ -276,3 +276,82 @@ def test_portal_off_hides_investor_documents(env):
     assert i.get(f"/investor/documents/{d.id}").status_code == 404
     page = staff.get(f"/loans/{lid}?tab=documents").text
     assert "the investor portal is off" in page
+
+
+# ------------------------------------------------------------------ "email them that it's ready"
+@pytest.fixture
+def outbox(monkeypatch):
+    from app.services import email_templates as et
+    sent = []
+
+    def fake(db, to, subject, body, kind, loan_id=None, attachments=None, html=None):
+        sent.append({"to": to, "subject": subject, "body": body, "kind": kind, "attachments": attachments})
+        return True, ""
+    monkeypatch.setattr(et, "send_email", fake)
+    return sent
+
+
+def test_email_when_shared(env, outbox):
+    staff, slug, key, tag, lid = env
+    owner, other, inv, outsider = _portal_people(key, slug, lid, tag)
+    from app.models import Investor, Participation
+    db = company_session(key, slug)
+    no_account = Investor(name="No Portal Yet", email=f"np-{tag}@example.com")
+    db.add(no_account)
+    db.flush()
+    db.add(Participation(loan_id=lid, investor_id=no_account.id, balance="10000"))
+    db.commit()
+    db.close()
+    # not ticked: no email
+    staff.post(f"/loans/{lid}/documents", data={"share_borrower": "1"},
+               files={"files": ("Recorded Deed of Trust.pdf", PDF, "application/pdf")})
+    assert outbox == []
+    # borrower, ticked
+    r = staff.post(f"/loans/{lid}/documents", data={"share_borrower": "1", "notify": "1", "category": "payoff"},
+                   files={"files": ("Release of lien.pdf", PDF, "application/pdf")})
+    assert "emailed 1 person" in r.text
+    (m,) = outbox
+    assert m["to"] == owner and m["kind"] == "document_shared" and m["attachments"] is None
+    assert "A new document for loan" in m["subject"] and "Release of lien (Payoff & release)" in m["body"]
+    assert "/portal?c=" in m["body"] and "Recorded Deed" not in m["body"]
+    outbox.clear()
+    # two files to investors: one email each, both files listed; no portal account -> skipped, outsider never
+    r = staff.post(f"/loans/{lid}/documents", data={"share_investors": "1", "notify": "1"},
+                   files=[("files", ("Appraisal 2026.pdf", PDF, "application/pdf")),
+                          ("files", ("Draw 2 inspection.pdf", PDF, "application/pdf"))])
+    assert [x["to"] for x in outbox] == [inv]
+    assert outbox[0]["subject"].startswith("New documents") and "Appraisal 2026" in outbox[0]["body"] \
+        and "Draw 2 inspection" in outbox[0]["body"] and "/investor?c=" in outbox[0]["body"]
+    assert "No Portal Yet" in r.text  # told who wasn't emailed
+    outbox.clear()
+    # editing: saving an already-shared document again emails nobody; newly sharing emails only the new audience
+    deed = [d for d in _docs(key, slug, lid) if d.file_name.startswith("Recorded")][0]
+    staff.post(f"/loans/documents/{deed.id}/edit", data={"description": deed.description, "category": "security",
+                                                         "share_borrower": "1", "notify": "1"})
+    assert outbox == []
+    staff.post(f"/loans/documents/{deed.id}/edit", data={"description": deed.description, "category": "security",
+                                                         "share_borrower": "1", "share_investors": "1", "notify": "1"})
+    assert [(x["to"], x["kind"]) for x in outbox] == [(inv, "document_shared_investor")]
+    db = company_session(key, slug)
+    assert db.query(AuditLog).filter(AuditLog.action == "document.notify").count() == 3
+    db.close()
+
+
+def test_no_email_when_the_portal_is_off(env, outbox):
+    staff, slug, key, tag, lid = env
+    _portal_people(key, slug, lid, tag)
+    db = company_session(key, slug)
+    from app.services.common import set_setting
+    set_setting(db, "portal_enabled", "0")
+    db.commit()
+    db.close()
+    staff.post(f"/loans/{lid}/payoff/save", data={"on": "2026-06-15", "share_borrower": "1", "notify": "1"})
+    assert outbox == []
+    assert len(_docs(key, slug, lid)) == 1
+
+
+def test_shared_email_templates_are_editable(env):
+    staff, slug, key, tag, lid = env
+    page = staff.get("/notifications/templates").text
+    assert "Document shared with borrower" in page and "Document shared with investor" in page
+    assert staff.get("/notifications/templates/auto/document_shared").status_code == 200

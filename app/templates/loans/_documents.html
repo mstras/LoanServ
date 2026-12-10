@@ -18,6 +18,7 @@
 <div class="docshare"><span class="small muted">Show in portals:</span>
 <label><input type="checkbox" name="share_borrower" value="1"> Borrower</label>
 <label><input type="checkbox" name="share_investors" value="1"> Investors in this loan</label>
+<label class="notifybox" hidden><input type="checkbox" name="notify" value="1" checked> Email them that it's ready</label>
 {{ portal_note() }}</div>
 </form>
 {% endif %}
@@ -47,7 +48,8 @@
 <div class="field"><label for="dt{{ d.id }}">Document date</label><input id="dt{{ d.id }}" type="date" name="doc_date" value="{{ d.doc_date.isoformat() if d.doc_date }}"></div>
 <fieldset class="docsharefs"><legend>Show in portals</legend>
 <label><input type="checkbox" name="share_borrower" value="1" {{ 'checked' if d.share_borrower }}> Borrower</label>
-<label><input type="checkbox" name="share_investors" value="1" {{ 'checked' if d.share_investors }}> Investors in this loan</label></fieldset>
+<label><input type="checkbox" name="share_investors" value="1" {{ 'checked' if d.share_investors }}> Investors in this loan</label>
+<label class="notifybox" hidden><input type="checkbox" name="notify" value="1" checked> Email anyone newly shared with</label></fieldset>
 <button class="btn sm">Save</button></form>
 <form method="post" action="/loans/documents/{{ d.id }}/delete" data-msg="Delete {{ d.file_name }}? The file is removed and this can't be undone." onsubmit="return confirm(this.dataset.msg)" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><button class="btn secondary sm danger">Delete document</button></form>
 </div></details>{% endif %}
@@ -63,5 +65,7 @@ i.addEventListener("change",show);
 ["dragenter","dragover"].forEach(function(e){z.addEventListener(e,function(ev){ev.preventDefault();z.classList.add("over")})});
 ["dragleave","drop"].forEach(function(e){z.addEventListener(e,function(ev){ev.preventDefault();z.classList.remove("over")})});
 z.addEventListener("drop",function(ev){if(ev.dataTransfer&&ev.dataTransfer.files.length){i.files=ev.dataTransfer.files;show()}});
+function nb(f){var on=false;f.querySelectorAll("input[name=share_borrower],input[name=share_investors]").forEach(function(c){if(c.checked&&!c.defaultChecked)on=true});var l=f.querySelector(".notifybox");if(l)l.hidden=!on}
+document.querySelectorAll("#docform, details.docedit form").forEach(function(f){f.addEventListener("change",function(){nb(f)});nb(f)});
 document.addEventListener("click",function(ev){document.querySelectorAll("details.docedit[open]").forEach(function(x){if(!x.contains(ev.target))x.removeAttribute("open")})});
 })();</script>{% endif %}

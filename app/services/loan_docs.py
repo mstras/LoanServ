@@ -149,3 +149,59 @@ def investor_docs(db, investor):
         return []
     return (db.query(Document).filter(Document.loan_id.in_(loan_ids), Document.share_investors.is_(True))
             .order_by(Document.doc_date.desc(), Document.id.desc()).all())
+
+
+def notify(db, loan, docs: list, borrower: bool, investors: bool) -> dict:
+    """Email the borrower and/or the loan's investors that documents were shared with them.
+
+    One email per person, listing every document. Only people who can sign in to that portal (portal on, an email
+    address and a portal password) are emailed; the files are never attached."""
+    from .. import config
+    from ..models import Participation
+    from . import email_templates as et
+    from .common import get_settings
+    from .parties import party_ctx
+    s = get_settings(db)
+    prop = loan.properties[0].address if loan.properties else ""
+    out = {"sent": 0, "failed": 0, "skipped": [], "error": ""}
+
+    def items(want):
+        return [{"description": d.description or d.file_name, "type": label(d.category) if d.category else "",
+                 "date": d.doc_date, "file_name": d.file_name} for d in docs if want(d)]
+
+    def send(key, person, link, documents):
+        if not documents:
+            return
+        if not person.email or not person.portal_password_hash:
+            out["skipped"].append(person.name)
+            return
+        ok, err = et.send_system(db, key, person.email, {**party_ctx(person), "loan_number": loan.loan_number,
+                                                         "property": prop, "documents": documents,
+                                                         "portal_link": link}, loan_id=loan.id)
+        out["sent" if ok else "failed"] += 1
+        out["error"] = out["error"] or ("" if ok else err)
+
+    if borrower and s.get("portal_enabled") == "1" and loan.borrower:
+        send("document_shared", loan.borrower, config.portal_url(), items(lambda d: d.share_borrower))
+    if investors and s.get("investor_portal_enabled") == "1":
+        link = config.portal_url("").replace("/portal", "/investor")
+        seen = set()
+        for p in db.query(Participation).filter(Participation.loan_id == loan.id):
+            inv = p.investor
+            key = (inv.email or "").lower() or f"id{inv.id}"
+            if key in seen:
+                continue
+            seen.add(key)
+            send("document_shared_investor", inv, link, items(lambda d: d.share_investors))
+    return out
+
+
+def notify_text(res: dict) -> str:
+    bits = []
+    if res["sent"]:
+        bits.append(f"emailed {res['sent']} {'person' if res['sent'] == 1 else 'people'}")
+    if res["failed"]:
+        bits.append(f"couldn't email {res['failed']} ({res['error']})")
+    if res["skipped"]:
+        bits.append("not emailed (no portal account yet): " + ", ".join(res["skipped"]))
+    return "; ".join(bits)

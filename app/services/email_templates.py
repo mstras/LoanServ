@@ -333,6 +333,40 @@ SYSTEM: dict[str, dict] = {
              "call us at {{ company_phone }}.\n\n{{ company_name }}\n",
         fields=[("code", "The 6-digit code"), ("expires_minutes", "Minutes until it expires")],
         sample=dict(code="482913", expires_minutes=10)),
+    "document_shared": dict(
+        name="Document shared with borrower", audience="borrower", setting="",
+        when="When staff share loan documents in the borrower portal and choose to email the borrower.",
+        subject="{{ 'New documents' if documents|length > 1 else 'A new document' }} for loan {{ loan_number }}",
+        body="Hello {{ first_name }},\n\nWe've added {{ 'these documents' if documents|length > 1 else 'a document' }} "
+             "for loan {{ loan_number }}{% if property %} ({{ property }}){% endif %} to your borrower portal:\n\n"
+             "{% for d in documents %}  - {{ d.description }}{{ ' (' ~ d.type ~ ')' if d.type }}\n{% endfor %}\n\n"
+             "{% if portal_link %}Sign in to view or download {{ 'them' if documents|length > 1 else 'it' }}: "
+             "{{ portal_link }}\n\n{% endif %}" + SIGN,
+        fields=[("loan_number", "Loan number"), ("property", "Property address"),
+                ("documents", "List — loop: {% for d in documents %}{{ d.description }} ({{ d.type }}){% endfor %} "
+                              "(also d.date, d.file_name)"),
+                ("portal_link", "Borrower portal link")],
+        sample=dict(loan_number="HL-2401", property="14 Birch Ln, Springfield NJ",
+                    documents=[dict(description="Recorded deed of trust", type="Deed of trust / mortgage",
+                                    date=_D(), file_name="Recorded Deed of Trust.pdf")],
+                    portal_link="https://loans.example.com/portal")),
+    "document_shared_investor": dict(
+        name="Document shared with investor", audience="investor", setting="",
+        when="When staff share loan documents with a loan's investors and choose to email them.",
+        subject="{{ 'New documents' if documents|length > 1 else 'A new document' }} for loan {{ loan_number }}",
+        body="Hello {{ first_name }},\n\nWe've added {{ 'these documents' if documents|length > 1 else 'a document' }} "
+             "for loan {{ loan_number }}{% if property %} ({{ property }}){% endif %} to your investor portal:\n\n"
+             "{% for d in documents %}  - {{ d.description }}{{ ' (' ~ d.type ~ ')' if d.type }}\n{% endfor %}\n\n"
+             "{% if portal_link %}Sign in to view or download {{ 'them' if documents|length > 1 else 'it' }}: "
+             "{{ portal_link }}\n\n{% endif %}" + SIGN,
+        fields=[("loan_number", "Loan number"), ("property", "Property address"),
+                ("documents", "List — loop: {% for d in documents %}{{ d.description }} ({{ d.type }}){% endfor %} "
+                              "(also d.date, d.file_name)"),
+                ("portal_link", "Investor portal link")],
+        sample=dict(loan_number="HL-2401", property="14 Birch Ln, Springfield NJ",
+                    documents=[dict(description="Appraisal 2026", type="Appraisal & valuation", date=_D(),
+                                    file_name="Appraisal 2026.pdf")],
+                    portal_link="https://loans.example.com/investor")),
     "investor_login_code": dict(
         name="Investor sign-in code", audience="investor", setting="investor_2fa",
         when="At sign-in to the investor portal when two-step verification is on.",

@@ -601,6 +601,9 @@ class Document(Base):
     doc_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     source: Mapped[str] = mapped_column(String(20), default="upload")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    category: Mapped[str] = mapped_column(String(40), default="")  # see services/loan_docs.CATEGORIES
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by: Mapped[str] = mapped_column(String(200), default="")
 
 
 class ImportRun(Base):

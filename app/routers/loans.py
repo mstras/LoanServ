@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
+from sqlalchemy import func
 
 from ..db import get_db, money
 from ..deps import current_user, fdate, fdec, fint, flash, fpct, redirect, render
@@ -11,7 +12,7 @@ from ..models import (AchAuthorization, BillingCycle, Borrower, Document, DrawRe
                       InsurancePolicy, Investor, Loan, LoanNote, Participation, Property, Statement, Transaction)
 from ..security import encrypt
 from .. import config
-from ..services import documents, draws, nacha, servicing
+from ..services import documents, draws, loan_docs, nacha, servicing
 from ..services.investors import investor_rate
 from ..services.boarding import board_loan
 from ..services.parties import norm_state
@@ -25,7 +26,7 @@ class ReadOnlyLoan(Exception):
 def _frozen_guard(request: Request, db=Depends(get_db)):
     """Archived TMO imports are read-only except for notes and documents."""
     lid = request.path_params.get("loan_id")
-    if request.method == "POST" and lid and not request.url.path.endswith(("/notes", "/documents")):
+    if request.method == "POST" and lid and not request.url.path.endswith(("/notes", "/documents")):  # documents too
         loan = db.get(Loan, int(lid))
         if loan and loan.frozen:
             raise ReadOnlyLoan(loan.id)
@@ -164,8 +165,19 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
         ctx["unbilled"] = servicing.unbilled_interest(loan, today) if servicing.is_adb(loan) and not loan.frozen else None
     if tab == "notes":
         ctx["notes"] = db.query(LoanNote).filter(LoanNote.loan_id == loan.id).order_by(LoanNote.at.desc()).all()
-        ctx["docs"] = (db.query(Document).filter(Document.loan_id == loan.id)
-                       .order_by(Document.doc_date.desc(), Document.id.desc()).all())
+    ctx["doc_count"] = db.query(func.count(Document.id)).filter(Document.loan_id == loan.id).scalar()
+    if tab == "documents":
+        docs = (db.query(Document).filter(Document.loan_id == loan.id)
+                .order_by(Document.doc_date.desc(), Document.id.desc()).all())
+        cat = request.query_params.get("cat") or ""
+        ctx["doc_cats"] = [(k, v, sum(1 for d in docs if (d.category or "") == k))
+                           for k, v in loan_docs.CATEGORIES + [("", "Uncategorized")]]
+        ctx["docs"] = [d for d in docs if not cat or (d.category or "") == (cat if cat != "none" else "")]
+        ctx["doc_cat"], ctx["doc_total"] = cat, len(docs)
+        ctx["doc_bytes"] = sum(d.size or 0 for d in docs)
+        ctx["categories"], ctx["doc_label"], ctx["doc_kind"] = loan_docs.CATEGORIES, loan_docs.label, loan_docs.kind
+        ctx["doc_inline"] = loan_docs.inline_type
+        ctx["doc_today"] = date.today()
     if tab == "statements":
         ctx["statements"] = (db.query(Statement).filter(Statement.loan_id == loan.id)
                              .order_by(Statement.statement_date.desc()).all())
@@ -752,45 +764,104 @@ async def add_note(request: Request, loan_id: int, db=Depends(get_db), user=Depe
     return redirect(f"/loans/{loan_id}?tab=notes")
 
 
-MAX_DOC_BYTES = 50 * 1024 * 1024  # 50 MB
-
-
 @router.post("/{loan_id}/documents")
-async def upload_doc(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
-    import re
+async def upload_docs(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
     f = await request.form()
-    up = f.get("file")
-    if not up or not getattr(up, "filename", ""):
-        flash(request, "Choose a file", "err")
-        return redirect(f"/loans/{loan_id}?tab=notes")
-    safe = re.sub(r"[^A-Za-z0-9._ -]", "_", Path(up.filename).name)[:150]
-    folder = config.company_storage() / "documents" / str(loan_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"{date.today():%Y%m%d}_{safe}"
-    written = 0
-    with open(dest, "wb") as out:
-        while chunk := await up.read(1 << 20):
-            written += len(chunk)
-            if written > MAX_DOC_BYTES:
-                out.close()
-                dest.unlink(missing_ok=True)
-                flash(request, "File exceeds the 50 MB upload limit", "err")
-                return redirect(f"/loans/{loan_id}?tab=notes")
-            out.write(chunk)
-    db.add(Document(loan_id=loan_id, description=f.get("description") or safe, file_name=safe, path=str(dest),
-                    doc_date=date.today()))
-    audit(db, user.email, "document.upload", "loan", loan_id, safe)
+    files = [u for u in f.getlist("files") + f.getlist("file") if getattr(u, "filename", "")]
+    back = f"/loans/{loan.id}?tab=documents"
+    if not files:
+        flash(request, "Choose one or more files to upload", "err")
+        return redirect(back)
+    if len(files) > loan_docs.MAX_FILES:
+        flash(request, f"Upload up to {loan_docs.MAX_FILES} files at a time", "err")
+        return redirect(back)
+    chosen = f.get("category") or "auto"
+    auto = chosen not in loan_docs.LABELS
+    when = fdate(f.get("doc_date"), date.today())
+    typed = (f.get("description") or "").strip()[:300]
+    saved, too_big, cats = [], [], set()
+    for up in files:
+        name = loan_docs.safe_name(up.filename)
+        dest = loan_docs.new_path(loan.id, name)
+        written = 0
+        with open(dest, "wb") as out:
+            while chunk := await up.read(1 << 20):
+                written += len(chunk)
+                if written > loan_docs.MAX_BYTES:
+                    break
+                out.write(chunk)
+        if written > loan_docs.MAX_BYTES:
+            dest.unlink(missing_ok=True)
+            too_big.append(name)
+            continue
+        desc = typed if typed and len(files) == 1 else (f"{typed} — {loan_docs.describe(name)}" if typed
+                                                       else loan_docs.describe(name))
+        category = loan_docs.guess(name) if auto else chosen
+        db.add(Document(loan_id=loan.id, description=desc[:300], file_name=name, path=str(dest), doc_date=when,
+                        category=category, size=written, uploaded_by=user.email))
+        audit(db, user.email, "document.upload", "loan", loan.id, f"{name} ({loan_docs.label(category)})")
+        saved.append(name)
+        cats.add(category)
     db.commit()
-    return redirect(f"/loans/{loan_id}?tab=notes")
+    if saved:
+        where = f" to {loan_docs.label(next(iter(cats)))}" if len(cats) == 1 and cats != {"other"} else ""
+        flash(request, f"Uploaded {len(saved)} file{'s' if len(saved) != 1 else ''}{where}")
+    if too_big:
+        flash(request, f"Skipped (over {loan_docs.MAX_BYTES // 1024 // 1024} MB): {', '.join(too_big)}", "err")
+    return redirect(back)
+
+
+def _doc(db, doc_id: int) -> Document:
+    d = db.get(Document, doc_id)
+    if not d or not d.loan_id:
+        raise HTTPException(404)
+    return d
 
 
 @router.get("/documents/{doc_id}")
-def get_doc(doc_id: int, db=Depends(get_db), user=Depends(current_user)):
+def get_doc(doc_id: int, view: int = 0, db=Depends(get_db), user=Depends(current_user)):
     from fastapi.responses import FileResponse
-    d = db.get(Document, doc_id)
-    if not d or not d.path or not Path(d.path).exists():
+    d = _doc(db, doc_id)
+    if not d.path or not Path(d.path).exists():
         raise HTTPException(404, "File not available")
     root = config.company_storage().resolve()
     if root not in Path(d.path).resolve().parents:
         raise HTTPException(403)
-    return FileResponse(d.path, filename=d.file_name)
+    inline = loan_docs.inline_type(d.file_name) if view else None
+    headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"}
+    if inline:
+        return FileResponse(d.path, media_type=inline, filename=d.file_name, content_disposition_type="inline",
+                            headers=headers)
+    return FileResponse(d.path, filename=d.file_name, media_type="application/octet-stream", headers=headers)
+
+
+@router.post("/documents/{doc_id}/edit")
+async def edit_doc(request: Request, doc_id: int, db=Depends(get_db), user=Depends(current_user)):
+    d = _doc(db, doc_id)
+    f = await request.form()
+    if (f.get("description") or "").strip():
+        d.description = f["description"].strip()[:300]
+    if f.get("category") in loan_docs.LABELS:
+        d.category = f["category"]
+    d.doc_date = fdate(f.get("doc_date"), d.doc_date or date.today())
+    audit(db, user.email, "document.edit", "loan", d.loan_id, f"{d.file_name}: {d.description} "
+                                                              f"({loan_docs.label(d.category)})")
+    db.commit()
+    flash(request, "Document updated")
+    return redirect(f"/loans/{d.loan_id}?tab=documents")
+
+
+@router.post("/documents/{doc_id}/delete")
+def delete_doc(request: Request, doc_id: int, db=Depends(get_db), user=Depends(current_user)):
+    d = _doc(db, doc_id)
+    loan_id, name = d.loan_id, d.file_name
+    if d.path:
+        p = Path(d.path)
+        if config.company_storage().resolve() in p.resolve().parents:
+            p.unlink(missing_ok=True)
+    db.delete(d)
+    audit(db, user.email, "document.delete", "loan", loan_id, name)
+    db.commit()
+    flash(request, f"Deleted {name}")
+    return redirect(f"/loans/{loan_id}?tab=documents")

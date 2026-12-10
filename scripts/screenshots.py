@@ -66,6 +66,15 @@ def main():
         shot(s, "billing", "/loans/1?tab=billing")
         shot(s, "draws", "/loans/1?tab=draws")
         shot(s, "investors", "/loans/1?tab=investors")
+        s.goto(BASE + "/loans/1?tab=documents")  # a few loan documents to show
+        pdf = b"%PDF-1.4\n%%EOF"
+        s.set_input_files("#docfiles", [{"name": n, "mimeType": "application/pdf", "buffer": pdf * k} for n, k in [
+            ("Promissory Note - signed.pdf", 900), ("Recorded Deed of Trust.pdf", 4000),
+            ("ALTA settlement statement.pdf", 1200), ("Lenders title policy.pdf", 2500),
+            ("Hazard insurance binder.pdf", 300), ("Appraisal 2026.pdf", 90000)]])
+        s.click("#docform button")
+        s.wait_for_load_state()
+        shot(s, "loan-documents", "/loans/1?tab=documents")
         shot(s, "distributions", "/ach/distributions")
         shot(s, "ach-file", link(s, "/ach", "a[href^='/ach/batches/']"))
         shot(s, "trust", "/trust")

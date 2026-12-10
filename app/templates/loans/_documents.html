@@ -1,0 +1,57 @@
+{% set can_edit = user.role != 'readonly' %}
+{% macro icon(k) %}<span class="docicon {{ k }}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 2.5h8.5L19.5 7.5V21a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5Z"/><path d="M14 2.5V8h5.5"/></svg><b>{{ {'pdf': 'PDF', 'image': 'IMG', 'doc': 'DOC', 'sheet': 'XLS'}.get(k, '') }}</b></span>{% endmacro %}
+<div class="docs">
+{% if can_edit %}
+<form method="post" action="/loans/{{ loan.id }}/documents" enctype="multipart/form-data" class="card docupload" id="docform">
+<label class="dropzone" id="dropzone" for="docfiles">
+<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>
+<span><b>Drop files here</b> or <u>choose files</u></span>
+<span class="small muted" id="dropnote">PDFs, images, Word and Excel files · up to 20 at a time, 50 MB each</span>
+<input type="file" id="docfiles" name="files" multiple required></label>
+<div class="docfields">
+<div class="field"><label for="doc_category">Type</label><select id="doc_category" name="category"><option value="auto" selected>Detect from file name</option>{% for k, v in categories %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+<div class="field"><label for="doc_date">Document date</label><input id="doc_date" type="date" name="doc_date" value="{{ doc_today.isoformat() }}"></div>
+<div class="field" style="flex:2 1 220px"><label for="doc_desc">Description <span class="muted">(optional — the file name is used otherwise)</span></label><input id="doc_desc" name="description" maxlength="300" placeholder="e.g. Recorded deed of trust"></div>
+<div class="field" style="flex:0 0 auto"><button class="btn">Upload</button></div></div>
+</form>
+{% endif %}
+<div class="docwrap">
+<nav class="doccats" aria-label="Document types">
+<a href="?tab=documents" class="{{ 'on' if not doc_cat }}">All documents <span>{{ doc_total }}</span></a>
+{% for k, v, n in doc_cats %}{% if n %}<a href="?tab=documents&cat={{ k or 'none' }}" class="{{ 'on' if doc_cat == (k or 'none') }}">{{ v }} <span>{{ n }}</span></a>{% endif %}{% endfor %}
+{% if doc_total %}<div class="small muted" style="padding:8px 10px">{{ doc_bytes|filesize }} in all</div>{% endif %}
+</nav>
+<div class="doclist">
+{% for d in docs %}
+<div class="docrow">
+{{ icon(doc_kind(d.file_name)) }}
+<div class="docmain">
+<div class="doctitle">{% if d.path and doc_inline(d.file_name) %}<a href="/loans/documents/{{ d.id }}?view=1" target="_blank" rel="noopener">{{ d.description or d.file_name }}</a>{% elif d.path %}<a href="/loans/documents/{{ d.id }}">{{ d.description or d.file_name }}</a>{% else %}{{ d.description or d.file_name }}{% endif %}</div>
+<div class="small muted">{% if d.category %}<span class="badge">{{ doc_label(d.category) }}</span> {% endif %}{% if d.source == 'tmo' %}<span class="badge">TMO</span> {% endif %}{{ d.doc_date|d }}{% if d.size %} · {{ d.size|filesize }}{% endif %}{% if d.uploaded_by %} · {{ d.uploaded_by }}{% endif %}{% if d.file_name and d.file_name != d.description %} · {{ d.file_name }}{% endif %}</div>
+{% if not d.path %}<div class="small muted">File not imported — copy TMO's attachment folder into <code>/data/files/{{ company.slug }}/tmo_attachments</code> and re-import.</div>{% endif %}
+</div>
+<div class="docactions">
+{% if d.path %}{% if doc_inline(d.file_name) %}<a class="btn secondary sm" href="/loans/documents/{{ d.id }}?view=1" target="_blank" rel="noopener">View</a>{% endif %}<a class="btn secondary sm" href="/loans/documents/{{ d.id }}" aria-label="Download {{ d.file_name }}">Download</a>{% endif %}
+{% if can_edit %}<details class="docedit"><summary class="btn secondary sm">Edit</summary>
+<div class="docpop card">
+<form method="post" action="/loans/documents/{{ d.id }}/edit">
+<div class="field"><label for="dd{{ d.id }}">Description</label><input id="dd{{ d.id }}" name="description" value="{{ d.description }}" maxlength="300" required></div>
+<div class="field"><label for="dc{{ d.id }}">Type</label><select id="dc{{ d.id }}" name="category">{% if not d.category %}<option value="" selected>Uncategorized</option>{% endif %}{% for k, v in categories %}<option value="{{ k }}" {{ 'selected' if k == d.category }}>{{ v }}</option>{% endfor %}</select></div>
+<div class="field"><label for="dt{{ d.id }}">Document date</label><input id="dt{{ d.id }}" type="date" name="doc_date" value="{{ d.doc_date.isoformat() if d.doc_date }}"></div>
+<button class="btn sm">Save</button></form>
+<form method="post" action="/loans/documents/{{ d.id }}/delete" data-msg="Delete {{ d.file_name }}? The file is removed and this can't be undone." onsubmit="return confirm(this.dataset.msg)" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><button class="btn secondary sm danger">Delete document</button></form>
+</div></details>{% endif %}
+</div></div>
+{% else %}
+<div class="card muted" style="text-align:center;padding:36px">{% if doc_cat %}No documents of this type.{% else %}No documents yet.{% if can_edit %} Upload the note, deed of trust, title policy, insurance and anything else for this loan above.{% endif %}{% endif %}</div>
+{% endfor %}
+</div></div></div>
+{% if can_edit %}<script>
+(function(){var z=document.getElementById("dropzone"),i=document.getElementById("docfiles"),n=document.getElementById("dropnote"),d=document.getElementById("doc_desc");
+function show(){var f=i.files;if(!f.length)return;var names=[];for(var k=0;k<f.length;k++)names.push(f[k].name);n.textContent=f.length+" file"+(f.length>1?"s":"")+": "+names.join(", ");z.classList.add("has");d.placeholder=f.length>1?"Optional — added before each file name":"e.g. Recorded deed of trust"}
+i.addEventListener("change",show);
+["dragenter","dragover"].forEach(function(e){z.addEventListener(e,function(ev){ev.preventDefault();z.classList.add("over")})});
+["dragleave","drop"].forEach(function(e){z.addEventListener(e,function(ev){ev.preventDefault();z.classList.remove("over")})});
+z.addEventListener("drop",function(ev){if(ev.dataTransfer&&ev.dataTransfer.files.length){i.files=ev.dataTransfer.files;show()}});
+document.addEventListener("click",function(ev){document.querySelectorAll("details.docedit[open]").forEach(function(x){if(!x.contains(ev.target))x.removeAttribute("open")})});
+})();</script>{% endif %}

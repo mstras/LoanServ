@@ -25,7 +25,7 @@ Self-hosted loan servicing for private lenders: payments, monthly daily-balance 
 | **Import from The Mortgage Office** (Settings tab)<br>![TMO import](docs/screenshots/import.png) | **Companies** — separate company files, switch from the sidebar<br>![Companies](docs/screenshots/companies.png) |
 | **Users & access** — one login, a role per company<br>![Users](docs/screenshots/users.png) | **Borrowers** — portal status, bulk invites, names to review<br>![Borrowers](docs/screenshots/borrowers.png) |
 | **Borrower record** — individual or business, contact person, state dropdowns, portal access<br>![Borrower](docs/screenshots/borrower-form.png) | **Portal sign-in** — forgot password, optional emailed sign-in codes<br>![Portal sign-in](docs/screenshots/portal-signin.png) |
-| **Backups** — back up now, schedule, download, upload and restore<br>![Backups](docs/screenshots/backups.png) | |
+| **Backups** — back up now, schedule, download, upload and restore<br>![Backups](docs/screenshots/backups.png) | **Loan documents** — upload several at once, sorted by type<br>![Loan documents](docs/screenshots/loan-documents.png) |
 
 All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/demo python scripts/seed_demo.py ["Company name"]`, then sign in as `demo@example.com` / `demo` (borrower portal `ap@maple.example` / `demo`, investor portal `coastal@example.com` / `demo`). `scripts/screenshots.py` regenerates these images from a running demo.
 
@@ -33,6 +33,7 @@ All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/d
 
 | Area | What it does |
 |---|---|
+| **Loan documents** | A Documents tab on every loan: drag in several files at once, sorted by type (note, deed of trust, title, appraisal, insurance, closing statement, draws and more — detected from the file name or chosen), view PDFs and images in the browser, rename, retype or delete. Included in backups. |
 | **Loans** | Board new originations or existing loans mid-life (current balance, next due, interest paid-to, escrow, suspense). Supports amortizing, interest-only and balloon loans; 30/360, Actual/365 and Actual/360 interest; construction/LOC draws; prepayment penalties. |
 | **Payments** | Automatic allocation: installments due (interest → principal → escrow) → late charges → fees. Extra funds go to principal or to suspense, and partial payments go to suspense. Payoffs accrue per-diem interest and apply escrow. Backdated payments and reversals are exact (see *Ledger engine*). |
 | **Late charges** | % of P&I (with a minimum) or flat, after a grace period. Assessed nightly, one per missed installment, with an optional emailed past-due notice. Fees can be waived. |

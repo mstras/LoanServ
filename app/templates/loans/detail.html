@@ -14,8 +14,8 @@
 <div class="card stat"><div class="label">{{ 'Unpaid interest / fees' if loan.billing_method=='adb' else 'Suspense / fees owed' }}</div><div class="value sm">{{ (loan.accrued_interest if loan.billing_method=='adb' else loan.suspense_balance)|usd }} / {{ (loan.unpaid_late_fees + loan.unpaid_fees)|usd }}</div></div>
 </div>
 
-<div class="tabs">{% for t, label in [('overview','Overview'),('ledger','Transactions'),('billing','Billing'),('schedule','Schedule'),('draws','Draws'),('investors','Investors'),('collateral','Property & insurance'),('escrow','Escrow'),('ach','ACH'),('statements','Statements'),('notes','Notes & files'),('terms','Terms')] %}
-<a href="?tab={{ t }}" class="{{ 'on' if tab==t }}">{{ label }}</a>{% endfor %}</div>
+<div class="tabs">{% for t, label in [('overview','Overview'),('ledger','Transactions'),('billing','Billing'),('schedule','Schedule'),('draws','Draws'),('investors','Investors'),('collateral','Property & insurance'),('escrow','Escrow'),('ach','ACH'),('statements','Statements'),('documents','Documents'),('notes','Notes'),('terms','Terms')] %}
+<a href="?tab={{ t }}" class="{{ 'on' if tab==t }}">{{ label }}{% if t == 'documents' and doc_count %} <span class="count">{{ doc_count }}</span>{% endif %}</a>{% endfor %}</div>
 
 {% if tab == 'overview' %}
 <div class="grid g2"><div>
@@ -223,15 +223,10 @@
 <div class="row"><div class="field"><label>Agent</label><input name="agent_name"></div><div class="field"><label>Agent phone</label><input name="agent_phone"></div><div class="field"><label>Agent email (gets renewal reminders)</label><input name="agent_email" type="email"></div></div><button class="btn sm">Save policy</button></form></details>{% endif %}
 
 {% elif tab == 'notes' %}
-<div class="grid g2"><div><h3 style="margin-top:0">Notes</h3>
-<form method="post" action="/loans/{{ loan.id }}/notes" class="card"><textarea name="text" placeholder="Add a note (call log, promise to pay, inspection result…)"></textarea><div style="margin-top:8px"><button class="btn sm">Add note</button></div></form>
-{% for n in notes %}<div class="card"><div class="small muted">{{ n.at|d('%m/%d/%Y %H:%M') }} · {{ n.author }}</div><div style="white-space:pre-wrap">{{ n.text }}</div></div>{% else %}<p class="muted">No notes.</p>{% endfor %}</div>
-<div><h3 style="margin-top:0">Documents</h3>
-<form method="post" action="/loans/{{ loan.id }}/documents" enctype="multipart/form-data" class="card row"><div class="field"><label>File</label><input type="file" name="file" required></div><div class="field"><label>Description</label><input name="description"></div><div class="field" style="flex:0"><button class="btn sm">Upload</button></div></form>
-<div class="tablewrap"><table><tr><th>Date</th><th>Description</th><th>File</th></tr>
-{% for d in docs %}<tr><td>{{ d.doc_date|d }}</td><td>{{ d.description }}{% if d.source=='tmo' %} <span class="badge">TMO</span>{% endif %}</td><td>{% if d.path %}<a href="/loans/documents/{{ d.id }}">{{ d.file_name }}</a>{% else %}<span class="muted small" title="Copy TMO's attachment folder into /data/files/{{ company.slug }}/tmo_attachments and re-import">{{ d.file_name }} (not imported)</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="3" class="muted">No documents.</td></tr>{% endfor %}</table></div></div></div>
-
+<div style="max-width:820px"><form method="post" action="/loans/{{ loan.id }}/notes" class="card"><label for="note_text" class="sr">Note</label><textarea id="note_text" name="text" placeholder="Add a note (call log, promise to pay, inspection result…)"></textarea><div style="margin-top:8px"><button class="btn sm">Add note</button></div></form>
+{% for n in notes %}<div class="card"><div class="small muted">{{ n.at|d('%m/%d/%Y %H:%M') }} · {{ n.author }}</div><div style="white-space:pre-wrap">{{ n.text }}</div></div>{% else %}<p class="muted">No notes.</p>{% endfor %}
+<p class="small muted">Files for this loan are on the <a href="?tab=documents">Documents</a> tab.</p></div>
+{% elif tab == 'documents' %}{% include "loans/_documents.html" %}
 {% elif tab == 'terms' %}
 <div class="card"><form method="post" action="/loans/{{ loan.id }}/edit">
 <p class="small muted">Changing terms re-applies the whole ledger under the new terms (e.g. a rate change affects every installment). Changes are recorded in the audit trail.</p>

@@ -73,8 +73,8 @@ font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
 .badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;background:#eef1f5;color:#4a5466}
 .badge.ok{background:var(--okbg);color:var(--ok)}.badge.err{background:var(--errbg);color:var(--err)}
 .badge.warn{background:var(--warnbg);color:var(--warn)}.badge.blue{background:#e5eef8;color:var(--brand)}
-.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:16px 0}
-.tabs a{padding:8px 14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--line);margin:16px 0}
+.tabs a{padding:8px 11px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .tabs a.on{color:var(--ink);border-bottom-color:var(--brand);font-weight:600}
 .tabs a:hover{text-decoration:none;color:var(--ink)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
@@ -119,3 +119,37 @@ nav.side .brandlogo.tile:hover{background:#fff;color:#152536}
 .seg label:has(input:checked){background:#eef4fb;color:var(--brand)}
 .seg input{margin:0}
 [hidden]{display:none!important}
+/* loan documents */
+.tabs a .count{display:inline-block;margin-left:4px;background:#e8edf3;color:#3b4a5c;font-size:11px;font-weight:700;border-radius:9px;padding:0 6px;line-height:16px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.docupload{display:flex;flex-direction:column;gap:14px}
+.dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:22px;border:2px dashed #c8d2de;border-radius:10px;background:#f8fafc;cursor:pointer;text-align:center;color:#3b4a5c;position:relative}
+.dropzone svg{fill:none;stroke:var(--brand2);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dropzone:hover,.dropzone.over{border-color:var(--brand2);background:#eef4fb}
+.dropzone.has{border-style:solid;border-color:var(--brand2)}
+.dropzone input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.dropzone:focus-within{outline:2px solid var(--brand2);outline-offset:2px}
+.docfields{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.docfields .field{flex:1 1 180px;margin:0}
+.docwrap{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.doccats{flex:0 0 230px;display:flex;flex-direction:column;gap:2px}
+.doccats a{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:7px;color:var(--ink);text-decoration:none;font-size:14px}
+.doccats a span{color:#6b7a8c;font-size:12px}
+.doccats a:hover{background:#eef2f6}
+.doccats a.on{background:#e3ecf6;color:var(--brand);font-weight:600}
+.doclist{flex:999 1 480px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.docrow{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.docmain{flex:1;min-width:0}
+.doctitle{font-weight:600;overflow-wrap:anywhere}
+.docactions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.docicon{position:relative;flex:none;width:38px;height:44px;display:flex;align-items:flex-end;justify-content:center}
+.docicon svg{position:absolute;inset:0;width:38px;height:44px;fill:#fff;stroke:#9aa8b8;stroke-width:1.1}
+.docicon b{position:relative;font-size:9px;font-weight:800;letter-spacing:.3px;color:#fff;background:#6b7a8c;border-radius:3px;padding:1px 3px;margin-bottom:7px}
+.docicon.pdf b{background:#1f4e79}.docicon.image b{background:#2c6aa3}.docicon.doc b{background:#3b5b8a}.docicon.sheet b{background:#2f6b4f}
+.docicon.file b{display:none}
+details.docedit{position:relative}
+details.docedit summary{list-style:none}
+details.docedit summary::-webkit-details-marker{display:none}
+.docpop{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:300px;box-shadow:0 10px 30px rgba(15,30,50,.18)}
+.docpop .field{margin-bottom:10px}
+@media (max-width:820px){.doccats{flex-basis:100%;flex-direction:row;flex-wrap:wrap}.docrow{flex-wrap:wrap}.docactions{width:100%;justify-content:flex-start}}

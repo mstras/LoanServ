@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Loan documents**
+- New **Documents** tab on each loan (notes moved to their own **Notes** tab), with a count on the tab
+- Drag and drop or choose several files at once (up to 20, 50 MB each), with a type, date and optional description
+- Types: promissory note, deed of trust / mortgage, loan agreement, guaranty, closing statement, title & escrow, appraisal, insurance, entity & borrower documents, draws & inspections, modifications, correspondence, payoff & release, other — picked from the list or detected from the file name
+- Filter by type; view PDFs and images in the browser; download; edit description, type and date; delete (the file is removed too); every change is in the audit log. Read-only users can view and download only
+- Fixed: two uploads with the same name on the same day no longer overwrite each other
+
 ## 1.5.1 — 2026-12-10
 
 - Same app as 1.5.0, rebuilt: the 1.5.0 build stopped on a test-setup problem, so its Docker image was never published. Use this version.

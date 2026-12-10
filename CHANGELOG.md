@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 2026-12-10
 
 **Loan terms: payment type**
 - The Terms tab has a **Payment type** field: *P&I — fully amortizing*, *P&I with balloon at maturity* or *Interest only — balloon at maturity*, with the term and (for a balloon) the amortization period

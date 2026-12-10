@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<div class="head"><div><h1>Requests</h1><div class="sub">Payoff statements requested by borrowers and returns of funds requested by investors in the portals.</div></div></div>
+<div class="tabs"><a href="?show=open" class="{{ 'on' if show == 'open' }}">Open</a><a href="?show=all" class="{{ 'on' if show != 'open' }}">All</a></div>
+<div class="tablewrap"><table><tr><th>Received</th><th>Request</th><th>From</th><th>Loan</th><th>Details</th><th>Status</th></tr>
+{% for r in items %}<tr><td style="white-space:nowrap"><a href="/requests/{{ r.id }}">{{ r.created_at|d('%m/%d/%Y %H:%M') }}</a></td>
+<td><a href="/requests/{{ r.id }}"><b>{{ kinds[r.kind] }}</b></a></td>
+<td>{% if r.borrower %}<a href="/borrowers/{{ r.borrower_id }}">{{ r.borrower.name }}</a> <span class="small muted">borrower</span>{% elif r.investor %}<a href="/investors/{{ r.investor_id }}">{{ r.investor.name }}</a> <span class="small muted">investor</span>{% endif %}</td>
+<td>{% if r.loan %}<a href="/loans/{{ r.loan_id }}">{{ r.loan.loan_number }}</a>{% else %}<span class="muted">all positions</span>{% endif %}</td>
+<td class="small">{% if r.kind == 'payoff' %}good through {{ r.requested_date|d }} · {{ r.reason }}{% else %}{{ 'full balance' if r.amount is none else r.amount|usd }} by {{ r.method|upper if r.method == 'ach' else r.method }}{% if r.requested_date %} · on/after {{ r.requested_date|d }}{% endif %}{% endif %}</td>
+<td><span class="badge {{ 'warn' if r.status == 'new' else 'blue' if r.status == 'in_progress' else 'ok' if r.status == 'completed' else '' }}">{{ statuses[r.status] }}</span></td></tr>
+{% else %}<tr><td colspan="6" class="muted">{{ 'No open requests.' if show == 'open' else 'No requests yet.' }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

@@ -262,3 +262,40 @@ def test_pending_distributions_follow_schedule(db):
     paid = ach.mark_distributions_paid(db, z.id, as_of, "t", "CHK", as_of=as_of)
     assert {d.effective_date for d in paid} == {date(2026, 2, 1)}
     assert all(not d.paid for d in rows["Fund Z"]["held"])
+
+
+def test_payoff_request_flow(db, tmp_path, monkeypatch):
+    from app import config
+    from app.services import requests as rq
+    monkeypatch.setattr(config, "STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(config, "company_storage", lambda *a, **k: tmp_path / "co")
+    loans, a, z, b1, b2 = setup(db)
+    good = date.today() + timedelta(days=10)
+    r = rq.create_payoff(db, b1, loans[0], good, "Refinance", contact_name="Title Co", contact_email="close@title.example")
+    with pytest.raises(ValueError):  # one open payoff request per loan
+        rq.create_payoff(db, b1, loans[0], good, "Refinance")
+    with pytest.raises(ValueError):  # not their loan
+        rq.create_payoff(db, b1, loans[1], good, "Refinance")
+    assert rq.open_count(db) == 1
+    rq.complete_payoff(db, r, good, "staff")
+    assert r.status == "completed" and r.result_amount > 0 and rq.document(r) and rq.document(r).read_bytes()[:4] == b"%PDF"
+    assert rq.open_count(db) == 0
+
+
+def test_capital_return_request_flow(db):
+    from app.services import requests as rq
+    loans, a, z, *_ = setup(db)
+    with pytest.raises(ValueError):  # Fund Z has no bank for ACH
+        rq.create_capital_return(db, z, None, None, "ach", None)
+    with pytest.raises(ValueError):  # more than funded
+        rq.create_capital_return(db, a, loans[0], D("999999"), "ach", None)
+    r = rq.create_capital_return(db, a, loans[0], D("10000"), "ach", None)
+    p = next(p for p in a.participations if p.loan_id == loans[0].id)
+    before = p.balance
+    rq.complete_capital_return(db, r, {p.id: D("10000")}, date.today(), "ach", "staff")
+    assert r.status == "completed" and r.result_amount == D("10000")
+    assert p.balance == before - D("10000")
+    assert [e.amount for e in ach.queued_capital_returns(db)] == [D("10000")]
+    r2 = rq.create_capital_return(db, z, None, None, "check", None)
+    rq.decline(db, r2, "Loan is in construction", "staff")
+    assert r2.status == "declined" and r2.response

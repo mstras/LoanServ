@@ -18,11 +18,26 @@
 <div class="row"><div class="field"><label>Account number</label><input name="account" maxlength="17" autocomplete="off" inputmode="numeric"></div><div class="field"><label>Confirm account number</label><input name="account2" maxlength="17" autocomplete="off" inputmode="numeric"></div></div></div>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="agree" value="1" required> I authorize {{ s.company_name }} to electronically debit my account for the amount and date above. This authorization is for a single payment. I can revoke it by contacting {{ s.company_name }} before the payment date.</label>
 <div style="margin-top:10px"><button class="btn">Schedule payment</button></div></form></details>{% endif %}{% endif %}
+{% if loan.status == 'active' and not loan.frozen %}{% set openp = requests|selectattr('loan_id', 'equalto', loan.id)|selectattr('kind', 'equalto', 'payoff')|selectattr('is_open')|list %}
+{% if openp %}<div class="flash ok">Payoff statement requested {{ openp[0].created_at|d }} (good through {{ openp[0].requested_date|d }}) — we'll email it to you shortly.</div>
+{% else %}<details class="box"><summary>Request a payoff statement</summary>
+<form method="post" action="/portal/payoff-request" style="margin-top:10px"><input type="hidden" name="loan_id" value="{{ loan.id }}">
+<p class="small muted" style="margin-top:0">We'll email you an official payoff statement showing the exact amount to pay loan {{ loan.loan_number }} in full on the date you choose.</p>
+<div class="row"><div class="field"><label>Payoff date (good through)</label><input type="date" name="good_through" required min="{{ today }}" value="{{ default_payoff }}"></div>
+<div class="field"><label>Reason</label><select name="reason">{% for x2 in payoff_reasons %}<option>{{ x2 }}</option>{% endfor %}</select></div></div>
+<div class="small" style="font-weight:600;margin:4px 0 6px">Also send it to a title company or closing agent (optional)</div>
+<div class="row"><div class="field"><label>Name / company</label><input name="contact_name"></div><div class="field"><label>Email</label><input type="email" name="contact_email"></div><div class="field"><label>Phone</label><input name="contact_phone"></div></div>
+<div class="field"><label>Notes</label><textarea name="notes" style="min-height:50px"></textarea></div>
+<button class="btn">Request payoff statement</button></form></details>{% endif %}{% endif %}
 <div class="grid g2"><div><h2>Payment history</h2><div class="tablewrap"><table><tr><th>Date</th><th class="n">Amount</th><th class="n">Principal</th><th class="n">Interest</th></tr>
 {% for t in x.txns %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td class="n">{{ t.amount|usd }}</td><td class="n">{{ t.principal|usd }}</td><td class="n">{{ t.interest|usd }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No payments yet.</td></tr>{% endfor %}</table></div></div>
 <div><h2>Statements</h2><div class="tablewrap"><table><tr><th>Date</th><th>Due</th><th class="n">Amount due</th></tr>
 {% for st in x.stmts %}<tr><td><a target="_blank" href="/portal/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No statements yet.</td></tr>{% endfor %}</table></div></div></div>
 {% else %}<div class="card">No loans to show.</div>{% endfor %}
+{% if requests %}<h2 id="requests">Your requests</h2><div class="tablewrap"><table><tr><th>Requested</th><th>Request</th><th>Loan</th><th>Status</th><th></th></tr>
+{% for r in requests %}<tr><td>{{ r.created_at|d }}</td><td>Payoff statement, good through {{ r.requested_date|d }}</td><td>{{ r.loan.loan_number }}</td>
+<td>{% if r.status == 'completed' %}<span class="badge ok">Sent {{ r.handled_at|d }}</span>{% elif r.status == 'declined' %}<span class="badge err">Declined</span>{% if r.response %}<div class="small muted">{{ r.response }}</div>{% endif %}{% elif r.status == 'cancelled' %}<span class="badge">Cancelled</span>{% else %}<span class="badge warn">Received</span>{% endif %}</td>
+<td class="n">{% if r.document_path %}<a class="btn secondary sm" target="_blank" href="/portal/requests/{{ r.id }}/document">Payoff statement PDF</a>{% elif r.is_open %}<form method="post" action="/portal/requests/{{ r.id }}/cancel" class="inline"><button class="btn secondary sm">Cancel</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if s.portal_bank_accounts == '1' and active_loans %}<h2 id="bank">Bank accounts{% if s.portal_autopay == '1' %} &amp; automatic payments{% endif %}</h2>
 <div class="tablewrap"><table><tr><th>Account</th><th>Loan</th><th>Used for</th><th></th></tr>
 {% for a in accounts %}<tr><td>{{ a.account_name }} — {{ a.account_type }} ending {{ a.account_last4 }}</td><td>{{ a.loan.loan_number }}</td>

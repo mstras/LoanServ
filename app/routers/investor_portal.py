@@ -9,11 +9,12 @@ from sqlalchemy import func
 
 from ..db import get_db
 from ..deps import flash, portal_investor, redirect, render
-from ..models import Distribution, Investor, InvestorStatement
+from ..models import ServiceRequest, Distribution, Investor, InvestorStatement
 from ..security import check_password, hash_password
 from ..services import investor_statements as ist
 from ..services import bank, servicing
 from ..services import schedule as sched
+from ..services import requests as rq
 from ..services import notifications as nt
 from ..services.common import audit, get_settings
 from ..services.investors import investor_rate
@@ -126,7 +127,10 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
                   notices=nt.portal_notices(db, investor_id=inv.id),
                   bank_mode=get_settings(db).get("investor_bank_changes") or "review",
                   freq_label=sched.FREQUENCIES[sched.investor_frequency(inv, get_settings(db))],
-                  next_date=sched.next_payable(sched.investor_frequency(inv, get_settings(db)), today), **CTX)
+                  next_date=sched.next_payable(sched.investor_frequency(inv, get_settings(db)), today),
+                  return_positions=rq.positions(inv),
+                  requests=db.query(ServiceRequest).filter(ServiceRequest.investor_id == inv.id)
+                  .order_by(ServiceRequest.created_at.desc()).limit(20).all(), **CTX)
 
 
 @router.get("/statements/{sid}.pdf")
@@ -210,3 +214,33 @@ def cancel_bank(request: Request, db=Depends(get_db), inv=Depends(portal_investo
     db.commit()
     flash(request, "Bank change request cancelled")
     return redirect("/investor#bank")
+
+
+@router.post("/return-request")
+async def return_request(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
+    _enabled(db)
+    f = await request.form()
+    try:
+        from ..deps import fdate, fdec
+        from ..models import Loan
+        loan = db.get(Loan, int(f.get("loan_id"))) if f.get("loan_id") else None
+        amount = None if f.get("full") == "1" else fdec(f.get("amount"))
+        rq.create_capital_return(db, inv, loan, amount, f.get("method") or "ach", fdate(f.get("requested_date"), None),
+                                 notes=(f.get("notes") or "").strip(), ip=request.client.host if request.client else "")
+        db.commit()
+        flash(request, "Thanks — your request was sent. We'll review it and email you when the funds are sent.")
+    except Exception as ex:  # noqa: BLE001
+        db.rollback()
+        flash(request, str(ex), "err")
+    return redirect("/investor#requests")
+
+
+@router.post("/requests/{rid}/cancel")
+def cancel_request(request: Request, rid: int, db=Depends(get_db), inv=Depends(portal_investor)):
+    r = db.get(ServiceRequest, rid)
+    if not r or r.investor_id != inv.id:
+        raise HTTPException(404)
+    rq.cancel(db, r, f"investor portal:{inv.email}")
+    db.commit()
+    flash(request, "Request cancelled")
+    return redirect("/investor#requests")

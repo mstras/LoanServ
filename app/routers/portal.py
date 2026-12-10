@@ -7,9 +7,10 @@ from fastapi.responses import Response
 
 from ..db import get_db, money
 from ..deps import fdate, fdec, flash, portal_borrower, redirect, render
-from ..models import AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
+from ..models import ServiceRequest, AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
 from ..security import check_password, encrypt, hash_password
 from ..services import bank, nacha, servicing
+from ..services import requests as rq
 from ..services import notifications as nt
 from ..services.common import audit, get_settings
 
@@ -112,7 +113,10 @@ def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
     accounts = [a for loan in b.loans for a in loan.ach_authorizations if a.active and loan.status == "active"]
     return render(request, "portal/home.html", s=get_settings(db), b=b, loans=loans, today=today, notices=notices,
                   accounts=sorted(accounts, key=lambda a: (a.account_last4, a.loan.loan_number)),
-                  active_loans=[x["loan"] for x in loans if x["loan"].status == "active" and not x["loan"].frozen])
+                  active_loans=[x["loan"] for x in loans if x["loan"].status == "active" and not x["loan"].frozen],
+                  payoff_reasons=rq.PAYOFF_REASONS, default_payoff=today + timedelta(days=14),
+                  requests=db.query(ServiceRequest).filter(ServiceRequest.borrower_id == b.id)
+                  .order_by(ServiceRequest.created_at.desc()).limit(20).all())
 
 
 @router.get("/statements/{sid}.pdf")
@@ -234,3 +238,45 @@ def remove_bank(request: Request, aid: int, db=Depends(get_db), b=Depends(portal
           + (f". {pending} payment(s) already scheduled from it will still be drafted — call us to cancel them."
              if pending else ""))
     return redirect("/portal#bank")
+
+
+@router.post("/payoff-request")
+async def payoff_request(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
+    f = await request.form()
+    try:
+        loan = _own_loan(db, b, int(f.get("loan_id") or 0))
+        good = fdate(f.get("good_through"))
+        if not good:
+            raise ValueError("Choose the date you expect to pay off")
+        rq.create_payoff(db, b, loan, good, f.get("reason") or "", contact_name=(f.get("contact_name") or "").strip(),
+                         contact_email=(f.get("contact_email") or "").strip(),
+                         contact_phone=(f.get("contact_phone") or "").strip(), notes=(f.get("notes") or "").strip(),
+                         ip=request.client.host if request.client else "")
+        db.commit()
+        flash(request, f"Thanks — your payoff request for loan {loan.loan_number} was sent. We'll email the statement "
+                       "to you" + (" and the contact you named" if f.get("contact_email") else "") + ".")
+    except Exception as ex:  # noqa: BLE001
+        db.rollback()
+        flash(request, str(ex), "err")
+    return redirect("/portal#requests")
+
+
+@router.post("/requests/{rid}/cancel")
+def cancel_request(request: Request, rid: int, db=Depends(get_db), b=Depends(portal_borrower)):
+    r = db.get(ServiceRequest, rid)
+    if not r or r.borrower_id != b.id:
+        raise HTTPException(404)
+    rq.cancel(db, r, f"portal:{b.email}")
+    db.commit()
+    flash(request, "Request cancelled")
+    return redirect("/portal#requests")
+
+
+@router.get("/requests/{rid}/document")
+def request_document(rid: int, db=Depends(get_db), b=Depends(portal_borrower)):
+    r = db.get(ServiceRequest, rid)
+    p = rq.document(r) if r and r.borrower_id == b.id else None
+    if not p:
+        raise HTTPException(404)
+    return Response(p.read_bytes(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{p.name}"'})

@@ -201,6 +201,61 @@ SYSTEM: dict[str, dict] = {
         fields=[("account_last4", "Last 4 of the new account"), ("account_type", "checking / savings"),
                 ("pending", "True when the change is waiting for approval")],
         sample=dict(account_last4="7766", account_type="checking", pending=True)),
+    "payoff_request_received": dict(
+        name="Payoff request received", audience="borrower", setting="",
+        when="When a borrower requests a payoff statement in the portal.",
+        subject="We received your payoff request — loan {{ loan_number }}",
+        body="Hello {{ name }},\n\nWe received your request for a payoff statement on loan {{ loan_number }}, good through "
+             "{{ good_through|d }}. We'll email it to you{% if reason %} ({{ reason|lower }}){% endif %} shortly, usually "
+             "within one business day.\n\nQuestions? Call us at {{ company_phone }}.\n\n{{ company_name }}\n",
+        fields=[("loan_number", "Loan number"), ("good_through", "Requested payoff date"), ("reason", "Reason they gave")],
+        sample=dict(loan_number="HL-2401", good_through=_D() + timedelta(days=14), reason="Sale of the property")),
+    "payoff_letter": dict(
+        name="Payoff statement", audience="borrower", setting="",
+        when="When staff send a payoff statement from the Requests page (PDF attached). Also sent to a closing agent "
+             "if the borrower named one.",
+        subject="Payoff statement — loan {{ loan_number }}",
+        body="Hello {{ name }},\n\nAttached is the payoff statement for loan {{ loan_number }}. The amount to pay the "
+             "loan in full is {{ payoff_amount|usd }}, good through {{ good_through|d }}. After that date add "
+             "{{ per_diem|usd }} per day.\n\n{% if message %}{{ message }}\n\n{% endif %}Please call us at "
+             "{{ company_phone }} to confirm wire instructions by phone before sending funds.\n\n{{ company_name }}\n",
+        fields=[("loan_number", "Loan number"), ("payoff_amount", "Total payoff amount"),
+                ("good_through", "Good-through date"), ("per_diem", "Daily interest after that date"),
+                ("message", "Note typed by staff when sending")],
+        sample=dict(loan_number="HL-2401", payoff_amount=Decimal("367937.89"), good_through=_D() + timedelta(days=14),
+                    per_diem=Decimal("117.24"), message="")),
+    "payoff_request_declined": dict(
+        name="Payoff request declined", audience="borrower", setting="",
+        when="When staff decline a borrower's payoff request.",
+        subject="Your payoff request — loan {{ loan_number }}",
+        body="Hello {{ name }},\n\nWe weren't able to prepare the payoff statement you requested for loan "
+             "{{ loan_number }}.\n\n{{ reason }}\n\nPlease call us at {{ company_phone }}.\n\n{{ company_name }}\n",
+        fields=[("loan_number", "Loan number"), ("reason", "Reason entered by staff")],
+        sample=dict(loan_number="HL-2401", reason="Please contact us so we can verify who is requesting it.")),
+    "return_request_received": dict(
+        name="Return of funds request received", audience="investor", setting="",
+        when="When an investor requests a return of funds in the investor portal.",
+        subject="We received your request for a return of funds",
+        body="Hello {{ name }},\n\nWe received your request for a return of "
+             "{% if full_balance %}your full funded balance{% else %}{{ amount|usd }}{% endif %}"
+             "{% if loan_number %} from loan {{ loan_number }}{% endif %}, paid by {{ method }}"
+             "{% if requested_date %} on or after {{ requested_date|d }}{% endif %}.\n\nWe'll review it and be in touch. "
+             "Returns depend on the availability of funds under each loan; you'll get a deposit or payment notice when "
+             "the money is sent.\n\n{{ company_name }}\n{{ company_phone }}\n",
+        fields=[("amount", "Amount requested (blank if full balance)"), ("full_balance", "True if they asked for everything"),
+                ("loan_number", "Loan (blank = all positions)"), ("method", "ACH, check or wire"),
+                ("requested_date", "Date they'd like it")],
+        sample=dict(amount=Decimal("50000"), full_balance=False, loan_number="HL-2401", method="ACH",
+                    requested_date=_D() + timedelta(days=30))),
+    "return_request_declined": dict(
+        name="Return of funds request declined", audience="investor", setting="",
+        when="When staff decline an investor's return of funds request.",
+        subject="Your return of funds request",
+        body="Hello {{ name }},\n\nWe weren't able to process your return of funds request"
+             "{% if loan_number %} for loan {{ loan_number }}{% endif %} at this time.\n\n{{ reason }}\n\n"
+             "Please call us at {{ company_phone }} to discuss.\n\n{{ company_name }}\n",
+        fields=[("loan_number", "Loan (blank = all positions)"), ("reason", "Reason entered by staff")],
+        sample=dict(loan_number="HL-2401", reason="The loan is in construction; capital can be returned at payoff.")),
     "deposit_notice": dict(
         name="Deposit notice", audience="investor", setting="",
         when="Investor ACH credit files (distributions and returns of capital) and check/wire payments — timing set in Settings.",

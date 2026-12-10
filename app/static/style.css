@@ -14,6 +14,7 @@ nav.side a:hover{background:#1d3248;text-decoration:none;color:#fff}
 nav.side a.on{background:#1d3248;border-left-color:#7fb3e6;color:#fff;font-weight:600}
 nav.side a.on svg{opacity:1;color:#7fb3e6}
 nav.side .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:#7488a0;font-weight:700;padding:12px 20px 4px}
+nav.side a .count{margin-left:auto;background:#d9534f;color:#fff;font-size:11px;font-weight:700;border-radius:9px;padding:1px 7px;line-height:16px}
 nav.side .sep{height:1px;background:#24394f;margin:10px 0}
 nav.side .navfoot{margin-top:auto;padding:12px 0 14px;border-top:1px solid #24394f}
 nav.side .who{padding:0 20px;font-size:12px;color:#8696aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -92,3 +93,4 @@ td .row.tight input,td .row.tight select{padding:4px 6px}
 .sw-name{color:#fff;font-weight:600;font-size:13px}.sw-role{font-size:11px;color:#8696aa;margin-top:4px;text-transform:capitalize}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex-shrink:0}
 .sw-row select{flex:1;min-width:0;font-size:12.5px}
+table.info{width:100%;border-collapse:collapse}table.info td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}table.info td:first-child{color:var(--muted);white-space:nowrap;width:1%}table.info tr.tot td{border-top:2px solid var(--line)}

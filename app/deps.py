@@ -93,8 +93,20 @@ def flash(request: Request, msg: str, kind: str = "ok"):
     request.session.setdefault("flash", []).append([kind, msg])
 
 
+def _open_requests(request: Request) -> int:
+    db = getattr(request.state, "db", None)
+    if db is None or getattr(request.state, "user", None) is None:
+        return 0
+    try:
+        from .services.requests import open_count
+        return open_count(db)
+    except Exception:  # noqa: BLE001 — a count must never break a page
+        return 0
+
+
 def render(request: Request, name: str, **ctx):
     msgs = request.session.pop("flash", [])
+    ctx.setdefault("open_requests", _open_requests(request))
     return templates.TemplateResponse(request, name, {"flashes": msgs, "user": getattr(request.state, "user", None),
                                                       "company": getattr(request.state, "company", None),
                                                       **ctx})

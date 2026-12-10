@@ -223,6 +223,7 @@ async def get_db(request: Request):
     else:
         db_key, slug = resolve_company(request, portal=path.startswith("/portal"))
     db = company_session(db_key, slug)
+    request.state.db = db  # lets render() show sidebar counts
     try:
         yield db
     finally:

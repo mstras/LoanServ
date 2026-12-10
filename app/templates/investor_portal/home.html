@@ -19,6 +19,23 @@
 <div><h2>Recent distributions</h2><div class="tablewrap"><table><tr><th>Date</th><th>Loan</th><th class="n">Interest</th><th class="n">Principal</th><th class="n">Net</th><th>Paid</th></tr>
 {% for d in recent %}<tr><td>{{ d.effective_date|d }}</td><td>{{ d.loan.loan_number if d.loan else '' }}</td><td class="n">{{ d.interest|usd(true) }}</td><td class="n">{{ d.principal|usd(true) }}</td><td class="n">{{ d.net|usd }}</td><td class="small">{{ d.paid_date|d if d.paid else 'pending' }}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No distributions yet.</td></tr>{% endfor %}</table></div></div>
+<h2 id="requests">Return of funds</h2><div class="card">
+{% set openr = requests|selectattr('is_open')|list %}
+{% if requests %}<div class="tablewrap" style="margin-bottom:12px"><table><tr><th>Requested</th><th>Amount</th><th>Loan</th><th>Status</th><th></th></tr>
+{% for r in requests %}<tr><td>{{ r.created_at|d }}</td><td>{{ 'Full balance' if r.amount is none else r.amount|usd }} by {{ r.method|upper if r.method == 'ach' else r.method }}</td><td>{{ r.loan.loan_number if r.loan else 'All positions' }}</td>
+<td>{% if r.status == 'completed' %}<span class="badge ok">{{ r.result_amount|usd }} sent {{ r.handled_at|d }}</span>{% elif r.status == 'declined' %}<span class="badge err">Declined</span>{% if r.response %}<div class="small muted">{{ r.response }}</div>{% endif %}{% elif r.status == 'cancelled' %}<span class="badge">Cancelled</span>{% else %}<span class="badge warn">Under review</span>{% endif %}</td>
+<td class="n">{% if r.is_open %}<form method="post" action="/investor/requests/{{ r.id }}/cancel" class="inline"><button class="btn secondary sm">Cancel</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if return_positions %}<details class="box" style="margin-bottom:0"><summary>Request a return of funds</summary>
+<form method="post" action="/investor/return-request" style="margin-top:10px">
+<div class="row"><div class="field"><label>From</label><select name="loan_id"><option value="">All my positions ({{ return_positions|sum(attribute='balance')|usd }})</option>{% for p in return_positions %}<option value="{{ p.loan_id }}">Loan {{ p.loan.loan_number }}{% if p.loan.collateral %} — {{ p.loan.collateral }}{% endif %} ({{ p.balance|usd }})</option>{% endfor %}</select></div></div>
+<div class="row"><div class="field"><label><input type="radio" name="full" value="1" checked onclick="document.getElementById('ramt').disabled=true"> Full balance</label><label><input type="radio" name="full" value="0" onclick="document.getElementById('ramt').disabled=false;document.getElementById('ramt').focus()"> Part of it:</label></div>
+<div class="field"><label>Amount</label><input id="ramt" name="amount" placeholder="$" disabled></div>
+<div class="field"><label>Wanted on or after (optional)</label><input type="date" name="requested_date" min="{{ today }}"></div></div>
+<div class="row"><div class="field"><label>Send it by</label><select name="method">{% if inv.account_last4 %}<option value="ach">ACH to account ending {{ inv.account_last4 }}</option>{% endif %}<option value="check">Check</option><option value="wire">Wire</option></select></div><div class="field"></div></div>
+<div class="field"><label>Notes</label><textarea name="notes" style="min-height:50px"></textarea></div>
+<p class="small muted">Returns depend on the terms of each loan and the availability of funds. We'll review your request and email you when the money is sent.</p>
+<button class="btn">Submit request</button></form></details>{% else %}<p class="muted" style="margin:0">You have no funded positions to return.</p>{% endif %}
+</div>
 <h2 id="bank">Deposit account</h2><div class="card">
 <p style="margin-top:0">Distributions and returns of capital are deposited to: {% if inv.account_last4 %}<b>{{ inv.account_type|capitalize }} account ending {{ inv.account_last4 }}</b>{% else %}<b>no account on file</b> — we pay you by check until you add one{% endif %}</p>
 {% if inv.pending_account_enc %}<div class="flash warn">You asked to change this to the {{ inv.pending_type }} account ending {{ inv.pending_last4 }} on {{ inv.pending_at|d }}. We'll confirm with you before sending any payment there.

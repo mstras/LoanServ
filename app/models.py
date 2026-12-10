@@ -648,3 +648,43 @@ class NotificationRecipient(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     notification: Mapped[Notification] = relationship(back_populates="recipients")
+
+
+class ServiceRequest(Base):
+    """A request made in a portal: a borrower asking for a payoff statement, or an investor asking for
+    capital back. Staff work it from the Requests page; the outcome (a payoff letter, a return of
+    capital) is recorded on the request so both sides can see it."""
+    __tablename__ = "service_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))  # payoff | capital_return
+    status: Mapped[str] = mapped_column(String(20), default="new")  # new | in_progress | completed | declined | cancelled
+    borrower_id: Mapped[int | None] = mapped_column(ForeignKey("borrowers.id"), nullable=True)
+    investor_id: Mapped[int | None] = mapped_column(ForeignKey("investors.id"), nullable=True)
+    loan_id: Mapped[int | None] = mapped_column(ForeignKey("loans.id"), nullable=True)  # None = all positions
+    requested_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # payoff good-through / return date
+    amount: Mapped[Decimal | None] = mapped_column(Money, nullable=True)  # capital return; None = full balance
+    method: Mapped[str] = mapped_column(String(10), default="")  # capital return: ach | check | wire
+    reason: Mapped[str] = mapped_column(String(100), default="")
+    contact_name: Mapped[str] = mapped_column(String(200), default="")
+    contact_email: Mapped[str] = mapped_column(String(200), default="")  # third party (title / closing agent)
+    contact_phone: Mapped[str] = mapped_column(String(50), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    staff_notes: Mapped[str] = mapped_column(Text, default="")
+    response: Mapped[str] = mapped_column(Text, default="")  # shown to the requester (decline reason etc.)
+    document_path: Mapped[str] = mapped_column(String(500), default="")
+    result_amount: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    submitted_from: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    handled_by: Mapped[str] = mapped_column(String(200), default="")
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    borrower = relationship("Borrower")
+    investor = relationship("Investor")
+    loan = relationship("Loan")
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in ("new", "in_progress")
+
+    @property
+    def who(self):
+        return self.borrower or self.investor

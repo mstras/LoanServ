@@ -18,9 +18,9 @@ const bsel=document.querySelector('[name=borrower_id]');function nbShow(){docume
 <div class="field"><label>Loan type</label><select name="loan_type">{% for t in ['Commercial','Business','Residential','Construction','Bridge','Equipment','Line of credit','Other'] %}<option>{{ t }}</option>{% endfor %}</select></div>
 <div class="field"><label>Original principal ($)</label><input name="original_principal" required></div>
 <div class="field"><label>Note rate (%)</label><input name="note_rate" required placeholder="10.5"></div></div>
-<div class="row"><div class="field"><label>Payment type</label><select name="amort_type"><option value="amortizing">Amortizing (P&amp;I)</option><option value="interest_only">Interest only, balloon at maturity</option></select></div>
-<div class="field"><label>Term (months)</label><input name="term_months" required value="60"></div>
-<div class="field"><label>Amortization (months)</label><input name="amort_months" placeholder="= term; longer = balloon"></div>
+<div class="row"><div class="field"><label for="payment_type">Payment type</label><select id="payment_type" name="payment_type"><option value="pi">P&amp;I — fully amortizing</option><option value="balloon">P&amp;I with balloon at maturity</option><option value="io">Interest only — balloon at maturity</option></select></div>
+<div class="field"><label for="term_months">Term (months)</label><input id="term_months" name="term_months" required value="60"></div>
+<div class="field" id="amort_field" style="display:none"><label for="amort_months">Amortization (months)</label><input id="amort_months" name="amort_months" placeholder="e.g. 360 — longer than the term"></div>
 <div class="field"><label>Interest calculation</label><select name="interest_method"><option value="30/360">30/360 (scheduled)</option><option value="actual/365">Actual/365 (daily simple)</option><option value="actual/360">Actual/360</option></select></div></div>
 <div class="row"><div class="field"><label>Funding date</label><input type="date" name="funding_date" value="{{ today }}" required></div>
 <div class="field"><label>First payment date</label><input type="date" name="first_payment_date" required></div>
@@ -50,4 +50,5 @@ const bsel=document.querySelector('[name=borrower_id]');function nbShow(){docume
 </div>
 <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
 <button class="btn">Board loan</button></form>
+<script>(function(){var t=document.getElementById("payment_type"),f=document.getElementById("amort_field"),a=document.getElementById("amort_months");function up(){f.style.display=t.value==="balloon"?"":"none";a.required=t.value==="balloon"}t.addEventListener("change",up);up()})()</script>
 {% endblock %}

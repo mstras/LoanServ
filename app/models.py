@@ -75,6 +75,10 @@ class Borrower(PartyFields, Base):
         return [x for x in [self.address1, self.address2, csz] if x]
 
 
+PAYMENT_TYPES = {"pi": "P&I — fully amortizing", "balloon": "P&I with balloon at maturity",
+                 "io": "Interest only — balloon at maturity"}
+
+
 class Loan(Base):
     __tablename__ = "loans"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -156,6 +160,17 @@ class Loan(Base):
     @property
     def is_balloon(self):
         return self.amort_type == "amortizing" and self.amort_months > self.term_months
+
+    @property
+    def payment_type(self) -> str:
+        """pi (fully amortizing P&I) | balloon (P&I, balance due at maturity) | io (interest only)."""
+        if self.amort_type == "interest_only":
+            return "io"
+        return "balloon" if self.is_balloon else "pi"
+
+    @property
+    def payment_type_label(self) -> str:
+        return PAYMENT_TYPES.get(self.payment_type, "")
 
 
 class Transaction(Base):

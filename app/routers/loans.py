@@ -8,7 +8,7 @@ from sqlalchemy import func
 
 from ..db import get_db, money
 from ..deps import current_user, fdate, fdec, fint, flash, fpct, redirect, render
-from ..models import (AchAuthorization, BillingCycle, Borrower, Document, DrawRequest, EscrowItem, FundingEvent,
+from ..models import (PAYMENT_TYPES, AchAuthorization, BillingCycle, Borrower, Document, DrawRequest, EscrowItem, FundingEvent,
                       InsurancePolicy, Investor, Loan, LoanNote, Participation, Property, Statement, Transaction)
 from ..security import encrypt
 from .. import config
@@ -86,11 +86,19 @@ async def create_loan(request: Request, db=Depends(get_db), user=Depends(current
         if not funding or not first:
             raise ValueError("Funding and first payment dates are required")
         existing = f.get("boarding") == "existing"
+        ptype = f.get("payment_type") or {"interest_only": "io"}.get(f.get("amort_type"), "pi")
+        term = fint(f.get("term_months"))
+        amort = fint(f.get("amort_months")) or None
+        if ptype == "balloon" and (not amort or amort <= term):
+            raise ValueError("For a balloon, the amortization must be longer than the term")
+        if ptype == "pi" and not f.get("payment_type") and amort and amort > term:
+            ptype = "balloon"  # older forms: a longer amortization meant a balloon
         loan = board_loan(
             db, loan_number=f["loan_number"].strip(), borrower_id=bid,
             original_principal=fdec(f.get("original_principal")), note_rate=fpct(f.get("note_rate")),
-            term_months=fint(f.get("term_months")), amort_months=fint(f.get("amort_months")) or None,
-            amort_type=f.get("amort_type") or "amortizing", interest_method=f.get("interest_method") or "30/360",
+            term_months=term, amort_months=amort if ptype == "balloon" else None,
+            amort_type="interest_only" if ptype == "io" else "amortizing",
+            interest_method=f.get("interest_method") or "30/360",
             funding_date=funding, first_payment_date=first,
             pi_payment=fdec(f.get("pi_payment")) if f.get("pi_payment") else None,
             escrow_payment=fdec(f.get("escrow_payment")),
@@ -185,6 +193,12 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
         if cat == "shared":
             ctx["docs"] = [d for d in docs if d.share_borrower or d.share_investors]
         ctx["doc_today"] = date.today()
+    if tab == "terms":
+        ctx["payment_types"] = PAYMENT_TYPES
+        if not loan.frozen and loan.status == "active":
+            proj = servicing.project(loan)
+            ctx["final"] = proj[-1] if proj else None
+            ctx["regular"] = proj[0] if proj else None
     if tab == "statements":
         ctx["statements"] = (db.query(Statement).filter(Statement.loan_id == loan.id)
                              .order_by(Statement.statement_date.desc()).all())
@@ -196,7 +210,18 @@ async def edit_loan(request: Request, loan_id: int, db=Depends(get_db), user=Dep
     loan = _loan(db, loan_id)
     f = await request.form()
     before = {k: str(getattr(loan, k)) for k in ("note_rate", "pi_payment", "escrow_payment", "status", "grace_days",
-                                                 "late_fee_type", "late_fee_value", "servicing_fee_rate")}
+                                                 "late_fee_type", "late_fee_value", "servicing_fee_rate", "amort_type",
+                                                 "term_months", "amort_months", "maturity_date")}
+    ptype = f.get("payment_type") or loan.payment_type
+    term = fint(f.get("term_months"), loan.term_months) or loan.term_months
+    amort = fint(f.get("amort_months"), loan.amort_months) or loan.amort_months
+    if ptype not in PAYMENT_TYPES or term < 1 or term > 600 or amort < 1 or amort > 600:
+        flash(request, "Check the payment type, term and amortization (1–600 months)", "err")
+        return redirect(f"/loans/{loan_id}?tab=terms")
+    if ptype == "balloon" and amort <= term:
+        flash(request, f"For a balloon, the amortization ({amort} months) must be longer than the term ({term} months)."
+                       " Choose \"P&I — fully amortizing\" if it pays off over the term.", "err")
+        return redirect(f"/loans/{loan_id}?tab=terms")
     try:
         loan.status = f.get("status") or loan.status
         loan.loan_type = f.get("loan_type") or loan.loan_type
@@ -215,8 +240,12 @@ async def edit_loan(request: Request, loan_id: int, db=Depends(get_db), user=Dep
         loan.excess_to_principal = f.get("excess_to_principal") == "1"
         loan.billing_method = f.get("billing_method") or loan.billing_method
         loan.commitment = fdec(f.get("commitment"))
-        if f.get("maturity_date"):
-            loan.maturity_date = fdate(f.get("maturity_date"))
+        loan.amort_type = "interest_only" if ptype == "io" else "amortizing"
+        loan.amort_months = amort if ptype == "balloon" else term
+        new_maturity = fdate(f.get("maturity_date")) if f.get("maturity_date") else loan.maturity_date
+        if term != loan.term_months and new_maturity == loan.maturity_date:
+            new_maturity = servicing.maturity_for(loan.first_payment_date, term)  # a new term moves maturity
+        loan.term_months, loan.maturity_date = term, new_maturity
         loan.notes = f.get("notes", loan.notes)
         servicing.rebuild(db, loan)
         after = {k: str(getattr(loan, k)) for k in before}

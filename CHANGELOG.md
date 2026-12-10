@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Loan terms: payment type**
+- The Terms tab has a **Payment type** field: *P&I — fully amortizing*, *P&I with balloon at maturity* or *Interest only — balloon at maturity*, with the term and (for a balloon) the amortization period
+- Shows the standard payment for the chosen terms with a one-click **Use it**, and the estimated balloon due at maturity
+- Changing the term moves the maturity date (unless you set one), and every change is in the audit log
+- The new-loan form offers the same three payment types; a balloon must amortize over longer than its term
+- The loan header names the payment type
+
 ## 1.6.0 — 2026-12-10
 
 **Loan documents**

@@ -104,9 +104,40 @@ def _open_requests(request: Request) -> int:
         return 0
 
 
+def _branding(request: Request) -> dict:
+    """Logo for the company this page belongs to (staff or portal). Sign-in pages without a company use the only
+    active company, if there is just one."""
+    from .services import branding
+    try:
+        db = getattr(request.state, "db", None)
+        if db is not None:
+            from .db import current_company
+            from .services.common import get_settings
+            return branding.context(current_company.get(), get_settings(db))
+        from .db import SystemSession, company_session
+        from .system_models import Company
+        sdb = SystemSession()
+        try:
+            actives = sdb.query(Company).filter(Company.active.is_(True)).all()
+        finally:
+            sdb.close()
+        if len(actives) == 1:
+            c = actives[0]
+            cdb = company_session(c.db_key, c.slug)
+            try:
+                from .services.common import get_settings
+                return branding.context(c.slug, get_settings(cdb))
+            finally:
+                cdb.close()
+    except Exception:  # noqa: BLE001 — branding must never break a page
+        pass
+    return branding.context(None, None)
+
+
 def render(request: Request, name: str, **ctx):
     msgs = request.session.pop("flash", [])
     ctx.setdefault("open_requests", _open_requests(request))
+    ctx.setdefault("brand", _branding(request))
     return templates.TemplateResponse(request, name, {"flashes": msgs, "user": getattr(request.state, "user", None),
                                                       "company": getattr(request.state, "company", None),
                                                       **ctx})

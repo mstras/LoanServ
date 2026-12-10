@@ -2,6 +2,15 @@
 <h1>Settings — {{ company.name }}</h1><div class="sub">These settings apply to this company only.</div>
 {% include "settings/_tabs.html" %}
 {% macro cb(key, label) %}<label style="font-weight:400;color:var(--ink);margin-bottom:6px"><input type="checkbox" name="{{ key }}" value="1" {{ 'checked' if s[key]=='1' }}> {{ label }}</label>{% endmacro %}
+<div class="card" id="logo"><h3 style="margin-top:0">Logo</h3>
+<p class="small muted" style="margin-top:-6px">Shown in the sidebar, the borrower and investor portals, sign-in pages, and at the top of statements, payoff letters, investor statements and tax forms. PNG, JPG, WebP or SVG, up to 2 MB. A wide logo with a transparent background works best.</p>
+<div class="logo-preview" style="margin-bottom:12px"><div style="background:#fff">{% if brand.logo %}<img src="{{ brand.logo }}" alt="logo">{% else %}<span class="muted small">No logo — the company name is shown</span>{% endif %}</div>
+<div style="background:#152536">{% if brand.logo_dark %}<img src="{{ brand.logo_dark }}" alt="logo for dark backgrounds">{% elif brand.logo %}<span style="background:#fff;border-radius:8px;padding:8px 10px;display:inline-flex"><img src="{{ brand.logo }}" alt="logo" style="max-height:44px"></span>{% else %}<span class="small" style="color:#8696aa">Sidebar shows “LoanServ”</span>{% endif %}</div></div>
+<form method="post" action="/settings/logo" enctype="multipart/form-data">
+<div class="row"><div class="field"><label>Logo (for light backgrounds)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml">{% if brand.logo %}<label style="font-weight:400;color:var(--ink);margin-top:4px"><input type="checkbox" name="remove_logo" value="1"> Remove</label>{% endif %}</div>
+<div class="field"><label>Optional: version for the dark sidebar (white / light-colored logo)</label><input type="file" name="logo-dark" accept="image/png,image/jpeg,image/webp,image/svg+xml">{% if brand.logo_dark %}<label style="font-weight:400;color:var(--ink);margin-top:4px"><input type="checkbox" name="remove_logo-dark" value="1"> Remove</label>{% endif %}<div class="small muted">Without it, the sidebar shows your logo on a white tile.</div></div></div>
+<label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="logo_show_name" value="1" {{ 'checked' if s.logo_show_name == '1' }}> Also show the company name next to the logo (for icon-only logos)</label>
+<div style="margin-top:10px"><button class="btn">Save logo</button></div></form></div>
 <div class="card" id="company"><h3 style="margin-top:0">Company (appears on statements and letters)</h3>
 <form method="post" action="/settings"><input type="hidden" name="section" value="company">
 <div class="row"><div class="field"><label>Company name</label><input name="company_name" value="{{ s.company_name }}"></div><div class="field"><label>Phone</label><input name="company_phone" value="{{ s.company_phone }}"></div><div class="field"><label>Email</label><input name="company_email" value="{{ s.company_email }}"></div></div>

@@ -52,5 +52,9 @@ def render_string(name: str, **ctx) -> str:
 def render_pdf(name: str, **ctx) -> bytes:
     from weasyprint import HTML  # imported lazily: heavy
 
+    if "brand" not in ctx:
+        from .db import current_company
+        from .services import branding
+        ctx["brand"] = branding.context(current_company.get(), ctx.get("s"))
     html = render_string(name, **ctx)
     return HTML(string=html, base_url=str(TEMPLATE_DIR)).write_pdf()

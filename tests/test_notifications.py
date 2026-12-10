@@ -321,3 +321,27 @@ def test_lockup_blocks_return_requests(db):
     pa[loans[0].id].locked_until = date.today()  # lock-up ends today -> allowed
     db.flush()
     assert not pa[loans[0].id].is_locked()
+
+
+def test_logo_upload_rules(tmp_path, monkeypatch):
+    from app import config
+    from app.services import branding
+    monkeypatch.setattr(config, "STORAGE_DIR", tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+    assert branding.save("acme", "logo", png) == "png"
+    assert branding.find("acme", "logo").name == "logo.png"
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>'
+    assert branding.save("acme", "logo", svg) == "svg"
+    assert branding.find("acme", "logo").name == "logo.svg"  # replaces the png
+    assert not (tmp_path / "acme" / "branding" / "logo.png").exists()
+    with pytest.raises(ValueError):
+        branding.save("acme", "logo", b'<svg onload="alert(1)"></svg>')
+    with pytest.raises(ValueError):
+        branding.save("acme", "logo", b"GIF89a....")
+    with pytest.raises(ValueError):
+        branding.save("acme", "logo", png + b"0" * branding.MAX_BYTES)
+    assert branding.find("../etc", "logo") is None and branding.find("acme", "passwd") is None
+    ctx = branding.context("acme", {"logo_version": "7", "company_name": "Acme"})
+    assert ctx["logo"] == "/branding/acme/logo?v=7" and ctx["logo_dark"] == "" and not ctx["show_name"]
+    branding.remove("acme", "logo")
+    assert branding.context("acme", {})["show_name"]

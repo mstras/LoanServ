@@ -1,5 +1,5 @@
 <html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
-<h1>{{ s.company_name }}</h1><div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }}</div>
+{% if brand and brand.logo_file %}<img src="{{ brand.logo_file }}" style="max-height:52px;max-width:220px;display:block;margin-bottom:4px">{% if brand.show_name %}<h1>{{ s.company_name }}</h1>{% endif %}{% else %}<h1>{{ s.company_name }}</h1>{% endif %}<div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }}</div>
 <h2 style="margin-top:20px">{{ year }} Statement of Interest Income (Form 1099-INT information)</h2>
 <p><b>{{ inv.name }}</b><br>{{ inv.address1 }}<br>{{ inv.city }} {{ inv.state }} {{ inv.zip }}{% if inv.tin_last4 %}<br>Recipient TIN: ***-**-{{ inv.tin_last4 }}{% endif %}</p>
 <table style="width:70%"><tr><td>Box 1 — Interest income</td><td class="n"><b>{{ amount|usd }}</b></td></tr></table>

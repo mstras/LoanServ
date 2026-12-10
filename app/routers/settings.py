@@ -56,6 +56,31 @@ async def save_settings(request: Request, db=Depends(get_db), user=Depends(admin
     return redirect(f"/settings#{section or ''}")
 
 
+@router.post("/logo")
+async def save_logo(request: Request, db=Depends(get_db), user=Depends(admin_only)):
+    from ..db import current_company
+    from ..services import branding
+    f = await request.form()
+    slug = current_company.get()
+    try:
+        for variant in branding.VARIANTS:
+            if f.get(f"remove_{variant}") == "1":
+                branding.remove(slug, variant)
+            up = f.get(variant)
+            if up is not None and getattr(up, "filename", ""):
+                data = await up.read(branding.MAX_BYTES + 1)
+                branding.save(slug, variant, data)
+        set_setting(db, "logo_show_name", "1" if f.get("logo_show_name") == "1" else "0")
+        set_setting(db, "logo_version", branding.version())
+        audit(db, user.email, "settings.logo", detail=slug)
+        db.commit()
+        flash(request, "Logo saved")
+    except ValueError as e:
+        db.rollback()
+        flash(request, str(e), "err")
+    return redirect("/settings#logo")
+
+
 @router.post("/users")
 async def save_member(request: Request, user=Depends(admin_only)):
     """Company admins add people to (or change their role in) the current company."""

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-10
 
 **Backups** (Settings → Backups)
 - Back up a company in one click: all its data plus statements, documents, attachments and logos, in a single .zip (TMO import files and user accounts aren't included)

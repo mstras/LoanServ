@@ -1,6 +1,6 @@
 from decimal import Decimal, ROUND_HALF_UP
 
-from sqlalchemy import Integer, String, create_engine, event
+from sqlalchemy import BigInteger, String, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.types import TypeDecorator
 from starlette.requests import Request
@@ -17,9 +17,9 @@ def money(v) -> Decimal:
 
 
 class Money(TypeDecorator):
-    """Stores Decimal dollars as integer cents (exact, and SUM() works in SQL)."""
+    """Stores Decimal dollars as 64-bit integer cents (exact, and SUM() works in SQL)."""
 
-    impl = Integer
+    impl = BigInteger
     cache_ok = True
 
     def process_bind_param(self, value, dialect):
@@ -34,9 +34,9 @@ class Money(TypeDecorator):
 
 
 class Rate(TypeDecorator):
-    """Stores a Decimal rate (e.g. 0.1050) as a string, losslessly."""
+    """Stores a Decimal rate (e.g. 0.1050) or accumulator as a string, losslessly."""
 
-    impl = String(24)
+    impl = String(48)
     cache_ok = True
 
     def process_bind_param(self, value, dialect):
@@ -84,12 +84,20 @@ def make_engine(url: str | None = None, search_path: str | None = None):
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
         return eng
     if url.startswith("sqlite"):
-        return create_engine(url, connect_args={"check_same_thread": False})
+        eng = create_engine(url, connect_args={"check_same_thread": False})
+
+        @event.listens_for(eng, "connect")
+        def _fk(dbapi_conn, _):
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.close()
+        return eng
     args = {"options": f"-csearch_path={search_path}"} if search_path else {}
-    return create_engine(url, pool_pre_ping=True, connect_args=args)
+    return create_engine(url, pool_pre_ping=True, pool_size=2, max_overflow=3, pool_recycle=1800, connect_args=args)
 
 
 def _system_engine():
@@ -125,12 +133,35 @@ def add_missing_columns(eng, metadata):
                 if isinstance(arg, bool):
                     default = f" DEFAULT {('1' if arg else '0') if eng.dialect.name == 'sqlite' else str(arg).lower()}"
                 elif isinstance(arg, (int, float)):
-                    default = f" DEFAULT {int(arg) if ddl_type.upper().startswith('INT') else arg}"
+                    default = f" DEFAULT {int(arg) if 'INT' in ddl_type.upper() else arg}"
                 elif isinstance(arg, str):
                     default = " DEFAULT '" + arg.replace("'", "''") + "'"
-                elif arg is not None and ddl_type.upper().startswith("INT"):
+                elif arg is not None and "INT" in ddl_type.upper():
                     default = " DEFAULT 0"  # Money columns default to $0.00
                 conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {ddl_type}{default}'))
+
+
+def widen_columns(eng, metadata):
+    """Postgres only: databases created before 1.4 hold money in INTEGER (max ~$21M in cents) and rates in
+    VARCHAR(24). Widen them in place to BIGINT / VARCHAR(48). SQLite needs nothing (its INTEGER is 64-bit
+    and it does not enforce VARCHAR lengths)."""
+    if eng.dialect.name != "postgresql":
+        return
+    from sqlalchemy import inspect
+    insp = inspect(eng)
+    with eng.begin() as conn:
+        for table in metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"]: c["type"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                cur = have.get(col.name)
+                if cur is None:
+                    continue
+                if isinstance(col.type, Money) and cur.__class__.__name__.upper() == "INTEGER":
+                    conn.execute(text(f'ALTER TABLE {table.name} ALTER COLUMN "{col.name}" TYPE BIGINT'))
+                elif isinstance(col.type, Rate) and (getattr(cur, "length", None) or 48) < 48:
+                    conn.execute(text(f'ALTER TABLE {table.name} ALTER COLUMN "{col.name}" TYPE VARCHAR(48)'))
 
 
 def _fill_party_names(eng):
@@ -173,6 +204,7 @@ def company_engine(db_key: str):
                 eng = make_engine(f"sqlite:///{config.COMPANIES_DIR / (safe_key(db_key) + '.db')}")
             Base.metadata.create_all(eng)
             add_missing_columns(eng, Base.metadata)
+            widen_columns(eng, Base.metadata)
             _fill_party_names(eng)
             _engines[db_key] = eng
         return eng
@@ -183,10 +215,16 @@ _makers: dict[str, sessionmaker] = {}
 
 def company_session(db_key: str, slug: str | None = None):
     """Open a session on a company database and mark it as the current company (for file paths/links)."""
-    if db_key not in _makers:
-        _makers[db_key] = sessionmaker(bind=company_engine(db_key), expire_on_commit=False)
+    maker = _makers.get(db_key)
+    if maker is None:
+        eng = company_engine(db_key)
+        with _lock:
+            maker = _makers.get(db_key)
+            if maker is None:
+                maker = sessionmaker(bind=eng, expire_on_commit=False)
+                _makers[db_key] = maker
     current_company.set(slug or db_key)
-    return _makers[db_key]()
+    return maker()
 
 
 class NoCompany(Exception):

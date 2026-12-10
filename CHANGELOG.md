@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Security & data integrity hardening** (from an independent code review)
+- Each company's data is isolated more strictly: file paths, uploads and the TMO imports folder are per company (`/data/files/<short-name>/imports`); portals return "not found" when turned off; many pages now check the record exists before acting
+- Safer sign-in: redirects after login only go to this site; staff lockout after repeated failures; portal email lookups are exact matches
+- Upload size limits (documents 50 MB, attachments 25 MB, TMO files 500 MB); CSV exports guard against spreadsheet formulas; read-only users can't download CSVs; 1098/1099 exports are audited
+- Money columns are 64-bit (BIGINT) and rates allow longer values; existing Postgres databases are widened automatically on startup
+- SQLite now enforces foreign keys, so orphaned records can't be created; the TMO "replace" import removes child records in the right order
+- Servicing fixes: 30/360 February handling, payoffs mark the loan paid off with its date, reversals blocked on frozen loans and on already-reversed payments, returned ACH credits undo their distributions and trust entries, batches can't be settled twice, duplicate-draft checks limited to the month, draw status guards, NACHA amounts round half-up
+- Each investor can hold only one participation per loan; investor statements skip reversed funding
+- The nightly job keeps going if one loan fails, and reminders aren't sent twice on the same day
+
 **Borrowers & investors**
 - Individual or business: first, middle, last name and suffix for people; legal name, entity type, state of formation and a contact person (with title) for LLCs, trusts and IRAs
 - Separate mobile number, second address line for investors, US state dropdowns everywhere, email and ZIP validation

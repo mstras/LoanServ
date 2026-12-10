@@ -1,27 +1,40 @@
 import csv
 import io
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 from ..db import get_db
-from ..deps import current_user, fdate, render
+from ..deps import Forbidden, current_user, fdate, render
 from ..models import AuditLog, EmailLog, EscrowItem, Loan, Transaction
 from ..security import decrypt
 from ..services import documents, servicing
+from ..services.common import audit
 from .dashboard import delinquency_buckets
 
 router = APIRouter(prefix="/reports")
 ZERO = Decimal("0.00")
 
 
+def _csv_cell(v):
+    s = "" if v is None else str(v)
+    if s and s[0] in ("=", "+", "@", "\t", "\r"):
+        return "'" + s
+    if s.startswith("-"):
+        try:
+            Decimal(s)
+        except InvalidOperation:
+            return "'" + s
+    return s
+
+
 def csv_response(name, header, rows):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(header)
-    w.writerows(rows)
+    w.writerows([[_csv_cell(c) for c in r] for r in rows])
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
@@ -34,8 +47,10 @@ def index(request: Request, user=Depends(current_user)):
 def trial_balance(request: Request, fmt: str = "html", db=Depends(get_db), user=Depends(current_user)):
     loans = db.query(Loan).filter(Loan.status == "active").order_by(Loan.loan_number).all()
     today = date.today()
-    rows = [[l.loan_number, l.borrower.name, str(l.note_rate * 100), str(l.principal_balance), str(l.accrued_interest
-             + servicing.accrue(l.principal_balance, l.note_rate, l.interest_method, l.accrual_from, today)),
+    rows = [[l.loan_number, l.borrower.name, str(l.note_rate * 100), str(l.principal_balance),
+             str(l.accrued_interest + (servicing.unbilled_interest(l, today) if servicing.is_adb(l)
+                                       else servicing.accrue(l.principal_balance, l.note_rate, l.interest_method,
+                                                             l.accrual_from, today))),
              str(l.escrow_balance), str(l.suspense_balance), str(l.unpaid_late_fees), str(l.unpaid_fees),
              l.next_due_date.isoformat(), str(servicing.days_delinquent(l, today)), l.maturity_date.isoformat()]
             for l in loans]
@@ -93,6 +108,8 @@ def payments(request: Request, start: str = "", end: str = "", fmt: str = "html"
 
 @router.get("/1098")
 def form_1098(request: Request, year: int, fmt: str = "html", db=Depends(get_db), user=Depends(current_user)):
+    if fmt == "csv" and user.role == "readonly":
+        raise Forbidden()
     data = documents.interest_1098_rows(db, year)
     rows = []
     for r in data:
@@ -106,10 +123,12 @@ def form_1098(request: Request, year: int, fmt: str = "html", db=Depends(get_db)
     header = ["Loan", "Payer", "TIN", "Address", "City", "State", "ZIP", "Box 1 interest", "Box 2 principal Jan 1",
               "Box 3 origination", "Box 8 property", "≥ $600"]
     if fmt == "csv":
+        audit(db, user.email, "report.1098_csv", detail=f"year={year}, rows={len(rows)}")
+        db.commit()
         return csv_response(f"1098_{year}.csv", header, rows)
     return render(request, "reports/table.html", title=f"Mortgage interest received {year} (Form 1098 data)",
                   header=header, rows=rows, money_cols={7, 8}, totals={7: sum((r["interest"] for r in data), ZERO)},
-                  csv_url=f"?year={year}&fmt=csv",
+                  csv_url=f"?year={year}&fmt=csv" if user.role != "readonly" else "",
                   note="Box 1 is interest received during the year. CSV includes full TINs for upload to your 1098 "
                        "e-filing service. Per-loan year-end interest statements are on each loan's Statements tab.",
                   links=[(f"/loans/{r['loan'].id}/interest-{year}.pdf", r["loan"].loan_number) for r in data])
@@ -117,6 +136,8 @@ def form_1098(request: Request, year: int, fmt: str = "html", db=Depends(get_db)
 
 @router.get("/1099")
 def form_1099(request: Request, year: int, fmt: str = "html", db=Depends(get_db), user=Depends(current_user)):
+    if fmt == "csv" and user.role == "readonly":
+        raise Forbidden()
     from ..services.tax import investor_1099_rows
     data = investor_1099_rows(db, year)
     rows = []
@@ -127,10 +148,12 @@ def form_1099(request: Request, year: int, fmt: str = "html", db=Depends(get_db)
                      "Yes" if r["reportable"] else "No"])
     header = ["Recipient", "TIN", "Address", "City", "State", "ZIP", "Email", "Box 1 interest income", "File 1099-INT"]
     if fmt == "csv":
+        audit(db, user.email, "report.1099_csv", detail=f"year={year}, rows={len(rows)}")
+        db.commit()
         return csv_response(f"1099-INT_{year}.csv", header, rows)
     return render(request, "reports/table.html", title=f"1099-INT — interest paid to investors {year}", header=header,
                   rows=rows, money_cols={7}, totals={7: sum((r["interest"] for r in data), ZERO)},
-                  csv_url=f"?year={year}&fmt=csv",
+                  csv_url=f"?year={year}&fmt=csv" if user.role != "readonly" else "",
                   note="Box 1 = interest, default interest, late charges and other taxable amounts paid to each investor "
                        "during the year (by check/ACH date). Filing threshold $10. CSV includes full TINs for your "
                        "e-filing service.",

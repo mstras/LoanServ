@@ -3,16 +3,16 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 
 from ..db import get_sysdb
-from ..deps import current_user, flash, redirect, render, user_companies
+from ..deps import flash, redirect, render, safe_redirect_url, user_companies
 from ..security import check_password
-from ..system_models import Company, User
+from ..system_models import User
 
 router = APIRouter()
 
 
 @router.get("/login")
 def login_page(request: Request, next: str = "/"):
-    return render(request, "login.html", next=next, error="")
+    return render(request, "login.html", next=safe_redirect_url(next, "/"), error="")
 
 
 @router.post("/login")
@@ -20,9 +20,7 @@ async def login(request: Request, sdb=Depends(get_sysdb)):
     f = await request.form()
     email = (f.get("email") or "").strip().lower()
     user = sdb.query(User).filter(User.email == email).first()
-    nxt = f.get("next") or "/"
-    if not nxt.startswith("/") or nxt.startswith("//"):
-        nxt = "/"
+    nxt = safe_redirect_url(f.get("next"), "/")
     from ..services import portal_auth as pa
     ek, ik = f"staff:{email}", f"ip:{pa.client_ip(request)}"
     locked = pa.lockout_message(ek, ik)

@@ -190,7 +190,9 @@ def deliver_in_background(db_key: str, slug: str, notification_id: int):
     def run():
         db = company_session(db_key, slug)
         try:
-            deliver(db, db.get(Notification, notification_id))
+            n = db.get(Notification, notification_id)
+            if n is not None:
+                deliver(db, n)
         except Exception:  # noqa: BLE001
             log.exception("notification %s failed", notification_id)
         finally:

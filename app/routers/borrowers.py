@@ -58,6 +58,8 @@ async def save_borrower(request: Request, db=Depends(get_db), user=Depends(curre
     f = await request.form()
     bid = int(f.get("id") or 0)
     b = db.get(Borrower, bid) if bid else Borrower()
+    if not b:
+        raise HTTPException(404)
     from ..services.parties import apply_form
     problems = apply_form(b, f)
     if problems:
@@ -85,6 +87,8 @@ async def save_borrower(request: Request, db=Depends(get_db), user=Depends(curre
 @router.post("/{bid}/portal")
 async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Depends(current_user)):
     b = db.get(Borrower, bid)
+    if not b:
+        raise HTTPException(404)
     f = await request.form()
     action = f.get("action")
     from ..services import portal_auth as pa

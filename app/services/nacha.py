@@ -11,7 +11,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 TX_CODES = {
     ("checking", "credit"): "22",
@@ -49,7 +49,7 @@ def num(v, n: int) -> str:
 
 
 def cents(amount: Decimal) -> int:
-    return int((Decimal(amount) * 100).quantize(Decimal(1)))
+    return int((Decimal(amount) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 @dataclass
@@ -184,7 +184,8 @@ def build(orig: Originator, entries: list[Entry], effective: date, file_id_modif
     while len(lines) % 10:
         lines.append("9" * 94)
     for ln in lines:
-        assert len(ln) == 94, (len(ln), ln)
+        if len(ln) != 94:
+            raise NachaError(f"Generated NACHA record has invalid length {len(ln)} (expected 94)")
     return NachaFile(text=orig.line_ending.join(lines) + orig.line_ending, entry_count=file_entry_count,
                      total_debits=Decimal(file_debit) / 100, total_credits=Decimal(file_credit) / 100,
                      batches=summaries)

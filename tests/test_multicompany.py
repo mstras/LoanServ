@@ -145,4 +145,4 @@ def test_company_context_reaches_routes(env):
     r = c.post("/borrowers/save", data={"name": "Ctx Borrower", "email": "ctx@example.com"})
     bid_ = r.url.path.rsplit("/", 1)[1]
     r = c.post(f"/borrowers/{bid_}/portal", data={"action": "invite"})
-    assert f"/portal/invite/" in r.text and f"?c={bslug}" in r.text
+    assert "/portal/invite/" in r.text and f"?c={bslug}" in r.text

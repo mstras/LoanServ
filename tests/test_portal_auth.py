@@ -38,7 +38,7 @@ def env():
         staff.post("/switch-company", data={"slug": slug})
         db = company_session(key, slug)
         email = f"owner-{tag}@example.com"
-        b1, b2 = Borrower(name="Alpha Street LLC", email=email), Borrower(name="Beta Road LLC", email=email.upper())
+        b1, b2 = Borrower(name="Maple Street LLC", email=email), Borrower(name="Beta Road LLC", email=email.upper())
         inv = Investor(name="Pat Investor", email=f"inv-{tag}@example.com")
         db.add_all([b1, b2, inv])
         db.commit()
@@ -64,7 +64,7 @@ def test_invite_reset_multi_account_and_disable(env):
         r = p.post(f"/portal/invite/{tok}", data={"password": "short", "confirm": "short"})
         assert "at least 10" in r.text
         r = p.post(f"/portal/invite/{tok}", data={"password": "a-good-pass1", "confirm": "a-good-pass1"})
-        assert "Alpha Street LLC" in r.text
+        assert "Maple Street LLC" in r.text
         assert "expired" in p.get(f"/portal/invite/{tok}").text  # single use
     # second LLC on the same email: invite + set, then sign-in reaches both with a picker
     tok2 = _link(staff.post(f"/borrowers/{b2}/portal", data={"action": "invite"}).text, "/portal")
@@ -101,7 +101,7 @@ def test_forgot_password_and_expiry(env):
             r = p.post("/portal/forgot", data={"email": "nobody@example.com"})
             assert "emailed a link" in r.text  # same answer either way
             r = p.post(f"/portal/invite/{tok}", data={"password": "new-password1", "confirm": "new-password1"})
-            assert "Alpha Street LLC" in r.text
+            assert "Maple Street LLC" in r.text
     finally:
         pa.et.send_system = real
     # an expired link is refused
@@ -149,3 +149,16 @@ def test_investor_two_step(env, monkeypatch):
         n = len(codes)
         r = p.post("/investor/login", data={"email": iemail, "password": "investor-pass1"})
         assert "Pat Investor" in r.text and len(codes) == n  # remembered device: no new code
+
+
+def test_email_lookup_is_exact_not_a_pattern(env):
+    """A typed "%" or "_" must not match other people's records (a reset sent to many accounts)."""
+    staff, slug, key, email, (b1, b2, inv) = env
+    db = company_session(key, slug)
+    try:
+        assert {b.id for b in pa.records(db, pa.BORROWER, email)} == {b1, b2}  # case-insensitive, exact
+        local, domain = email.split("@")
+        for typed in ("%", f"%@{domain}", f"{local[:-1]}_@{domain}", f"{local}%"):
+            assert pa.records(db, pa.BORROWER, typed) == [], typed
+    finally:
+        db.close()

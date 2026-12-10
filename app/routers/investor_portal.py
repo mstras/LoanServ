@@ -179,7 +179,11 @@ def cancel_request(request: Request, rid: int, db=Depends(get_db), inv=Depends(p
     r = db.get(ServiceRequest, rid)
     if not r or r.investor_id != inv.id:
         raise HTTPException(404)
-    rq.cancel(db, r, f"investor portal:{inv.email}")
-    db.commit()
-    flash(request, "Request cancelled")
+    try:
+        rq.cancel(db, r, f"investor portal:{inv.email}")
+        db.commit()
+        flash(request, "Request cancelled")
+    except ValueError as e:
+        db.rollback()
+        flash(request, str(e), "err")
     return redirect("/investor#requests")

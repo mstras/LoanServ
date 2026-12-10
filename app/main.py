@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 
@@ -17,7 +18,25 @@ log = logging.getLogger("loanserv")
 logging.getLogger("fontTools").setLevel(logging.WARNING)
 logging.getLogger("weasyprint").setLevel(logging.WARNING)
 
-app = FastAPI(title="LoanServ", version=__version__, docs_url=None, redoc_url=None)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from .companies import bootstrap
+    config.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    bootstrap()
+    scheduler = None
+    if config.ENABLE_SCHEDULER:
+        from .services.jobs import start_scheduler
+        scheduler = start_scheduler()
+        app.state.scheduler = scheduler
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            scheduler.shutdown(wait=False)
+
+
+app = FastAPI(title="LoanServ", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="loanserv",
                    same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
@@ -66,13 +85,3 @@ async def _readonly(request: Request, exc):
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "version": __version__}
-
-
-@app.on_event("startup")
-def startup():
-    from .companies import bootstrap
-    config.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-    bootstrap()
-    if config.ENABLE_SCHEDULER:
-        from .services.jobs import start_scheduler
-        app.state.scheduler = start_scheduler()

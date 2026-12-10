@@ -5,11 +5,12 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
+from .. import config
 from ..db import get_db, money
 from ..deps import fdate, fdec, flash, portal_borrower, redirect, render
 from ..models import ServiceRequest, AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
 from ..security import check_password, encrypt, hash_password
-from ..services import bank, nacha, servicing
+from ..services import bank, servicing
 from ..services import portal_auth as pa
 from .portal_signin import add_signin_routes
 from ..services import requests as rq
@@ -63,9 +64,12 @@ def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
 @router.get("/statements/{sid}.pdf")
 def statement(sid: int, db=Depends(get_db), b=Depends(portal_borrower)):
     st = db.get(Statement, sid)
-    if not st or st.loan.borrower_id != b.id:
+    if not st or st.loan.borrower_id != b.id or not st.pdf_path:
         raise HTTPException(404)
-    return Response(Path(st.pdf_path).read_bytes(), media_type="application/pdf")
+    p = Path(st.pdf_path).resolve()
+    if not p.exists() or config.company_storage().resolve() not in p.parents:
+        raise HTTPException(404)
+    return Response(p.read_bytes(), media_type="application/pdf")
 
 
 @router.post("/loans/{loan_id}/pay")
@@ -76,6 +80,8 @@ async def pay(request: Request, loan_id: int, db=Depends(get_db), b=Depends(port
     loan = _own_loan(db, b, loan_id)
     f = await request.form()
     try:
+        if loan.status != "active" or loan.frozen:
+            raise ValueError("This loan is not accepting online payments")
         amt = money(fdec(f.get("amount")))
         if amt <= 0 or amt > 1_000_000:
             raise ValueError("Enter a valid amount")
@@ -90,15 +96,13 @@ async def pay(request: Request, loan_id: int, db=Depends(get_db), b=Depends(port
             if not a or a.loan_id != loan.id or not a.active:
                 raise ValueError("Bank account not found")
         else:
-            routing = (f.get("routing") or "").strip()
-            acct = (f.get("account") or "").strip()
-            if not nacha.valid_routing(routing):
-                raise ValueError("That routing number is not valid")
-            if not acct.isalnum() or len(acct) > 17 or acct != (f.get("account2") or "").strip():
-                raise ValueError("Account numbers must match (up to 17 digits)")
+            routing, acct = bank.clean(f.get("routing"), f.get("account"), f.get("account2"))
+            atype = f.get("account_type") or "checking"
+            if atype not in ("checking", "savings"):
+                atype = "checking"
             a = AchAuthorization(loan_id=loan.id, account_name=(f.get("account_name") or b.name)[:100], routing=routing,
                                  account_enc=encrypt(acct), account_last4=acct[-4:],
-                                 account_type=f.get("account_type") or "checking", recurring=False, sec_code="WEB",
+                                 account_type=atype, recurring=False, sec_code="WEB",
                                  authorized_via=f"portal {request.client.host if request.client else ''}")
             db.add(a)
             db.flush()
@@ -207,9 +211,13 @@ def cancel_request(request: Request, rid: int, db=Depends(get_db), b=Depends(por
     r = db.get(ServiceRequest, rid)
     if not r or r.borrower_id != b.id:
         raise HTTPException(404)
-    rq.cancel(db, r, f"portal:{b.email}")
-    db.commit()
-    flash(request, "Request cancelled")
+    try:
+        rq.cancel(db, r, f"portal:{b.email}")
+        db.commit()
+        flash(request, "Request cancelled")
+    except ValueError as e:
+        db.rollback()
+        flash(request, str(e), "err")
     return redirect("/portal#requests")
 
 

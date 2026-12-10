@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+import re
 
 from .. import config
 from ..models import Investor, Loan, Participation, ServiceRequest, now
@@ -67,13 +68,16 @@ def create_payoff(db, b, loan: Loan, good_through: date, reason: str, contact_na
 def complete_payoff(db, r: ServiceRequest, good_through: date, actor: str, send_to_contact: bool = True,
                     message: str = "", extra: list[dict] | None = None) -> int:
     """Generate the payoff statement, email it to the borrower (and the closing agent), and close the request."""
+    if not r.is_open:
+        raise ValueError("This request is already closed")
     from .documents import payoff_context, payoff_letter_pdf
     loan, b = r.loan, r.borrower
     pctx = payoff_context(db, loan, good_through, extra)
     pdf = payoff_letter_pdf(db, loan, good_through, extra=extra)
     folder = config.company_storage() / "payoffs"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"payoff_{loan.loan_number}_{good_through:%Y%m%d}_{r.id}.pdf"
+    safe_num = re.sub(r"[^A-Za-z0-9._-]", "_", loan.loan_number) or str(loan.id)
+    path = folder / f"payoff_{safe_num}_{good_through:%Y%m%d}_{r.id}.pdf"
     path.write_bytes(pdf)
     ctx = {**party_ctx(b), "loan_number": loan.loan_number, "good_through": good_through,
            "payoff_amount": pctx["total"], "per_diem": pctx["per_diem"], "expires": pctx["expires"], "message": message}
@@ -144,6 +148,8 @@ def create_capital_return(db, inv: Investor, loan: Loan | None, amount: Decimal 
 def complete_capital_return(db, r: ServiceRequest, amounts: dict[int, Decimal], eff: date, pay_by: str, actor: str,
                             reference: str = "", notify: bool = True) -> list[str]:
     """Return capital on each participation id -> amount, then close the request."""
+    if not r.is_open:
+        raise ValueError("This request is already closed")
     from .capital import return_capital
     msgs, total = [], Decimal("0")
     for pid, amt in amounts.items():
@@ -183,4 +189,4 @@ def cancel(db, r: ServiceRequest, actor: str):
 
 def document(r: ServiceRequest) -> Path | None:
     p = Path(r.document_path) if r.document_path else None
-    return p if p and p.exists() and config.STORAGE_DIR.resolve() in p.resolve().parents else None
+    return p if p and p.exists() and config.company_storage().resolve() in p.resolve().parents else None

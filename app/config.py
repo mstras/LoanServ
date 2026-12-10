@@ -27,10 +27,16 @@ def _secret_key() -> str:
         import secrets
         key = secrets.token_hex(32)
         path.write_text(key)
-        path.chmod(0o600)
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
         return key
-    except OSError:
-        return "insecure-dev-key"  # read-only/dev environments
+    except OSError as e:
+        raise RuntimeError(
+            f"SECRET_KEY is not set and {path} is not writable ({e}). "
+            "Set SECRET_KEY explicitly or mount a writable DATA_DIR."
+        ) from e
 
 
 SECRET_KEY = _secret_key()

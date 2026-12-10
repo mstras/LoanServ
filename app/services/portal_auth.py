@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass
 from datetime import timedelta
 
+from sqlalchemy import func
+
 from .. import config
 from ..models import Borrower, Investor, now
 from ..security import check_password, hash_password, token
@@ -117,7 +119,8 @@ def records(db, kind: Kind, email: str):
     email = (email or "").strip().lower()
     if not email:
         return []
-    return db.query(kind.model).filter(kind.model.email.ilike(email)).order_by(kind.model.name).all()
+    # exact, case-insensitive match — never LIKE/ILIKE, where "%" or "_" in a typed email would match other people
+    return db.query(kind.model).filter(func.lower(kind.model.email) == email).order_by(kind.model.name).all()
 
 
 def authenticate(db, kind: Kind, email: str, password: str) -> list:

@@ -2,8 +2,10 @@
 and build credit batches for investor distributions."""
 import string
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
+
+from sqlalchemy import func
 
 from ..db import money
 from ..models import AchAuthorization, AchBatch, AchEntry, Distribution, Investor, Loan, Transaction
@@ -53,6 +55,7 @@ def preview_debits(db, eff: date, include_all=False) -> list[dict]:
                                                            AchAuthorization.recurring.is_(True),
                                                            Loan.status == "active").all())
     month_start = eff.replace(day=1)
+    next_month = servicing.add_months(month_start, 1)
     for a in auths:
         if not include_all and a.draft_day != eff.day:
             continue
@@ -60,6 +63,7 @@ def preview_debits(db, eff: date, include_all=False) -> list[dict]:
         amt = a.fixed_amount if a.amount_mode == "fixed" else regular_amount(loan, eff)
         dup = (db.query(AchEntry).join(AchBatch)
                .filter(AchEntry.authorization_id == a.id, AchBatch.effective_date >= month_start,
+                       AchBatch.effective_date < next_month,
                        AchEntry.status.in_(["pending", "posted"])).first())
         rows.append({"auth": a, "loan": loan, "amount": money(amt), "duplicate": dup is not None,
                      "selected": amt > 0 and dup is None})
@@ -72,8 +76,8 @@ def queued_entries(db, kind="debit"):
 
 
 def _file_modifier(db) -> str:
-    today = datetime.now().date()
-    n = sum(1 for b in db.query(AchBatch).all() if b.created_at and b.created_at.date() == today)
+    today_start = datetime.combine(datetime.now().date(), time.min)
+    n = db.query(func.count(AchBatch.id)).filter(AchBatch.created_at >= today_start).scalar() or 0
     return (string.ascii_uppercase + string.digits)[n % 36]
 
 
@@ -125,6 +129,8 @@ def create_debit_batch(db, eff: date, selections: list[tuple[int, Decimal]], que
 
 
 def settle_batch(db, batch: AchBatch, actor) -> int:
+    if batch.status in ("settled", "void"):
+        raise ValueError(f"Batch is already {batch.status}")
     n = 0
     for e in batch.entries:
         if batch.kind == "debit" and e.status == "pending" and e.loan_id:
@@ -160,6 +166,20 @@ def _receipt(db, loan: Loan, t: Transaction):
 
 def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
     if e.status == "returned":
+        return
+    was_paid = e.status == "paid"
+    if e.kind == "credit":
+        for d in db.query(Distribution).filter(Distribution.ach_entry_id == e.id).all():
+            d.paid = False
+            d.paid_date = None
+            d.ach_entry_id = None
+        if was_paid:
+            trust.record(db, e.amount, date.today(), reference=e.trace_number, payee=e.name,
+                         memo=f"ACH credit return {code} ({RETURN_CODES.get(code, 'returned')}) — batch {e.batch_id}",
+                         investor_id=e.investor_id, actor=actor)
+        e.status = "returned"
+        e.return_code = code
+        audit(db, actor, "ach.return", "ach_entry", e.id, code)
         return
     loan = db.get(Loan, e.loan_id) if e.loan_id else None
     if e.transaction_id and loan:

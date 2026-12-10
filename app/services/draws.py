@@ -71,8 +71,14 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
     amount = money(amount)
     if amount <= 0:
         raise DrawError("Draw amount must be positive")
+    if request is not None and request.status not in ("requested", "approved"):
+        raise DrawError(f"Draw #{request.number} is already {request.status}")
     if loan.commitment and amount > holdback(db, loan):
         raise DrawError(f"Draw exceeds the remaining commitment of ${holdback(db, loan):,.2f}")
+    if funding == "investor" and investor_id:
+        existing_part = next((p for p in loan.participations if p.investor_id == investor_id), None)
+        if existing_part is not None and existing_part.pct is not None:
+            raise DrawError("This investor holds a percentage participation; convert it to dollar funding first")
     t = servicing.post(db, loan, actor, type="draw", amount=amount, effective_date=eff,
                        memo=memo or (f"Draw #{request.number}" if request else "Draw"),
                        investor_id=investor_id if funding == "investor" else None)

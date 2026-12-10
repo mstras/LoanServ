@@ -1,12 +1,13 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlparse
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .db import SystemSession, get_db, resolve_company
+from .db import SystemSession, current_company, get_db, resolve_company
 from .models import Borrower
-from .system_models import Company, Membership, User
+from .system_models import Company, User
 from .templating import templates
 
 
@@ -73,6 +74,9 @@ def superadmin_only(user: User = Depends(current_user)) -> User:
 
 
 def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
+    from .services.common import get_settings
+    if get_settings(db).get("portal_enabled") != "1":
+        raise HTTPException(404)
     bid = request.session.get("borrower_id")
     b = db.get(Borrower, bid) if bid and bid in (request.session.get("borrower_ids") or [bid]) else None
     if not b or not b.portal_password_hash:  # access removed -> signed out right away
@@ -82,6 +86,9 @@ def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
 
 def portal_investor(request: Request, db=Depends(get_db)):
     from .models import Investor
+    from .services.common import get_settings
+    if get_settings(db).get("investor_portal_enabled") != "1":
+        raise HTTPException(404)
     iid = request.session.get("investor_id")
     i = db.get(Investor, iid) if iid and iid in (request.session.get("investor_ids") or [iid]) else None
     if not i or not i.portal_password_hash:
@@ -111,7 +118,6 @@ def _branding(request: Request) -> dict:
     try:
         db = getattr(request.state, "db", None)
         if db is not None:
-            from .db import current_company
             from .services.common import get_settings
             return branding.context(current_company.get(), get_settings(db))
         from .db import SystemSession, company_session
@@ -123,12 +129,14 @@ def _branding(request: Request) -> dict:
             sdb.close()
         if len(actives) == 1:
             c = actives[0]
+            prev = current_company.get()
             cdb = company_session(c.db_key, c.slug)
             try:
                 from .services.common import get_settings
                 return branding.context(c.slug, get_settings(cdb))
             finally:
                 cdb.close()
+                current_company.set(prev)
     except Exception:  # noqa: BLE001 — branding must never break a page
         pass
     return branding.context(None, None)
@@ -158,6 +166,22 @@ def render(request: Request, name: str, **ctx):
 
 def redirect(url: str):
     return RedirectResponse(url, status_code=303)
+
+
+def safe_redirect_url(url: str | None, fallback: str = "/", request: Request | None = None) -> str:
+    """Only allow same-origin relative redirects (blocks external URLs, //host, and /\\host)."""
+    if not url:
+        return fallback
+    url = url.strip()
+    if request is not None and (url.startswith("http://") or url.startswith("https://")):
+        p = urlparse(url)
+        if p.netloc == request.url.netloc:
+            url = p.path + (f"?{p.query}" if p.query else "")
+        else:
+            return fallback
+    if not url.startswith("/") or url.startswith("//") or url.startswith("/\\"):
+        return fallback
+    return url
 
 
 # form parsing helpers

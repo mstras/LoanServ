@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base, make_engine
-from app.models import Borrower, Investor, Participation, Transaction
+from app.models import Borrower, Investor, Participation
 from app.services import nacha, servicing
 from app.services.boarding import board_loan
 

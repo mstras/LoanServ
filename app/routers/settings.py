@@ -1,7 +1,7 @@
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import config
 from ..db import get_db
@@ -133,8 +133,8 @@ async def save_member(request: Request, user=Depends(admin_only)):
             u = User(email=email, name=f.get("name") or "", password_hash=hash_password(f["password"]))
             sdb.add(u)
             sdb.flush()
-        elif f.get("password") and not u.is_superadmin and len(u.memberships) <= 1:
-            u.password_hash = hash_password(f["password"])  # only for users who belong to this company alone
+        elif f.get("password") and not u.is_superadmin and len(u.memberships) == 1 and u.memberships[0].company_id == comp.id:
+            u.password_hash = hash_password(f["password"])  # only for users who belong solely to this company
         if u.id == user.id:
             role = "admin"
         m = sdb.query(Membership).filter_by(user_id=u.id, company_id=comp.id).first()
@@ -177,19 +177,25 @@ def run_daily_now(request: Request, db=Depends(get_db), user=Depends(admin_only)
 
 
 # ---------------------------------------------------------------- TMO import
-IMPORT_DIR = config.DATA_DIR / "imports"  # shared drop folder: copy .TMO files here
+MAX_IMPORT_BYTES = 500 * 1024 * 1024  # 500 MB
+
+
+def _import_dir() -> Path:
+    d = config.company_storage() / "imports"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 @router.get("/import")
 def import_page(request: Request, db=Depends(get_db), user=Depends(admin_only)):
     import shutil as _sh
     from ..models import ImportRun, Loan
-    IMPORT_DIR.mkdir(parents=True, exist_ok=True)
-    files = sorted([p.name for p in IMPORT_DIR.iterdir() if p.suffix.lower() in (".tmo", ".mdb", ".accdb")])
+    import_dir = _import_dir()
+    files = sorted([p.name for p in import_dir.iterdir() if p.suffix.lower() in (".tmo", ".mdb", ".accdb")])
     runs = db.query(ImportRun).order_by(ImportRun.started_at.desc()).limit(20).all()
     imported = db.query(Loan).filter(Loan.source == "tmo").count()
     return render(request, "settings/import.html", files=files, runs=runs, imported=imported,
-                  mdbtools=bool(_sh.which("mdb-export")), import_dir=str(IMPORT_DIR))
+                  mdbtools=bool(_sh.which("mdb-export")), import_dir=str(import_dir))
 
 
 @router.post("/import")
@@ -198,18 +204,25 @@ async def start_import(request: Request, db=Depends(get_db), user=Depends(admin_
     import threading
     from ..importers.tmo import run_import_job
     from ..models import ImportRun
-    IMPORT_DIR.mkdir(parents=True, exist_ok=True)
+    import_dir = _import_dir()
     f = await request.form()
     up = f.get("file")
     if up is not None and getattr(up, "filename", ""):
-        name = re.sub(r"[^A-Za-z0-9._-]", "_", up.filename)
-        dest = IMPORT_DIR / name
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(up.filename).name)
+        dest = import_dir / name
+        written = 0
         with open(dest, "wb") as out:
             while chunk := await up.read(1 << 22):
+                written += len(chunk)
+                if written > MAX_IMPORT_BYTES:
+                    out.close()
+                    dest.unlink(missing_ok=True)
+                    flash(request, "Import file exceeds the 500 MB upload limit", "err")
+                    return redirect("/settings/import")
                 out.write(chunk)
     else:
         name = Path(f.get("existing") or "").name
-        dest = IMPORT_DIR / name
+        dest = import_dir / name
         if not name or not dest.exists():
             flash(request, "Upload a .TMO file or pick one from the imports folder", "err")
             return redirect("/settings/import")
@@ -231,6 +244,8 @@ def import_status(request: Request, rid: int, db=Depends(get_db), user=Depends(a
     from ..importers.tmo import log_path
     from ..models import ImportRun
     run = db.get(ImportRun, rid)
+    if not run:
+        raise HTTPException(404)
     log = run.log
     lp = log_path(rid, request.state.company.slug)
     if run.status == "running" and lp.exists():

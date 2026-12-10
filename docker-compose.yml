@@ -16,7 +16,9 @@ services:
       TZ: ${TZ:-America/New_York}   # business dates and the nightly jobs follow this; times shown can be set per company
       DATABASE_URL: postgresql+psycopg://loanserv:${POSTGRES_PASSWORD:-loanserv}@db:5432/loanserv
     volumes:
-      - loanserv-data:/data          # company files, statements, uploads, imports, generated secret key
+      - loanserv-data:/data          # company files, statements, uploads, imports, backups, generated secret key
+      # Keep backups on another disk or a NAS: mount it and set LOANSERV_BACKUP_DIR=/backups in .env
+      # - /path/on/host/loanserv-backups:/backups
     depends_on:
       db:
         condition: service_healthy

@@ -62,6 +62,18 @@ def fdate(v, fmt="%m/%d/%Y"):
 
 env = templates.env
 env.filters["usd"] = usd
+
+
+def filesize(n) -> str:
+    n = float(n or 0)
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,.0f} {unit}" if unit == "bytes" else f"{n:,.1f} {unit}"
+        n /= 1024
+    return f"{n:,.1f} GB"
+
+
+env.filters["filesize"] = filesize
 env.filters["pct"] = pct
 env.filters["d"] = fdate
 env.filters["prevday"] = lambda v: (v - timedelta(days=1)) if v else v

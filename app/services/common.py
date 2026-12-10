@@ -17,6 +17,12 @@ Payoff charges on this statement are due even if the payoff does not close.
 When the loan is paid in full we will prepare the release of the mortgage, unless the lender directs otherwise."""
 
 DEFAULTS = {
+    "backup_schedule": "off",  # off | daily | weekly | monthly
+    "backup_hour": "1",
+    "backup_weekday": "6",  # 0 = Monday … 6 = Sunday
+    "backup_monthday": "1",
+    "backup_keep": "14",  # scheduled backups kept; manual ones are never removed automatically
+    "backup_last_scheduled": "",
     "company_name": "My Company",
     "company_address": "",
     "company_phone": "",

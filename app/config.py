@@ -62,6 +62,7 @@ DAILY_JOB_HOUR = int(os.getenv("DAILY_JOB_HOUR", "2"))
 SECURE_COOKIES = _bool("SECURE_COOKIES", False)
 
 STORAGE_DIR = DATA_DIR / "files"
+BACKUP_DIR = Path(os.getenv("LOANSERV_BACKUP_DIR") or (DATA_DIR / "backups"))  # one folder per company
 
 
 def company_storage():

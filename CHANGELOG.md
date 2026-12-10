@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Backups** (Settings → Backups)
+- Back up a company in one click: all its data plus statements, documents, attachments and logos, in a single .zip (TMO import files and user accounts aren't included)
+- Scheduled backups: daily, weekly or monthly at a chosen hour, keeping the last N; manual, uploaded and before-restore backups are never removed automatically
+- Download and upload backups; restore over the company (its current data is saved first as a "before restore" backup, and the restore is checked before anything is committed) or, for super admins, as a new company
+- Backups move between servers and between SQLite and Postgres; file links follow the company to its new folder; bank and tax ID numbers stay encrypted (readable only with the same encryption key, which the restore page warns about)
+- `LOANSERV_BACKUP_DIR` keeps backups on another disk or NAS
+
 ## 1.4.1 — 2026-12-10
 
 - New LoanServ logo, used in the sidebar, on the staff sign-in page, as the browser tab icon and in the README

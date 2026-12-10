@@ -1,7 +1,7 @@
 """Capture the README screenshots from the demo data.
 
     DATA_DIR=/tmp/demo python scripts/seed_demo.py && DATA_DIR=/tmp/demo python scripts/seed_demo.py "Seaside Bridge Lending"
-    DATA_DIR=/tmp/demo ENABLE_SCHEDULER=false uvicorn app.main:app --port 8811 &
+    DATA_DIR=/tmp/demo ENABLE_SCHEDULER=true LOANSERV_BACKUP_DIR=/backups uvicorn app.main:app --port 8811 &
     python scripts/screenshots.py [http://127.0.0.1:8811]
 
 Needs Playwright (pip install playwright && playwright install chromium) and pdftoppm (poppler-utils).
@@ -80,6 +80,15 @@ def main():
         shot(s, "template-editor", "/notifications/templates/auto/deposit_notice")
         shot(s, "investor-statements", "/investors/statements")
         shot(s, "import", "/settings/import")
+        s.goto(BASE + "/settings/backups")  # a schedule and a backup to show
+        s.select_option("#backup_schedule", "weekly")
+        s.select_option("#backup_hour", "2")
+        s.click("text=Save schedule")
+        s.wait_for_load_state()
+        s.fill("#note", "Before year-end close")
+        s.click("form[action='/settings/backups/create'] button")
+        s.wait_for_selector("text=finished", timeout=60000)
+        shot(s, "backups", "/settings/backups")
         shot(s, "settings", "/settings")
         shot(s, "companies", "/admin/companies")
         shot(s, "users", "/admin/users")

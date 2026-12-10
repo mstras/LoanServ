@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import __version__, config
 from .db import NoCompany
 from .deps import Forbidden, LoginRequired, SwitchedCompany
-from .routers import (admin, ach, pwa, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
+from .routers import (admin, ach, backups, pwa, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
                       portal, reports, requests, settings, statements, trust)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -41,7 +41,7 @@ app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cook
                    same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
-for r in (pwa, auth, branding, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
+for r in (pwa, backups, auth, branding, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
           investor_portal, notifications, requests):
     app.include_router(r.router)
 

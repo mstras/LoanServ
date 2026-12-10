@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<h1>Settings — {{ company.name }}</h1>
+{% include "settings/_tabs.html" %}
+{% if job.status == 'running' %}<meta http-equiv="refresh" content="2">{% endif %}
+<h2 style="margin-top:0">{{ 'Backup' if job.kind == 'backup' else 'Restore' }} <span class="badge {{ 'ok' if job.status == 'done' else 'err' if job.status == 'failed' else 'warn' }}">{{ {'running': 'running…', 'done': 'finished', 'failed': 'failed'}[job.status] }}</span></h2>
+{% if job.log %}<pre class="nacha" style="white-space:pre-wrap">{{ job.log|join('\n') }}</pre>{% endif %}
+{% set r = job.result %}
+{% if job.status == 'failed' %}<div class="flash err">{{ job.error }}{% if job.kind == 'restore' %} Nothing was changed{% if r is none %}{% endif %}.{% endif %}</div>{% endif %}
+{% if job.status == 'done' and job.kind == 'restore' %}
+<div class="flash ok">Restored {{ '{:,}'.format(r.rows) }} records and {{ '{:,}'.format(r.files) }} files{% if r.new_company %} into the new company <b>{{ r.new_company.name }}</b>{% endif %}.{% if r.safety %} The data it replaced was saved as <b>{{ r.safety }}</b>.{% endif %}</div>
+{% if not r.key_matches %}<div class="flash warn">This backup was made on a server with a different encryption key, so stored bank account and tax ID numbers can't be read here. Re-enter them, or run LoanServ with the original server's <code>SECRET_KEY</code> / <code>ENCRYPTION_KEY</code>.</div>{% endif %}
+{% if r.skipped_tables %}<div class="flash warn">Skipped data this version doesn't know about: {{ r.skipped_tables|join(', ') }}.</div>{% endif %}
+{% if r.count_mismatch %}<div class="flash warn">Some record counts differ from the backup's manifest: {% for t, v in r.count_mismatch.items() %}{{ t }} ({{ v[0] }} expected, {{ v[1] }} restored){{ ', ' if not loop.last }}{% endfor %}.</div>{% endif %}
+{% endif %}
+<div class="actions">{% if job.status == 'done' and r and r.new_company %}<form method="post" action="/switch-company" style="display:inline"><input type="hidden" name="slug" value="{{ r.new_company.slug }}"><button class="btn">Open {{ r.new_company.name }}</button></form>{% elif job.status == 'done' and job.kind == 'restore' %}<a class="btn" href="/">Go to the dashboard</a>{% endif %}<a class="btn secondary" href="/settings/backups">Back to backups</a></div>
+{% endblock %}

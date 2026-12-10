@@ -132,5 +132,7 @@ def start_scheduler():
 
     sched = BackgroundScheduler(timezone=config.TZ)
     sched.add_job(scheduled_job, "cron", hour=config.DAILY_JOB_HOUR, minute=5, id="daily")
+    from .backups import scheduled_job as backup_job
+    sched.add_job(backup_job, "cron", minute=20, id="backups", max_instances=1, coalesce=True)
     sched.start()
     return sched

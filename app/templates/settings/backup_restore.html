@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block content %}
+<h1>Settings — {{ company.name }}</h1>
+{% include "settings/_tabs.html" %}
+<h2 style="margin-top:0">Restore a backup</h2>
+<div class="sub">{{ bname }}</div>
+<div class="grid g2">
+<div class="card"><h3 style="margin-top:0">What's in it</h3>
+<dl class="kv"><dt>Company</dt><dd>{{ m.company.name }}</dd>
+<dt>Made</dt><dd>{{ created|d('%m/%d/%Y %I:%M %p') }}{% if m.by %} by {{ m.by }}{% endif %}</dd>
+<dt>LoanServ version</dt><dd>{{ m.app_version }}</dd>
+{% if m.note %}<dt>Note</dt><dd>{{ m.note }}</dd>{% endif %}
+<dt>Files</dt><dd>{{ '{:,}'.format(m.files) }} ({{ m.files_bytes|filesize }})</dd></dl>
+<table style="margin-top:12px"><tr><th>Records</th><th class="num">In backup</th><th class="num">Now</th></tr>
+{% for t in ['loans', 'borrowers', 'investors', 'transactions', 'participations', 'distributions', 'statements', 'documents'] %}{% if t in tables or t in current %}<tr><td>{{ t|replace('_', ' ')|capitalize }}</td><td class="num">{{ '{:,}'.format(tables.get(t, 0)) }}</td><td class="num">{{ '{:,}'.format(current.get(t, 0)) }}</td></tr>{% endif %}{% endfor %}
+</table>
+{% if not key_matches %}<div class="flash warn" style="margin-top:12px">Made on a server with a different encryption key: stored bank account and tax ID numbers won't be readable after restoring here, unless this server uses the original <code>SECRET_KEY</code> / <code>ENCRYPTION_KEY</code>.</div>{% endif %}
+</div>
+<div>
+<div class="card"><h3 style="margin-top:0">Replace {{ company.name }}'s data</h3>
+<p class="small">Everything in <b>{{ company.name }}</b> is replaced with the backup: data and files. The current data is saved first as a <i>Before restore</i> backup, so you can go back. Anyone working in this company should stop until it finishes.</p>
+<form method="post" action="/settings/backups/{{ bname }}/restore"><input type="hidden" name="mode" value="replace">
+<div class="field"><label for="confirm">Type <b>{{ company.name }}</b> to confirm</label><input id="confirm" name="confirm" autocomplete="off" required></div>
+<button class="btn danger" {{ 'disabled' if busy }}>Replace and restore</button></form></div>
+{% if user.is_superadmin %}<div class="card"><h3 style="margin-top:0">Restore as a new company</h3>
+<p class="small">Creates a separate company from the backup and leaves {{ company.name }} untouched. Use this to move a company to another server or to look at old data side by side.</p>
+<form method="post" action="/settings/backups/{{ bname }}/restore"><input type="hidden" name="mode" value="new">
+<div class="field"><label for="new_name">New company name</label><input id="new_name" name="new_name" value="{{ suggested }}{{ ' (restored)' if suggested == company.name }}" required maxlength="120"></div>
+<button class="btn secondary">Create and restore</button></form></div>{% endif %}
+</div></div>
+<div class="actions"><a class="btn secondary" href="/settings/backups">Cancel</a></div>
+{% endblock %}

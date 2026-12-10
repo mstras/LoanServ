@@ -9,21 +9,24 @@
 <dt>Made</dt><dd>{{ created|d('%m/%d/%Y %I:%M %p') }}{% if m.by %} by {{ m.by }}{% endif %}</dd>
 <dt>LoanServ version</dt><dd>{{ m.app_version }}</dd>
 {% if m.note %}<dt>Note</dt><dd>{{ m.note }}</dd>{% endif %}
-<dt>Files</dt><dd>{{ '{:,}'.format(m.files) }} ({{ m.files_bytes|filesize }})</dd></dl>
+{% if not m.encrypted %}<dt>Files</dt><dd>{{ '{:,}'.format(m.files) }} ({{ m.files_bytes|filesize }})</dd>{% else %}<dt>Protection</dt><dd>Password (AES-256)</dd>{% endif %}</dl>
+{% if m.encrypted %}<p class="small muted" style="margin-top:12px">This backup is password-protected, so its contents can only be checked once it's unlocked during the restore. A wrong password stops the restore before anything changes.</p>{% else %}
 <table style="margin-top:12px"><tr><th>Records</th><th class="num">In backup</th><th class="num">Now</th></tr>
 {% for t in ['loans', 'borrowers', 'investors', 'transactions', 'participations', 'distributions', 'statements', 'documents'] %}{% if t in tables or t in current %}<tr><td>{{ t|replace('_', ' ')|capitalize }}</td><td class="num">{{ '{:,}'.format(tables.get(t, 0)) }}</td><td class="num">{{ '{:,}'.format(current.get(t, 0)) }}</td></tr>{% endif %}{% endfor %}
-</table>
-{% if not key_matches %}<div class="flash warn" style="margin-top:12px">Made on a server with a different encryption key: stored bank account and tax ID numbers won't be readable after restoring here, unless this server uses the original <code>SECRET_KEY</code> / <code>ENCRYPTION_KEY</code>.</div>{% endif %}
+</table>{% endif %}
+{% if not key_matches and not m.encrypted %}<div class="flash warn" style="margin-top:12px">Made on a server with a different encryption key: stored bank account and tax ID numbers won't be readable after restoring here, unless this server uses the original <code>SECRET_KEY</code> / <code>ENCRYPTION_KEY</code>.</div>{% endif %}
 </div>
 <div>
 <div class="card"><h3 style="margin-top:0">Replace {{ company.name }}'s data</h3>
 <p class="small">Everything in <b>{{ company.name }}</b> is replaced with the backup: data and files. The current data is saved first as a <i>Before restore</i> backup, so you can go back. Anyone working in this company should stop until it finishes.</p>
 <form method="post" action="/settings/backups/{{ bname }}/restore"><input type="hidden" name="mode" value="replace">
+{% if m.encrypted %}<div class="field"><label for="pw1">Backup password</label><input id="pw1" name="password" type="password" autocomplete="off" {{ '' if has_password else 'required' }} placeholder="{{ 'Leave blank to use this company’s backup password' if has_password }}"></div>{% endif %}
 <div class="field"><label for="confirm">Type <b>{{ company.name }}</b> to confirm</label><input id="confirm" name="confirm" autocomplete="off" required></div>
 <button class="btn danger" {{ 'disabled' if busy }}>Replace and restore</button></form></div>
 {% if user.is_superadmin %}<div class="card"><h3 style="margin-top:0">Restore as a new company</h3>
 <p class="small">Creates a separate company from the backup and leaves {{ company.name }} untouched. Use this to move a company to another server or to look at old data side by side.</p>
 <form method="post" action="/settings/backups/{{ bname }}/restore"><input type="hidden" name="mode" value="new">
+{% if m.encrypted %}<div class="field"><label for="pw2">Backup password</label><input id="pw2" name="password" type="password" autocomplete="off" {{ '' if has_password else 'required' }} placeholder="{{ 'Leave blank to use this company’s backup password' if has_password }}"></div>{% endif %}
 <div class="field"><label for="new_name">New company name</label><input id="new_name" name="new_name" value="{{ suggested }}{{ ' (restored)' if suggested == company.name }}" required maxlength="120"></div>
 <button class="btn secondary">Create and restore</button></form></div>{% endif %}
 </div></div>

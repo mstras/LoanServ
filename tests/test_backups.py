@@ -281,3 +281,86 @@ def test_money_and_dates_survive(env):
     col = Loan.__table__.c
     money = next(c for c in col if c.type.__class__.__name__ == "Money")
     assert bk._dec(money, "1234.56") == Decimal("1234.56")
+
+
+def test_password_protected_backups(env):
+    staff, slug, key, tag, (bid, iid) = env
+    r = staff.post("/settings/backups/password", data={"password": "short", "confirm": "short"})
+    assert "at least" in r.text
+    r = staff.post("/settings/backups/password", data={"password": "correct horse battery", "confirm": "nope nope nope"})
+    assert "match" in r.text
+    r = staff.post("/settings/backups/password", data={"password": "correct horse battery",
+                                                       "confirm": "correct horse battery"})
+    assert "password-protected" in r.text
+    r = staff.post("/settings/backups/create", data={"note": "locked"}, follow_redirects=False)
+    job = _wait(r.headers["location"].rsplit("/", 1)[1])
+    name = job["result"]["name"]
+    assert name.endswith(".lsbackup")
+    path = bk.backup_dir(slug) / name
+    raw = path.read_bytes()
+    assert not zipfile.is_zipfile(path) and b"Maple Street" not in raw and b"note.pdf" not in raw
+    item = [b for b in bk.listing(slug) if b["name"] == name][0]
+    assert item["encrypted"] and item["manifest"]["note"] == "locked"
+    page = staff.get("/settings/backups").text
+    assert "Password</span>" in page and "Contents shown after unlocking" in page
+    # change data, then a wrong password: refused, nothing changed, no safety backup made
+    db = company_session(key, slug)
+    db.add(Borrower(name="After Backup LLC", email="after@example.com"))
+    db.commit()
+    db.close()
+    before = {b["name"] for b in bk.listing(slug)}
+    r = staff.post(f"/settings/backups/{name}/restore",
+                   data={"mode": "replace", "confirm": f"Backup Co {tag}", "password": "wrong password!"},
+                   follow_redirects=False)
+    job = _wait(r.headers["location"].rsplit("/", 1)[1])
+    assert job["status"] == "failed" and "Wrong password" in job["error"]
+    assert {b["name"] for b in bk.listing(slug)} == before
+    db = company_session(key, slug)
+    assert db.query(Borrower).count() == 2
+    db.close()
+    # blank password: uses the company's backup password
+    r = staff.post(f"/settings/backups/{name}/restore", data={"mode": "replace", "confirm": f"Backup Co {tag}"},
+                   follow_redirects=False)
+    job = _wait(r.headers["location"].rsplit("/", 1)[1])
+    assert job["status"] == "done", job
+    assert job["result"]["safety"].endswith("-pre-restore.lsbackup")  # the safety copy is protected too
+    db = company_session(key, slug)
+    assert [b.name for b in db.query(Borrower)] == ["Maple Street LLC"]
+    db.close()
+    assert (config.STORAGE_DIR / slug / "documents" / "1" / "note.pdf").exists()
+    # download, upload elsewhere, restore as new company with the password typed in
+    dl = staff.get(f"/settings/backups/{name}/download")
+    assert dl.status_code == 200 and dl.content.startswith(b"LSBACKUP")
+    up = staff.post("/settings/backups/upload", files={"file": ("copy.lsbackup", dl.content, "application/octet-stream")})
+    assert "Uploaded" in up.text
+    up_name = [b for b in bk.listing(slug) if b["kind"] == "uploaded"][0]["name"]
+    assert up_name.endswith(".lsbackup")
+    staff.post("/settings/backups/password", data={"action": "remove"})
+    r = staff.post(f"/settings/backups/{up_name}/restore", data={"mode": "new", "new_name": f"Unlocked {tag}"},
+                   follow_redirects=False)
+    assert "enter its password" in _wait(r.headers["location"].rsplit("/", 1)[1])["error"]
+    s = SystemSession()
+    assert not s.query(Company).filter(Company.name == f"Unlocked {tag}").first()  # nothing created
+    s.close()
+    r = staff.post(f"/settings/backups/{up_name}/restore", data={"mode": "new", "new_name": f"Unlocked {tag}",
+                                                                 "password": "correct horse battery"},
+                   follow_redirects=False)
+    job = _wait(r.headers["location"].rsplit("/", 1)[1])
+    assert job["status"] == "done", job
+    # with the password removed, new backups are plain again
+    r = staff.post("/settings/backups/create", data={}, follow_redirects=False)
+    assert _wait(r.headers["location"].rsplit("/", 1)[1])["result"]["name"].endswith(".zip")
+
+
+def test_scheduled_backups_use_the_password(env):
+    staff, slug, key, tag, _ = env
+    staff.post("/settings/backups/password", data={"password": "a long enough pw", "confirm": "a long enough pw"})
+    db = company_session(key, slug)
+    from app.services.common import set_setting
+    set_setting(db, "backup_schedule", "daily")
+    set_setting(db, "backup_hour", "0")
+    db.commit()
+    db.close()
+    bk.scheduled_job()
+    sched = [b for b in bk.listing(slug) if b["kind"] == "scheduled"]
+    assert len(sched) == 1 and sched[0]["name"].endswith(".lsbackup") and sched[0]["encrypted"]

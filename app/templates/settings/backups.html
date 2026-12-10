@@ -11,7 +11,7 @@
 <button class="btn" {{ 'disabled' if busy }}>Back up {{ company.name }}</button></form>
 <h3>Upload a backup</h3>
 <form method="post" action="/settings/backups/upload" enctype="multipart/form-data">
-<div class="field"><label for="file">LoanServ backup (.zip)</label><input id="file" type="file" name="file" accept=".zip,application/zip" required></div>
+<div class="field"><label for="file">LoanServ backup (.zip or .lsbackup)</label><input id="file" type="file" name="file" accept=".zip,.lsbackup,application/zip" required></div>
 <button class="btn secondary">Upload</button>
 <p class="small muted" style="margin-bottom:0">It's checked and added to the list below; nothing changes until you choose Restore. Very large backups can be copied straight into <code>{{ backup_dir }}</code> on the server instead.</p></form></div>
 <div class="card"><h3 style="margin-top:0">Schedule</h3>
@@ -30,14 +30,23 @@
 <button class="btn">Save schedule</button>
 <p class="small muted" style="margin-bottom:0">Now: <b>{{ schedule_text }}</b>{% if s.backup_schedule != 'off' %} ({{ s.timezone or 'server' }} time){% endif %}. Older scheduled backups are removed once there are more than you keep; manual, uploaded and before-restore backups stay until you delete them.{% if not scheduler %} <span class="badge warn">The scheduler is turned off on this server (ENABLE_SCHEDULER=false), so scheduled backups won't run.</span>{% endif %}</p>
 </form></div></div>
+<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Password protection {% if protected %}<span class="badge ok">On</span>{% else %}<span class="badge">Off</span>{% endif %}</h3>
+{% if protected and not password_ok %}<div class="flash err">The saved backup password can't be read with this server's encryption key. Set it again below.</div>{% endif %}
+<p class="small">{% if protected %}New backups — manual, scheduled and before-restore — are encrypted with this company's backup password (AES-256). Anyone with a downloaded copy needs the password to read or restore it.{% else %}Encrypt backups with a password, so a downloaded or copied backup can't be read without it. Recommended if backups leave this server.{% endif %} <b>Keep the password somewhere safe — a backup can't be restored without it, and it can't be recovered.</b></p>
+<form method="post" action="/settings/backups/password" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+<div class="field" style="margin:0"><label for="bk_pw">{{ 'New password' if protected else 'Password' }}</label><input id="bk_pw" name="password" type="password" minlength="{{ min_password }}" autocomplete="new-password" required></div>
+<div class="field" style="margin:0"><label for="bk_pw2">Type it again</label><input id="bk_pw2" name="confirm" type="password" minlength="{{ min_password }}" autocomplete="new-password" required></div>
+<button class="btn">{{ 'Change password' if protected else 'Turn on' }}</button></form>
+{% if protected %}<form method="post" action="/settings/backups/password" style="margin-top:10px" onsubmit="return confirm('Stop password-protecting new backups?')"><input type="hidden" name="action" value="remove"><button class="btn secondary sm">Turn off for new backups</button></form>{% endif %}
+<p class="small muted" style="margin-bottom:0">At least {{ min_password }} characters. Changing or turning off the password doesn't change backups already made.</p></div>
 <script>function bkShow(){var v=document.getElementById("backup_schedule").value;document.querySelectorAll(".bk-weekly").forEach(function(e){e.style.display=v==="weekly"?"":"none"});document.querySelectorAll(".bk-monthly").forEach(function(e){e.style.display=v==="monthly"?"":"none"});document.querySelectorAll(".bk-on").forEach(function(e){e.style.display=v==="off"?"none":""})}bkShow()</script>
 
 <h2>Saved backups</h2>
 <div class="tablewrap"><table><tr><th>Made</th><th>Type</th><th>Contents</th><th class="num">Size</th><th></th></tr>
 {% for b in items %}<tr>
 <td>{{ b.created|d('%m/%d/%Y %I:%M %p') }}{% if b.ok and b.manifest.note %}<div class="small muted">{{ b.manifest.note }}</div>{% endif %}</td>
-<td>{% if b.ok %}<span class="badge {{ 'blue' if b.kind == 'scheduled' else 'warn' if b.kind == 'pre-restore' else '' }}">{{ kinds.get(b.kind, b.kind) }}</span>{% if b.company and b.company != company.name %}<div class="small muted">from {{ b.company }}</div>{% endif %}{% else %}<span class="badge err">unreadable</span>{% endif %}</td>
-<td class="small">{% if b.ok %}{{ '{:,}'.format(b.loans) }} loans · {{ '{:,}'.format(b.rows) }} records · {{ '{:,}'.format(b.manifest.files) }} files<div class="muted">LoanServ {{ b.manifest.app_version }}{% if b.manifest.by %} · {{ b.manifest.by }}{% endif %}</div>{% else %}<span class="muted">{{ b.name }}</span>{% endif %}</td>
+<td>{% if b.ok %}<span class="badge {{ 'blue' if b.kind == 'scheduled' else 'warn' if b.kind == 'pre-restore' else '' }}">{{ kinds.get(b.kind, b.kind) }}</span>{% if b.encrypted %} <span class="badge ok" title="Password-protected"><svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" style="vertical-align:-1px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Password</span>{% endif %}{% if b.company and b.company != company.name %}<div class="small muted">from {{ b.company }}</div>{% endif %}{% else %}<span class="badge err">unreadable</span>{% endif %}</td>
+<td class="small">{% if b.ok and b.encrypted %}<span class="muted">Contents shown after unlocking</span><div class="muted">LoanServ {{ b.manifest.app_version }}{% if b.manifest.by %} · {{ b.manifest.by }}{% endif %}</div>{% elif b.ok %}{{ '{:,}'.format(b.loans) }} loans · {{ '{:,}'.format(b.rows) }} records · {{ '{:,}'.format(b.manifest.files) }} files<div class="muted">LoanServ {{ b.manifest.app_version }}{% if b.manifest.by %} · {{ b.manifest.by }}{% endif %}</div>{% else %}<span class="muted">{{ b.name }}</span>{% endif %}</td>
 <td class="num">{{ b.size|filesize }}</td>
 <td class="num" style="white-space:nowrap">{% if b.ok %}<a class="btn secondary sm" href="/settings/backups/{{ b.name }}/download">Download</a> <a class="btn secondary sm" href="/settings/backups/{{ b.name }}/restore">Restore…</a>{% endif %}
 <form method="post" action="/settings/backups/{{ b.name }}/delete" style="display:inline" onsubmit="return confirm('Delete this backup? This can\'t be undone.')"><button class="btn secondary sm danger" aria-label="Delete backup {{ b.name }}">Delete</button></form></td></tr>

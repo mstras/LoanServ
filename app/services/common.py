@@ -23,6 +23,7 @@ DEFAULTS = {
     "backup_monthday": "1",
     "backup_keep": "14",  # scheduled backups kept; manual ones are never removed automatically
     "backup_last_scheduled": "",
+    "backup_password_enc": "",  # set in Settings → Backups; new backups are password-protected when set
     "company_name": "My Company",
     "company_address": "",
     "company_phone": "",

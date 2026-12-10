@@ -12,7 +12,9 @@ from fastapi.responses import FileResponse
 from .. import config
 from ..db import get_db
 from ..deps import admin_only, flash, redirect, render
+from ..services import backup_crypto as bc
 from ..services import backups as bk
+from ..security import encrypt
 from ..services.common import audit, get_settings, set_setting
 
 router = APIRouter(prefix="/settings/backups")
@@ -28,7 +30,10 @@ def backups_page(request: Request, db=Depends(get_db), user=Depends(admin_only))
     comp = _comp(request)
     s = get_settings(db)
     jobs = [j for j in bk.JOBS.values() if j.get("slug") == comp.slug and j["status"] == "running"]
+    protected = bool(s.get("backup_password_enc"))
     return render(request, "settings/backups.html", s=s, items=bk.listing(comp.slug), kinds=bk.KINDS,
+                  protected=protected, password_ok=(not protected) or bk.company_password(s) is not None,
+                  min_password=bc.MIN_PASSWORD,
                   schedule_text=bk.describe_schedule(s), jobs=jobs, busy=bk.busy(comp.slug),
                   backup_dir=str(bk.backup_dir(comp.slug)), key=bk.key_fingerprint(),
                   scheduler=config.ENABLE_SCHEDULER)
@@ -79,9 +84,11 @@ async def create_backup(request: Request, db=Depends(get_db), user=Depends(admin
     audit(db, user.email, "backup.create", detail=note)
     db.commit()
 
+    password = bk.company_password(get_settings(db))
+
     def run(progress=None):
-        progress("Backing up the database and files…")
-        p = bk.create(comp.db_key, comp.slug, comp.name, kind="manual", by=user.email, note=note)
+        progress("Backing up the database and files…" + (" (password-protected)" if password else ""))
+        p = bk.create(comp.db_key, comp.slug, comp.name, kind="manual", by=user.email, note=note, password=password)
         progress(f"Saved {p.name}")
         return {"name": p.name}
     jid = _job(request, "backup", run)
@@ -104,7 +111,8 @@ def download(request: Request, name: str, db=Depends(get_db), user=Depends(admin
         raise HTTPException(404) from None
     audit(db, user.email, "backup.download", detail=name)
     db.commit()
-    return FileResponse(p, media_type="application/zip", filename=name)
+    kind = "application/zip" if name.endswith(".zip") else "application/octet-stream"
+    return FileResponse(p, media_type=kind, filename=name)
 
 
 @router.post("/{name}/delete")
@@ -127,7 +135,7 @@ async def upload(request: Request, db=Depends(get_db), user=Depends(admin_only))
     if up is None or not getattr(up, "filename", ""):
         flash(request, "Choose a backup file to upload", "err")
         return redirect("/settings/backups")
-    tmp = Path(tempfile.mkstemp(suffix=".zip", dir=bk.backup_dir(comp.slug), prefix=".upload-")[1])
+    tmp = Path(tempfile.mkstemp(suffix=".upload", dir=bk.backup_dir(comp.slug), prefix=".upload-")[1])
     written = 0
     try:
         with open(tmp, "wb") as out:
@@ -162,6 +170,7 @@ def restore_page(request: Request, name: str, db=Depends(get_db), user=Depends(a
     return render(request, "settings/backup_restore.html", bname=name, m=m, tables=tables, current=current,
                   key_matches=m.get("key_fingerprint") == bk.key_fingerprint(), busy=bk.busy(comp.slug),
                   suggested=(m.get("company") or {}).get("name") or "Restored company",
+                  has_password=bool(bk.company_password(get_settings(db))),
                   created=datetime.fromisoformat(m["created_at"]))
 
 
@@ -176,6 +185,8 @@ async def restore(request: Request, name: str, db=Depends(get_db), user=Depends(
         return redirect("/settings/backups")
     f = await request.form()
     mode = f.get("mode")
+    company_pw = bk.company_password(get_settings(db))
+    password = f.get("password") or company_pw  # blank: try this company's backup password
     if mode == "new":
         if not user.is_superadmin:
             raise HTTPException(403)
@@ -183,7 +194,7 @@ async def restore(request: Request, name: str, db=Depends(get_db), user=Depends(
         if not new_name:
             flash(request, "Name the new company", "err")
             return redirect(f"/settings/backups/{name}/restore")
-        jid = _job(request, "restore", bk.restore_new, p, new_name, user.id, user.email)
+        jid = _job(request, "restore", bk.restore_new, p, new_name, user.id, user.email, password=password)
         return redirect(f"/settings/backups/jobs/{jid}")
     if mode != "replace":
         raise HTTPException(400)
@@ -193,5 +204,33 @@ async def restore(request: Request, name: str, db=Depends(get_db), user=Depends(
     if bk.busy(comp.slug):
         flash(request, "A backup or restore is already running for this company", "err")
         return redirect("/settings/backups")
-    jid = _job(request, "restore", bk.restore_over, p, comp.db_key, comp.slug, comp.name, user.email)
+    jid = _job(request, "restore", bk.restore_over, p, comp.db_key, comp.slug, comp.name, user.email,
+               password=password, safety_password=company_pw)
     return redirect(f"/settings/backups/jobs/{jid}")
+
+
+@router.post("/password")
+async def set_password(request: Request, db=Depends(get_db), user=Depends(admin_only)):
+    f = await request.form()
+    if f.get("action") == "remove":
+        set_setting(db, "backup_password_enc", "")
+        audit(db, user.email, "backup.password", detail="removed")
+        db.commit()
+        flash(request, "Backup password removed — new backups won't be password-protected. "
+                       "Existing protected backups still need their password.", "warn")
+        return redirect("/settings/backups")
+    pw, again = f.get("password") or "", f.get("confirm") or ""
+    if len(pw) < bc.MIN_PASSWORD:
+        flash(request, f"Use at least {bc.MIN_PASSWORD} characters", "err")
+        return redirect("/settings/backups")
+    if pw != again:
+        flash(request, "The two passwords don't match", "err")
+        return redirect("/settings/backups")
+    had = bool(get_settings(db).get("backup_password_enc"))
+    set_setting(db, "backup_password_enc", encrypt(pw))
+    audit(db, user.email, "backup.password", detail="changed" if had else "set")
+    db.commit()
+    flash(request, "Backup password saved. New backups — manual and scheduled — are password-protected. "
+                   + ("Backups made before keep the password they were made with. " if had else "")
+                   + "Store the password somewhere safe: without it they can't be restored.")
+    return redirect("/settings/backups")

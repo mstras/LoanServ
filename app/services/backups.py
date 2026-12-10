@@ -12,6 +12,7 @@ that uses the same encryption key (the generated key in the data volume, or SECR
 from __future__ import annotations
 
 import calendar
+import contextlib
 import hashlib
 import io
 import json
@@ -31,13 +32,15 @@ from sqlalchemy import Date, DateTime, Integer, Numeric, String, Text, func, sel
 
 from .. import __version__, config
 from ..db import Base, Money, Rate, company_engine
+from . import backup_crypto as bc
 
 log = logging.getLogger("loanserv")
 
 FORMAT = "loanserv-company-backup"
 FORMAT_VERSION = 1
 SKIP_FILES = {"imports"}          # top-level folders under the company's files that are not backed up
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.zip$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.(zip|lsbackup)$")
+EXTS = ("*.zip", "*.lsbackup")
 SCHEDULES = ("off", "daily", "weekly", "monthly")
 KINDS = {"manual": "Manual", "scheduled": "Scheduled", "pre-restore": "Before restore", "uploaded": "Uploaded"}
 CHUNK = 1000
@@ -111,18 +114,18 @@ def _dec(col, v):
 
 # ------------------------------------------------------------------ create
 def create(db_key: str, slug: str, company_name: str, kind: str = "manual", by: str = "", note: str = "",
-           progress=None) -> Path:
+           progress=None, password: str | None = None) -> Path:
     """Write a backup of one company and return its path. Holds the company's backup lock while it runs."""
     lock = _lock(slug)
     if not lock.acquire(blocking=False):
         raise BackupError("A backup or restore is already running for this company")
     try:
-        return _create(db_key, slug, company_name, kind, by, note)
+        return _create(db_key, slug, company_name, kind, by, note, password)
     finally:
         lock.release()
 
 
-def _create(db_key, slug, company_name, kind, by, note) -> Path:
+def _create(db_key, slug, company_name, kind, by, note, password=None) -> Path:
     folder = backup_dir(slug)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     final = folder / f"{slug}-{stamp}-{kind}.zip"
@@ -159,7 +162,19 @@ def _create(db_key, slug, company_name, kind, by, note) -> Path:
                         "key_fingerprint": key_fingerprint(), "storage_root": str(root.resolve()),
                         "tables": counts, "files": nfiles, "files_bytes": nbytes}
             zf.writestr("manifest.json", json.dumps(manifest, indent=2))
-        partial.replace(final)
+        if password:
+            final = final.with_suffix(".lsbackup")
+            sealed = final.with_suffix(".partial2")
+            try:
+                public = {k: manifest[k] for k in ("format", "format_version", "app_version", "created_at", "kind",
+                                                   "by", "note", "company")}
+                bc.encrypt_file(partial, sealed, password, {**public, "encrypted": True})
+                sealed.replace(final)
+            finally:
+                sealed.unlink(missing_ok=True)
+                partial.unlink(missing_ok=True)
+        else:
+            partial.replace(final)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
@@ -169,27 +184,61 @@ def _create(db_key, slug, company_name, kind, by, note) -> Path:
 
 # ------------------------------------------------------------------ read
 def read_manifest(path: Path) -> dict:
+    """The backup's manifest — for a password-protected backup, only its readable header (no record counts)."""
+    if bc.is_encrypted(path):
+        try:
+            m = bc.read_header(path)
+        except bc.Damaged as e:
+            raise BackupError("This backup file is damaged") from e
+        _check_format(m)
+        return {**m, "encrypted": True}
     try:
         with zipfile.ZipFile(path) as zf:
             m = json.loads(zf.read("manifest.json"))
     except (zipfile.BadZipFile, KeyError, ValueError, OSError) as e:
         raise BackupError("This isn't a LoanServ company backup") from e
+    _check_format(m)
+    return m
+
+
+def _check_format(m: dict):
     if m.get("format") != FORMAT:
         raise BackupError("This isn't a LoanServ company backup")
     if int(m.get("format_version") or 0) > FORMAT_VERSION:
         raise BackupError(f"This backup was made by a newer LoanServ ({m.get('app_version')}). Update first.")
-    return m
+
+
+@contextlib.contextmanager
+def plain(path: Path, password: str | None):
+    """A readable .zip for any backup: the file itself, or a temporary decrypted copy that is removed afterwards."""
+    if not bc.is_encrypted(path):
+        yield path
+        return
+    if not password:
+        raise BackupError("This backup is password-protected: enter its password")
+    tmp = path.with_name(f".{path.stem}-{uuid.uuid4().hex[:6]}.unlocking")
+    try:
+        try:
+            bc.decrypt_file(path, tmp, password)
+        except bc.WrongPassword as e:
+            raise BackupError("Wrong password for this backup — nothing was changed") from e
+        except bc.Damaged as e:
+            raise BackupError(f"This backup file is damaged ({e}) — nothing was changed") from e
+        read_manifest(tmp)
+        yield tmp
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def listing(slug: str) -> list[dict]:
     out = []
-    for p in backup_dir(slug).glob("*.zip"):
+    for p in [q for ext in EXTS for q in backup_dir(slug).glob(ext)]:
         st = p.stat()
         item = {"name": p.name, "size": st.st_size, "mtime": datetime.fromtimestamp(st.st_mtime, timezone.utc)}
         try:
             m = read_manifest(p)
             kind = "uploaded" if re.search(r"-uploaded(-[0-9a-f]{4})?$", p.stem) else m.get("kind", "")
-            item.update(manifest=m, kind=kind, created=datetime.fromisoformat(m["created_at"]),
+            item.update(manifest=m, kind=kind, encrypted=bool(m.get("encrypted")), created=datetime.fromisoformat(m["created_at"]),
                         rows=sum((m.get("tables") or {}).values()), loans=(m.get("tables") or {}).get("loans", 0),
                         company=(m.get("company") or {}).get("name", ""), ok=True)
         except (BackupError, KeyError, ValueError):
@@ -208,9 +257,10 @@ def add_upload(slug: str, src: Path) -> Path:
     m = read_manifest(src)
     created = datetime.fromisoformat(m["created_at"]).strftime("%Y%m%d-%H%M%S")
     src_slug = re.sub(r"[^a-z0-9_-]", "-", ((m.get("company") or {}).get("slug") or "company").lower())[:40]
-    dest = backup_dir(slug) / f"{src_slug}-{created}-uploaded.zip"
+    ext = ".lsbackup" if m.get("encrypted") else ".zip"
+    dest = backup_dir(slug) / f"{src_slug}-{created}-uploaded{ext}"
     if dest.exists():
-        dest = dest.with_name(f"{dest.stem}-{uuid.uuid4().hex[:4]}.zip")
+        dest = dest.with_name(f"{dest.stem}-{uuid.uuid4().hex[:4]}{ext}")
     shutil.move(str(src), dest)
     return dest
 
@@ -241,13 +291,16 @@ def _check_members(zf: zipfile.ZipFile):
         raise BackupError("The backup is too large to restore")
 
 
-def restore(path: Path, db_key: str, slug: str, by: str = "", progress=None) -> dict:
+def restore(path: Path, db_key: str, slug: str, by: str = "", progress=None, password: str | None = None) -> dict:
     """Replace a company's data and files with the backup's. The caller makes a safety backup first."""
     lock = _lock(slug)
     if not lock.acquire(blocking=False):
         raise BackupError("A backup or restore is already running for this company")
     try:
-        return _restore(path, db_key, slug, by, progress or (lambda msg: None))
+        with plain(path, password) as zpath:
+            res = _restore(zpath, db_key, slug, by, progress or (lambda msg: None))
+            res["encrypted"] = zpath != path
+            return res
     finally:
         lock.release()
 
@@ -454,7 +507,7 @@ def scheduled_job():
             last = s.get("backup_last_scheduled") or ""
             if last and datetime.fromisoformat(last) >= due:
                 continue
-            create(db_key, slug, name, kind="scheduled", by="schedule")
+            create(db_key, slug, name, kind="scheduled", by="schedule", password=company_password(s))
             set_setting(db, "backup_last_scheduled", now.isoformat(timespec="minutes"))
             db.commit()
             prune(slug, int(s.get("backup_keep") or 14))
@@ -485,15 +538,19 @@ def db_counts(db) -> dict:
 
 
 # ------------------------------------------------------------------ the two kinds of restore
-def restore_over(path: Path, db_key: str, slug: str, company_name: str, by: str, progress=None) -> dict:
+def restore_over(path: Path, db_key: str, slug: str, company_name: str, by: str, progress=None,
+                 password: str | None = None, safety_password: str | None = None) -> dict:
     """Restore into an existing company: save its current data as a 'before restore' backup, then replace it."""
     from ..db import company_session
     from .common import audit
     say = progress or (lambda msg: None)
-    say("Saving a backup of the current data first…")
-    safety = create(db_key, slug, company_name, kind="pre-restore", by=by)
-    say(f"Saved {safety.name}")
-    res = restore(path, db_key, slug, by=by, progress=say)
+    with plain(path, password) as zpath:  # a wrong password fails here, before anything is touched
+        if zpath != path:
+            say("Unlocked the backup")
+        say("Saving a backup of the current data first…")
+        safety = create(db_key, slug, company_name, kind="pre-restore", by=by, password=safety_password)
+        say(f"Saved {safety.name}")
+        res = restore(zpath, db_key, slug, by=by, progress=say)
     db = company_session(db_key, slug)
     try:
         m = res["manifest"]
@@ -508,13 +565,15 @@ def restore_over(path: Path, db_key: str, slug: str, company_name: str, by: str,
     return res
 
 
-def restore_new(path: Path, name: str, user_id: int, by: str, progress=None) -> dict:
+def restore_new(path: Path, name: str, user_id: int, by: str, progress=None, password: str | None = None) -> dict:
     """Create a new company from a backup (e.g. when moving to another server)."""
     from ..companies import create_company
     from ..db import SystemSession, company_session
     from ..system_models import Membership
     from .common import audit
     say = progress or (lambda msg: None)
+    with plain(path, password):  # check the password before creating anything
+        pass
     sdb = SystemSession()
     try:
         comp = create_company(sdb, name)
@@ -525,7 +584,7 @@ def restore_new(path: Path, name: str, user_id: int, by: str, progress=None) -> 
         sdb.close()
     say(f"Created company {name}")
     try:
-        res = restore(path, db_key, slug, by=by, progress=say)
+        res = restore(path, db_key, slug, by=by, progress=say, password=password)
     except BaseException:
         _drop_company(cid, db_key, slug)
         raise
@@ -567,3 +626,16 @@ def _drop_company(cid: int, db_key: str, slug: str):
         shutil.rmtree(storage_root(slug), ignore_errors=True)
     except Exception:  # noqa: BLE001
         log.exception("could not clean up company %s after a failed restore", slug)
+
+
+def company_password(s: dict) -> str | None:
+    """This company's backup password (kept encrypted with the server's key), or None."""
+    enc = s.get("backup_password_enc") or ""
+    if not enc:
+        return None
+    from ..security import decrypt
+    try:
+        return decrypt(enc)
+    except Exception:  # noqa: BLE001 — a different server key: treat as no password, and say so on the page
+        log.warning("backup password can't be read with this server's key")
+        return None

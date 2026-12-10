@@ -8,6 +8,10 @@
 - Download and upload backups; restore over the company (its current data is saved first as a "before restore" backup, and the restore is checked before anything is committed) or, for super admins, as a new company
 - Backups move between servers and between SQLite and Postgres; file links follow the company to its new folder; bank and tax ID numbers stay encrypted (readable only with the same encryption key, which the restore page warns about)
 - `LOANSERV_BACKUP_DIR` keeps backups on another disk or NAS
+- Optional password protection: once a company sets a backup password, every new backup (manual, scheduled and before-restore) is encrypted with AES-256 as a `.lsbackup` file. Restoring asks for the password (or uses the company's own); a wrong password, a damaged or a cut-off file stops the restore before anything changes
+
+**Payoff statements**
+- The payoff demand statement no longer uses red: the banner is dark navy and the first condition is bold and underlined
 
 ## 1.4.1 — 2026-12-10
 

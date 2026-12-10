@@ -50,6 +50,10 @@ All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/d
 | **Portal sign-in** | Invites by email (or in bulk from the Borrowers / Investors lists, or from a loan's page); invite links expire in 7 days. "Forgot password" emails a 1-hour reset link. One email can reach several records — an owner with several LLCs picks which to view and can switch. Repeated failed sign-ins lock out for 15 minutes (staff sign-in too). Optional two-step sign-in with emailed codes and "remember this device for 30 days" (on by default for investors). Staff never see or set portal passwords; removing access signs the person out immediately. |
 | **Branding** | Upload a logo per company (plus an optional version for the dark sidebar). It's shown in the sidebar, the portals, sign-in pages and on statements, letters and tax forms. |
 | **Users** | Admin / staff / read-only roles. Every change is written to the audit log. |
+| **Install as an app** | Progressive web app on desktop, iPhone/iPad and Android: staff install LoanServ, and borrowers and investors install an app that opens their company's portal. Nothing private is stored on the device. See *Deploy*. |
+| **Time zone** | Each company picks how times are shown (default US Eastern). TMO timestamps are imported as local time. |
+| **Update notice** | "Update available" appears in the sidebar, above the version number, when a newer release is published here (checked every 6 hours; can be turned off). |
+| **Security** | Bank and tax ID numbers encrypted at rest. Staff and portal sign-in lockouts, optional two-step portal sign-in, expiring invite and reset links. Each company's data, uploads and import files are kept apart. Upload size limits, CSV exports protected against spreadsheet formulas, read-only users can't export, and 1098/1099 exports are audited. The database enforces links between records, and money is stored as whole cents in 64-bit columns. |
 
 ## Multiple companies and users
 

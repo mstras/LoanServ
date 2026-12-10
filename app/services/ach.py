@@ -8,7 +8,7 @@ from decimal import Decimal
 from ..db import money
 from ..models import AchAuthorization, AchBatch, AchEntry, Distribution, Investor, Loan, Transaction
 from ..security import decrypt
-from . import nacha, servicing, trust
+from . import nacha, schedule, servicing, trust
 from .common import audit, get_settings
 
 ZERO = Decimal("0.00")
@@ -186,16 +186,29 @@ def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
     audit(db, actor, "ach.return", "ach_entry", e.id, code)
 
 
-def pending_distributions(db) -> list[dict]:
-    rows = defaultdict(lambda: {"net": ZERO, "dists": []})
+def pending_distributions(db, as_of: date | None = None, pay_early=()) -> list[dict]:
+    """Unpaid distributions per investor, split by their payout schedule.
+
+    `net`/`dists` are what is payable as of `as_of` (the investor's last closed period); `held_net`/`held`
+    is collected but not yet due. Investors in `pay_early` have everything treated as due.
+    """
+    as_of = as_of or date.today()
+    s = get_settings(db)
+    by_inv = defaultdict(list)
     for d in db.query(Distribution).filter(Distribution.paid.is_(False)).all():
-        r = rows[d.investor_id]
-        r["net"] += d.net
-        r["dists"].append(d)
+        by_inv[d.investor_id].append(d)
     out = []
-    for inv_id, r in rows.items():
+    for inv_id, dists in by_inv.items():
         inv = db.get(Investor, inv_id)
-        out.append({"investor": inv, "net": r["net"], "dists": r["dists"],
+        freq = schedule.investor_frequency(inv, s)
+        cutoff = schedule.last_closed(freq, as_of)
+        early = inv_id in pay_early
+        due = [d for d in dists if early or d.effective_date <= cutoff]
+        held = [d for d in dists if d not in due]
+        out.append({"investor": inv, "net": sum((d.net for d in due), ZERO), "dists": due,
+                    "held_net": sum((d.net for d in held), ZERO), "held": held,
+                    "frequency": freq, "frequency_label": schedule.FREQUENCIES[freq], "cutoff": cutoff,
+                    "next_date": schedule.next_payable(freq, as_of),
                     "has_bank": bool(inv.routing and inv.account_enc)})
     return sorted(out, key=lambda x: x["investor"].name)
 
@@ -206,10 +219,11 @@ def queued_capital_returns(db) -> list[AchEntry]:
             .order_by(AchEntry.created_at).all())
 
 
-def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_ids=()) -> AchBatch:
-    """Investor credit file: pending distributions for the chosen investors plus queued returns of capital."""
+def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_ids=(), as_of: date | None = None,
+                        pay_early=()) -> AchBatch:
+    """Investor credit file: distributions now due for the chosen investors plus queued returns of capital."""
     entries = []
-    pend = {r["investor"].id: r for r in pending_distributions(db)}
+    pend = {r["investor"].id: r for r in pending_distributions(db, as_of, pay_early)}
     for iid in investor_ids:
         r = pend.get(iid)
         if not r or r["net"] <= 0 or not r["has_bank"]:
@@ -234,10 +248,14 @@ def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_i
     return _finalize(db, "credit", eff, entries, actor, credit=True)
 
 
-def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, reference: str = "") -> list:
+def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, reference: str = "",
+                            as_of: date | None = None, everything: bool = False) -> list:
+    """Mark an investor's due distributions paid by check/wire (all unpaid ones with everything=True)."""
     total = ZERO
     paid = []
-    for d in db.query(Distribution).filter(Distribution.investor_id == investor_id, Distribution.paid.is_(False)):
+    rows = [r for r in pending_distributions(db, as_of, pay_early=(investor_id,) if everything else ())
+            if r["investor"].id == investor_id]
+    for d in (rows[0]["dists"] if rows else []):
         paid.append(d)
         d.paid = True
         d.paid_date = paid_date

@@ -124,9 +124,13 @@ def entry_cancel(request: Request, eid: int, db=Depends(get_db), user=Depends(cu
 
 
 @router.get("/distributions")
-def distributions(request: Request, db=Depends(get_db), user=Depends(current_user)):
+def distributions(request: Request, as_of: str = "", db=Depends(get_db), user=Depends(current_user)):
     from ..services.common import get_settings
-    return render(request, "ach/distributions.html", rows=ach.pending_distributions(db),
+    from ..services.schedule import FREQUENCIES
+    day = fdate(as_of, date.today())
+    rows = ach.pending_distributions(db, day)
+    rows.sort(key=lambda r: (r["net"] <= 0, r["investor"].name.lower()))
+    return render(request, "ach/distributions.html", rows=rows, as_of=day, frequencies=FREQUENCIES,
                   capital=ach.queued_capital_returns(db), eff=next_business_day(date.today()),
                   notice_when=get_settings(db).get("deposit_notices", "upload"))
 
@@ -148,8 +152,10 @@ async def make_credit(request: Request, db=Depends(get_db), user=Depends(current
     f = await request.form()
     ids = [int(k[4:]) for k in f.keys() if k.startswith("inv_")]
     caps = [int(k[4:]) for k in f.keys() if k.startswith("cap_")]
+    early = [int(k[6:]) for k in f.keys() if k.startswith("early_")]
     try:
-        batch = ach.create_credit_batch(db, fdate(f.get("eff")), ids, user.email, capital_ids=caps)
+        batch = ach.create_credit_batch(db, fdate(f.get("eff")), ids, user.email, capital_ids=caps,
+                                        as_of=fdate(f.get("as_of"), date.today()), pay_early=early)
         db.commit()
         msg = f"Credit file created: {batch.entry_count} entries, ${batch.total:,.2f}"
         if f.get("notify") == "1":

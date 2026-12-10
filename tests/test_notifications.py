@@ -222,3 +222,43 @@ def test_borrower_portal_account_and_autopay(db):
     with pytest.raises(ValueError):
         bank.add_borrower_account(db, b1, [], name="", routing=r, account=acct, account_type="checking",
                                   autopay=False, draft_day=1, ip="")
+
+
+def test_distribution_schedules():
+    from app.services.schedule import last_closed, next_payable
+    d = date(2026, 12, 9)  # a Wednesday
+    assert last_closed("daily", d) == d
+    assert last_closed("weekly", d) == date(2026, 12, 6)
+    assert last_closed("semimonthly", d) == date(2026, 11, 30)
+    assert last_closed("semimonthly", date(2026, 12, 16)) == date(2026, 12, 15)
+    assert last_closed("monthly", d) == date(2026, 11, 30)
+    assert last_closed("monthly", date(2027, 1, 1)) == date(2026, 12, 31)
+    assert last_closed("quarterly", d) == date(2026, 9, 30)
+    assert last_closed("semiannual", d) == date(2026, 6, 30)
+    assert last_closed("annual", d) == date(2025, 12, 31)
+    assert next_payable("quarterly", d) == date(2027, 1, 1)
+    assert next_payable("weekly", d) == date(2026, 12, 14)
+    assert next_payable("semimonthly", d) == date(2026, 12, 16)
+
+
+def test_pending_distributions_follow_schedule(db):
+    loans, a, z, *_ = setup(db)  # one payment on 2026-02-01
+    servicing.post(db, loans[0], "t", type="payment", amount=D("1000"), effective_date=date(2026, 3, 1))
+    db.flush()
+    a.distribution_frequency = "quarterly"
+    z.distribution_frequency = "monthly"
+    as_of = date(2026, 3, 15)
+    rows = {r["investor"].name: r for r in ach.pending_distributions(db, as_of)}
+    # quarterly: Q1 hasn't closed, so everything is held
+    assert rows["Fund A"]["net"] == 0 and rows["Fund A"]["held_net"] > 0
+    assert rows["Fund A"]["next_date"] == date(2026, 4, 1)
+    # monthly: February's distribution is due, March's is held
+    assert {d.effective_date for d in rows["Fund Z"]["dists"]} == {date(2026, 2, 1)}
+    assert {d.effective_date for d in rows["Fund Z"]["held"]} == {date(2026, 3, 1)}
+    with pytest.raises(Exception):  # nothing due for A
+        ach.create_credit_batch(db, date(2026, 3, 16), [a.id], "t", as_of=as_of)
+    b = ach.create_credit_batch(db, date(2026, 3, 16), [a.id], "t", as_of=as_of, pay_early=[a.id])
+    assert b.total == rows["Fund A"]["held_net"]
+    paid = ach.mark_distributions_paid(db, z.id, as_of, "t", "CHK", as_of=as_of)
+    assert {d.effective_date for d in paid} == {date(2026, 2, 1)}
+    assert all(not d.paid for d in rows["Fund Z"]["held"])

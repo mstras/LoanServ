@@ -13,6 +13,7 @@ from ..models import Distribution, Investor, InvestorStatement
 from ..security import check_password, hash_password
 from ..services import investor_statements as ist
 from ..services import bank, servicing
+from ..services import schedule as sched
 from ..services import notifications as nt
 from ..services.common import audit, get_settings
 from ..services.investors import investor_rate
@@ -123,7 +124,9 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
                   funded=sum((x["balance"] for x in positions), ZERO), ytd_net=ytd_net, paid_ytd=paid_ytd, owed=owed,
                   recent=recent, stmts=stmts, years=years, today=today,
                   notices=nt.portal_notices(db, investor_id=inv.id),
-                  bank_mode=get_settings(db).get("investor_bank_changes") or "review", **CTX)
+                  bank_mode=get_settings(db).get("investor_bank_changes") or "review",
+                  freq_label=sched.FREQUENCIES[sched.investor_frequency(inv, get_settings(db))],
+                  next_date=sched.next_payable(sched.investor_frequency(inv, get_settings(db)), today), **CTX)
 
 
 @router.get("/statements/{sid}.pdf")

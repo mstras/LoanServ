@@ -4,7 +4,7 @@
 <div class="card stat"><div class="label">Funded balance</div><div class="value">{{ funded|usd }}</div><div class="small muted">{{ positions|length }} active loan{{ 's' if positions|length != 1 }}</div></div>
 <div class="card stat"><div class="label">Earned {{ today.year }} (net)</div><div class="value sm">{{ ytd_net|usd }}</div></div>
 <div class="card stat"><div class="label">Paid to you {{ today.year }}</div><div class="value sm">{{ paid_ytd|usd }}</div></div>
-<div class="card stat"><div class="label">Pending payout</div><div class="value sm">{{ owed|usd }}</div></div></div>
+<div class="card stat"><div class="label">Pending payout</div><div class="value sm">{{ owed|usd }}</div><div class="small muted">Paid {{ freq_label|lower }} · next {{ next_date|d }}</div></div></div>
 {% if notices %}<h2>Notices</h2><div class="tablewrap"><table><tr><th>Date</th><th>Message</th></tr>
 {% for r in notices %}<tr><td style="white-space:nowrap">{{ r.notification.created_at|d }}</td><td><details><summary style="cursor:pointer">{{ r.subject }}{% if r.amount %} — {{ r.amount|usd }}{% endif %}</summary><div style="white-space:pre-wrap;margin-top:8px">{{ r.body }}</div>{% if r.notification.attachment_path %}<div style="margin-top:6px"><a href="/investor/notices/{{ r.id }}/attachment">📎 Download attachment</a></div>{% endif %}</details></td></tr>{% endfor %}</table></div>{% endif %}
 <h2>Positions</h2><div class="tablewrap"><table><tr><th>Loan</th><th>Property</th><th class="n">Your rate</th><th class="n">Your balance</th><th class="n">Share</th><th>Matures</th><th>Status</th></tr>

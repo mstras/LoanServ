@@ -282,6 +282,8 @@ class Investor(Base):
     account_last4: Mapped[str] = mapped_column(String(4), default="")
     account_type: Mapped[str] = mapped_column(String(10), default="checking")
     sec_code: Mapped[str] = mapped_column(String(3), default="PPD")
+    # how often distributions are paid out; "" = the company default (setting distribution_frequency)
+    distribution_frequency: Mapped[str] = mapped_column(String(12), default="")
     bank_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     bank_updated_by: Mapped[str] = mapped_column(String(200), default="")
     # a bank change made in the investor portal, waiting for staff approval

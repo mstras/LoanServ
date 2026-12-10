@@ -34,8 +34,11 @@ def investor_list(request: Request, db=Depends(get_db), user=Depends(current_use
 
 
 @router.get("/new")
-def new_investor(request: Request, user=Depends(current_user)):
-    return render(request, "investors/detail.html", i=None, dists=[], owed=ZERO)
+def new_investor(request: Request, db=Depends(get_db), user=Depends(current_user)):
+    from ..services import schedule as sched
+    from ..services.common import get_settings
+    return render(request, "investors/detail.html", i=None, dists=[], owed=ZERO, frequencies=sched.FREQUENCIES,
+                  default_freq=sched.FREQUENCIES.get(get_settings(db).get("distribution_frequency"), "Monthly"))
 
 
 @router.get("/statements")
@@ -111,8 +114,16 @@ def investor_detail(request: Request, iid: int, db=Depends(get_db), user=Depends
     stmts = (db.query(InvestorStatement).filter(InvestorStatement.investor_id == iid)
              .order_by(InvestorStatement.period_end.desc()).limit(36).all())
     ps, pe = previous_month(date.today())
+    from ..services import schedule as sched
+    from ..services.common import get_settings
+    st = get_settings(db)
+    freq = sched.investor_frequency(i, st)
+    pend = [r for r in ach.pending_distributions(db) if r["investor"].id == iid]
     return render(request, "investors/detail.html", i=i, dists=dists, owed=owed, today=date.today(),
-                  positions=positions, stmts=stmts, ps=ps, pe=pe)
+                  positions=positions, stmts=stmts, ps=ps, pe=pe, frequencies=sched.FREQUENCIES,
+                  default_freq=sched.FREQUENCIES.get(st.get("distribution_frequency"), "Monthly"),
+                  freq_label=sched.FREQUENCIES[freq], due_now=pend[0]["net"] if pend else ZERO,
+                  next_date=sched.next_payable(freq, date.today()))
 
 
 @router.post("/save")
@@ -123,6 +134,10 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
     for k in ("name", "email", "phone", "address1", "city", "state", "zip", "notes"):
         setattr(i, k, (f.get(k) or "").strip())
     i.send_1099 = f.get("send_1099") == "1"
+    from ..services.schedule import FREQUENCIES
+    if "distribution_frequency" in f:
+        i.distribution_frequency = f.get("distribution_frequency") if f.get("distribution_frequency") in FREQUENCIES \
+            else ""
     i.email_statements = f.get("email_statements") == "1"
     tin = (f.get("tin") or "").replace("-", "").strip()
     if tin:
@@ -168,9 +183,11 @@ async def bank_pending(request: Request, iid: int, db=Depends(get_db), user=Depe
 async def mark_paid(request: Request, iid: int, db=Depends(get_db), user=Depends(current_user)):
     f = await request.form()
     paid_date = fdate(f.get("paid_date"), date.today())
-    dists = ach.mark_distributions_paid(db, iid, paid_date, user.email, f.get("reference") or "")
+    dists = ach.mark_distributions_paid(db, iid, paid_date, user.email, f.get("reference") or "",
+                                        as_of=fdate(f.get("as_of"), date.today()), everything=f.get("early") == "1")
     db.commit()
-    msg = "Outstanding distributions marked paid"
+    msg = f"{len(dists)} distribution(s) totalling ${sum(d.net for d in dists):,.2f} marked paid" if dists else \
+        "Nothing was due to mark paid"
     if f.get("notify") == "1" and dists:
         from ..services import notifications
         notifications.send_payment_notice(db, db.get(Investor, iid), dists, [], paid_date,

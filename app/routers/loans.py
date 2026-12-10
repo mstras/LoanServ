@@ -14,7 +14,7 @@ from .. import config
 from ..services import documents, draws, nacha, servicing
 from ..services.investors import investor_rate
 from ..services.boarding import board_loan
-from ..services.common import audit
+from ..services.common import get_settings, audit
 
 class ReadOnlyLoan(Exception):
     def __init__(self, loan_id):
@@ -147,6 +147,7 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
     if tab == "investors":
         ctx["investors"] = db.query(Investor).order_by(Investor.name).all()
         ctx["rates"] = {p.id: investor_rate(loan, p) for p in loan.participations}
+        ctx["default_lockup"] = get_settings(db).get("default_lockup_months") or "0"
         ctx["events"] = (db.query(FundingEvent).filter(FundingEvent.loan_id == loan.id)
                          .order_by(FundingEvent.effective_date.desc(), FundingEvent.id.desc()).limit(300).all())
     if tab == "draws":
@@ -390,6 +391,28 @@ def toggle_ach(request: Request, loan_id: int, auth_id: int, db=Depends(get_db),
 
 
 # --- participations
+def _lockup(f, start: date):
+    """Lock-up from the add-investor form: a number of months from the effective date, or an explicit date."""
+    if f.get("lockup_until"):
+        return fdate(f.get("lockup_until"))
+    months = int(f.get("lockup_months") or 0)
+    return servicing.add_months(start, months) if months > 0 else None
+
+
+@router.post("/{loan_id}/participations/{pid}/lockup")
+async def set_lockup(request: Request, loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
+    p = db.get(Participation, pid)
+    if not p or p.loan_id != loan_id:
+        raise HTTPException(404)
+    f = await request.form()
+    p.locked_until = fdate(f.get("locked_until"), None) if f.get("locked_until") else None
+    audit(db, user.email, "participation.lockup", "loan", loan_id, f"{p.investor.name}: {p.locked_until or 'none'}")
+    db.commit()
+    flash(request, f"{p.investor.name} can request a return of funds "
+          + (f"from {p.locked_until:%m/%d/%Y}" if p.locked_until else "at any time"))
+    return redirect(f"/loans/{loan_id}?tab=investors")
+
+
 @router.post("/{loan_id}/participations")
 async def add_participation(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
     loan = _loan(db, loan_id)
@@ -416,6 +439,10 @@ async def add_participation(request: Request, loan_id: int, db=Depends(get_db), 
                                  f"${loan.principal_balance:,.2f} principal balance")
             draws.add_funding(db, loan, inv_id, amt, fdate(f.get("effective_date"), date.today()), user.email,
                               kind="fund", memo=f.get("memo") or "Buy-in", lender_rate=rate)
+        db.flush()
+        p_new = db.query(Participation).filter_by(loan_id=loan.id, investor_id=inv_id).first()
+        if p_new:
+            p_new.locked_until = _lockup(f, fdate(f.get("effective_date"), date.today()))
         audit(db, user.email, "participation.add", "loan", loan.id, f"{inv_id} {f.get('mode')} {f.get('amount')}")
         db.commit()
         flash(request, "Participation added. It applies to payments posted from now on.")

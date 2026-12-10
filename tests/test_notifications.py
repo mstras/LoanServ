@@ -299,3 +299,25 @@ def test_capital_return_request_flow(db):
     r2 = rq.create_capital_return(db, z, None, None, "check", None)
     rq.decline(db, r2, "Loan is in construction", "staff")
     assert r2.status == "declined" and r2.response
+
+
+def test_lockup_blocks_return_requests(db):
+    from app.services import requests as rq
+    loans, a, z, *_ = setup(db)
+    pa = {p.loan_id: p for p in a.participations}
+    pa[loans[0].id].locked_until = date.today() + timedelta(days=90)
+    db.flush()
+    with pytest.raises(ValueError, match="can't be requested until"):
+        rq.create_capital_return(db, a, loans[0], D("1000"), "ach", None)
+    assert [p.loan_id for p in rq.positions(a, include_locked=False)] == [loans[1].id]
+    with pytest.raises(ValueError, match="available to request"):  # all-positions request capped at unlocked funds
+        rq.create_capital_return(db, a, None, pa[loans[0].id].balance + pa[loans[1].id].balance, "ach", None)
+    r = rq.create_capital_return(db, a, None, D("1000"), "ach", None)  # the unlocked loan is fine
+    assert r.id
+    pa[loans[1].id].locked_until = date.today() + timedelta(days=30)
+    db.flush()
+    with pytest.raises(ValueError, match="first becomes available"):
+        rq.create_capital_return(db, a, None, None, "ach", None)
+    pa[loans[0].id].locked_until = date.today()  # lock-up ends today -> allowed
+    db.flush()
+    assert not pa[loans[0].id].is_locked()

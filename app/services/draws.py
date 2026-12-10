@@ -126,7 +126,8 @@ def transfer(db, loan: Loan, from_inv: int, to_inv: int, amount: Decimal, eff: d
         raise DrawError("Choose two different investors")
     dst = next((p for p in loan.participations if p.investor_id == to_inv), None)
     if dst is None:
-        dst = Participation(loan_id=loan.id, investor_id=to_inv, board_amount=ZERO, lender_rate=src.lender_rate)
+        dst = Participation(loan_id=loan.id, investor_id=to_inv, board_amount=ZERO, lender_rate=src.lender_rate,
+                            locked_until=src.locked_until)
         db.add(dst)
         db.flush()
         db.refresh(loan)

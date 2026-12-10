@@ -106,7 +106,8 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
         if not loan.frozen:
             servicing.rebuild(db, loan)
         dq = servicing.days_delinquent(loan, today)
-        positions.append({"loan": loan, "balance": p.balance if p.pct is None else p.pct * loan.principal_balance,
+        positions.append({"loan": loan, "locked_until": p.locked_until if p.is_locked(today) else None,
+                          "balance": p.balance if p.pct is None else p.pct * loan.principal_balance,
                           "rate": investor_rate(loan, p), "dq": dq,
                           "share": (p.balance / loan.principal_balance) if p.pct is None and loan.principal_balance
                           else p.pct})
@@ -128,7 +129,7 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
                   bank_mode=get_settings(db).get("investor_bank_changes") or "review",
                   freq_label=sched.FREQUENCIES[sched.investor_frequency(inv, get_settings(db))],
                   next_date=sched.next_payable(sched.investor_frequency(inv, get_settings(db)), today),
-                  return_positions=rq.positions(inv),
+                  return_positions=rq.positions(inv, include_locked=False), locked_positions=rq.locked_positions(inv),
                   requests=db.query(ServiceRequest).filter(ServiceRequest.investor_id == inv.id)
                   .order_by(ServiceRequest.created_at.desc()).limit(20).all(), **CTX)
 

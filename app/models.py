@@ -317,8 +317,14 @@ class Participation(Base):
     lender_rate: Mapped[Decimal | None] = mapped_column(Rate, nullable=True)
     balance: Mapped[Decimal] = mapped_column(Money, default=ZERO)  # derived
     external_id: Mapped[str] = mapped_column(String(64), default="")
+    # lock-up: the investor can't request a return of funds in the portal before this date (None = any time)
+    locked_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     loan: Mapped[Loan] = relationship(back_populates="participations")
     investor: Mapped[Investor] = relationship(back_populates="participations")
+
+
+    def is_locked(self, on: date | None = None) -> bool:
+        return bool(self.locked_until and self.locked_until > (on or date.today()))
 
 
 class Distribution(Base):

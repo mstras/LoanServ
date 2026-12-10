@@ -91,25 +91,38 @@ def complete_payoff(db, r: ServiceRequest, good_through: date, actor: str, send_
 
 
 # ------------------------------------------------------------------ return of capital
-def positions(inv: Investor) -> list[Participation]:
-    return [p for p in inv.participations if p.pct is None and p.balance > 0 and p.loan.status == "active"]
+def positions(inv: Investor, include_locked: bool = True) -> list[Participation]:
+    """Funded dollar positions on active loans; without include_locked, only those past their lock-up."""
+    return [p for p in inv.participations if p.pct is None and p.balance > 0 and p.loan.status == "active"
+            and (include_locked or not p.is_locked())]
+
+
+def locked_positions(inv: Investor) -> list[Participation]:
+    return sorted((p for p in positions(inv) if p.is_locked()), key=lambda p: p.locked_until)
 
 
 def create_capital_return(db, inv: Investor, loan: Loan | None, amount: Decimal | None, method: str,
                           requested_date: date | None, notes="", ip="") -> ServiceRequest:
-    ps = positions(inv)
+    ps = positions(inv, include_locked=False)
     if loan is not None:
+        locked = [p for p in positions(inv) if p.loan_id == loan.id and p.is_locked()]
+        if locked:
+            raise ValueError(f"Your funds in loan {loan.loan_number} can't be requested until "
+                             f"{locked[0].locked_until:%m/%d/%Y}")
         ps = [p for p in ps if p.loan_id == loan.id]
         if not ps:
             raise ValueError("You don't have a funded position in that loan")
     if not ps:
-        raise ValueError("You don't have any funded positions to return")
+        nxt = locked_positions(inv)
+        raise ValueError("None of your positions can be requested yet" +
+                         (f" — the first becomes available {nxt[0].locked_until:%m/%d/%Y}" if nxt else ""))
     avail = sum(p.balance for p in ps)
     if amount is not None:
         if amount <= 0:
             raise ValueError("Enter an amount greater than zero")
         if amount > avail:
-            raise ValueError(f"That's more than your funded balance of ${avail:,.2f}")
+            raise ValueError(f"That's more than the ${avail:,.2f} available to request"
+                             + (" (some positions are still in their lock-up period)" if locked_positions(inv) else ""))
     method = method if method in ("ach", "check", "wire") else "ach"
     if method == "ach" and not (inv.routing and inv.account_enc):
         raise ValueError("Add a deposit account first, or choose check or wire")

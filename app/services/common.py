@@ -26,7 +26,8 @@ DEFAULTS = {
     "portal_ach_enabled": "1",
     "investor_portal_enabled": "1",
     "deposit_notices": "upload",
-    "distribution_frequency": "monthly",  # default investor payout schedule (see services/schedule.py)
+    "distribution_frequency": "monthly",
+    "default_lockup_months": "0",  # default lock-up for new investor positions (no return requests before it ends)  # default investor payout schedule (see services/schedule.py)
     "portal_bank_accounts": "1",  # borrowers can save bank accounts in the portal
     "portal_autopay": "1",  # ...and sign up for automatic monthly payments
     "investor_bank_changes": "review",  # investor portal bank changes: review|immediate|off  # when to email investors about ACH deposits: generate|upload|manual

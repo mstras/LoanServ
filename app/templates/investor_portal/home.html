@@ -8,7 +8,7 @@
 {% if notices %}<h2>Notices</h2><div class="tablewrap"><table><tr><th>Date</th><th>Message</th></tr>
 {% for r in notices %}<tr><td style="white-space:nowrap">{{ r.notification.created_at|d }}</td><td><details><summary style="cursor:pointer">{{ r.subject }}{% if r.amount %} — {{ r.amount|usd }}{% endif %}</summary><div style="white-space:pre-wrap;margin-top:8px">{{ r.body }}</div>{% if r.notification.attachment_path %}<div style="margin-top:6px"><a href="/investor/notices/{{ r.id }}/attachment">📎 Download attachment</a></div>{% endif %}</details></td></tr>{% endfor %}</table></div>{% endif %}
 <h2>Positions</h2><div class="tablewrap"><table><tr><th>Loan</th><th>Property</th><th class="n">Your rate</th><th class="n">Your balance</th><th class="n">Share</th><th>Matures</th><th>Status</th></tr>
-{% for x in positions %}<tr><td>{{ x.loan.loan_number }}</td><td>{{ x.loan.collateral or x.loan.loan_type }}</td><td class="n">{{ x.rate|pct }}</td><td class="n">{{ x.balance|usd }}</td><td class="n">{{ x.share|pct(2) }}</td><td>{{ x.loan.maturity_date|d }}</td>
+{% for x in positions %}<tr><td>{{ x.loan.loan_number }}</td><td>{{ x.loan.collateral or x.loan.loan_type }}</td><td class="n">{{ x.rate|pct }}</td><td class="n">{{ x.balance|usd }}</td><td class="n">{{ x.share|pct(2) }}</td><td>{{ x.loan.maturity_date|d }}{% if x.locked_until %}<div class="small muted">funds available {{ x.locked_until|d }}</div>{% endif %}</td>
 <td>{% if x.dq == 0 %}<span class="badge ok">current</span>{% elif x.dq < 30 %}<span class="badge warn">{{ x.dq }} days late</span>{% else %}<span class="badge err">{{ x.dq }} days late</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">No active positions.</td></tr>{% endfor %}</table></div>
 <div class="grid g2"><div><h2>Statements</h2><div class="tablewrap"><table><tr><th>Period</th><th class="n">Net</th><th class="n">Ending balance</th></tr>
@@ -34,7 +34,9 @@
 <div class="row"><div class="field"><label>Send it by</label><select name="method">{% if inv.account_last4 %}<option value="ach">ACH to account ending {{ inv.account_last4 }}</option>{% endif %}<option value="check">Check</option><option value="wire">Wire</option></select></div><div class="field"></div></div>
 <div class="field"><label>Notes</label><textarea name="notes" style="min-height:50px"></textarea></div>
 <p class="small muted">Returns depend on the terms of each loan and the availability of funds. We'll review your request and email you when the money is sent.</p>
-<button class="btn">Submit request</button></form></details>{% else %}<p class="muted" style="margin:0">You have no funded positions to return.</p>{% endif %}
+<button class="btn">Submit request</button></form></details>{% elif locked_positions %}<p class="muted" style="margin:0">Your positions are still in their lock-up period — the first can be requested on {{ locked_positions[0].locked_until|d }}.</p>
+{% else %}<p class="muted" style="margin:0">You have no funded positions to return.</p>{% endif %}
+{% if locked_positions and return_positions %}<p class="small muted" style="margin:10px 0 0">Not yet available to request: {% for p in locked_positions %}loan {{ p.loan.loan_number }} ({{ p.balance|usd }}) from {{ p.locked_until|d }}{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
 </div>
 <h2 id="bank">Deposit account</h2><div class="card">
 <p style="margin-top:0">Distributions and returns of capital are deposited to: {% if inv.account_last4 %}<b>{{ inv.account_type|capitalize }} account ending {{ inv.account_last4 }}</b>{% else %}<b>no account on file</b> — we pay you by check until you add one{% endif %}</p>

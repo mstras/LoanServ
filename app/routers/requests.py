@@ -47,13 +47,15 @@ def detail(request: Request, rid: int, on: str = "", db=Depends(get_db), user=De
         left = r.amount
         suggest = {}
         for p in sorted(ps, key=lambda p: -p.balance):
+            if p.is_locked():
+                continue
             if left is None:
                 suggest[p.id] = p.balance
             else:
                 take = min(p.balance, left)
                 suggest[p.id] = take
                 left -= take
-        ctx = {"positions": ps, "suggest": suggest, "eff": r.requested_date if r.requested_date and
+        ctx = {"positions": ps, "suggest": suggest, "today": date.today(), "eff": r.requested_date if r.requested_date and
                r.requested_date > date.today() else date.today()}
     return render(request, "requests/detail.html", r=r, kinds=rq.KINDS, statuses=rq.STATUSES, **ctx)
 

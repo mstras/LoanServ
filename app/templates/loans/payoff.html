@@ -9,7 +9,9 @@
 <dt>Prepayment penalty</dt><dd>{{ q['items'].prepayment_penalty|usd }}</dd>
 <dt>Less escrow balance</dt><dd>{{ q['items'].escrow_credit|usd }}</dd>
 <dt>Less suspense / unapplied</dt><dd>{{ q['items'].suspense_credit|usd }}</dd>
-<dt style="font-weight:700;color:var(--ink)">Total to pay off</dt><dd style="font-weight:700">{{ q.total|usd }}</dd>
+{% for c in pc.charges %}<dt>{{ c.description }}</dt><dd>{{ c.amount|usd }}</dd>{% endfor %}
+<dt style="font-weight:700;color:var(--ink)">Total to pay off</dt><dd style="font-weight:700">{{ pc.total|usd }}</dd>
+<dt>Statement expires</dt><dd>{{ pc.expires|d }}</dd>
 <dt>Per diem after {{ on|d }}</dt><dd>{{ q.per_diem|usd }}</dd></dl>
 <div class="actions" style="margin-top:14px"><a class="btn" href="/loans/{{ loan.id }}/payoff.pdf?on={{ on }}" target="_blank">Payoff letter (PDF)</a><a class="btn secondary" href="/loans/{{ loan.id }}">Back to loan</a></div></div>
 {% endblock %}

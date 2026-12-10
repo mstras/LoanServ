@@ -26,12 +26,16 @@
 {% if r.kind == 'payoff' and r.loan %}<div class="card"><h3 style="margin-top:0">Payoff statement</h3>
 <form method="get" class="row tight" style="align-items:flex-end"><div class="field" style="margin:0"><label>Good through</label><input type="date" name="on" value="{{ good }}"></div><button class="btn secondary sm">Recalculate</button></form>
 <table class="info" style="margin-top:10px">{% for k, label in [('principal','Principal'),('interest','Interest'),('late_fees','Late charges'),('fees','Other fees'),('prepayment_penalty','Prepayment premium'),('escrow_credit','Less escrow'),('suspense_credit','Less unapplied funds')] %}{% if q['items'][k] %}<tr><td>{{ label }}</td><td class="n">{{ q['items'][k]|usd }}</td></tr>{% endif %}{% endfor %}
-<tr class="tot"><td><b>Total payoff</b></td><td class="n"><b>{{ q.total|usd }}</b></td></tr><tr><td>Per diem after</td><td class="n">{{ q.per_diem|usd }}</td></tr></table>
+{% for c in pc.charges %}<tr><td>{{ c.description }}</td><td class="n">{{ c.amount|usd }}</td></tr>{% endfor %}
+<tr class="tot"><td><b>Total payoff</b>{% if pc.charges %} <span class="small muted">(incl. standard payoff charges)</span>{% endif %}</td><td class="n"><b>{{ pc.total|usd }}</b></td></tr><tr><td>Per diem after</td><td class="n">{{ q.per_diem|usd }}</td></tr><tr><td>Statement expires</td><td class="n">{{ pc.expires|d }}</td></tr></table>
 <p><a href="/loans/{{ r.loan_id }}/payoff.pdf?on={{ good }}&good={{ good }}" target="_blank">Preview the letter (PDF)</a></p>
 {% if r.is_open %}<form method="post" action="/requests/{{ r.id }}/payoff"><input type="hidden" name="good_through" value="{{ good }}">
+<details style="margin:6px 0 10px"><summary class="small" style="cursor:pointer">Add a charge just for this payoff (attorney fee, wire fee…)</summary>
+{% for n in range(1, 4) %}<div class="row" style="margin-top:4px"><div class="field"><input name="x_desc{{ n }}" placeholder="Description"></div><div class="field" style="max-width:140px"><input name="x_amt{{ n }}" placeholder="$"></div></div>{% endfor %}
+<div class="small muted">Standard charges for every payoff are set in Settings → Payoff statements.</div></details>
 <label>Message to include in the email (optional)</label><textarea name="message" style="min-height:60px"></textarea>
 {% if r.contact_email %}<label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="send_contact" value="1" checked> Also send to {{ r.contact_name or r.contact_email }} ({{ r.contact_email }})</label>{% endif %}
-<div style="margin-top:8px"><button class="btn" onclick="return confirm('Email the payoff statement good through {{ good|d }} ({{ q.total|usd }})?')">Send payoff statement</button></div></form>{% endif %}</div>{% endif %}
+<div style="margin-top:8px"><button class="btn" onclick="return confirm('Email the payoff statement for {{ good|d }}?')">Send payoff statement</button></div></form>{% endif %}</div>{% endif %}
 {% if r.kind == 'capital_return' %}<div class="card"><h3 style="margin-top:0">Return the funds</h3>
 {% if r.is_open %}{% if positions %}<form method="post" action="/requests/{{ r.id }}/return">
 <div class="tablewrap"><table><tr><th>Loan</th><th class="n">Funded</th><th class="n">Return</th></tr>

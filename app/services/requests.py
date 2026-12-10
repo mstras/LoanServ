@@ -65,29 +65,28 @@ def create_payoff(db, b, loan: Loan, good_through: date, reason: str, contact_na
 
 
 def complete_payoff(db, r: ServiceRequest, good_through: date, actor: str, send_to_contact: bool = True,
-                    message: str = "") -> int:
-    """Generate the payoff letter, email it to the borrower (and the closing agent), and close the request."""
-    from .documents import payoff_letter_pdf
+                    message: str = "", extra: list[dict] | None = None) -> int:
+    """Generate the payoff statement, email it to the borrower (and the closing agent), and close the request."""
+    from .documents import payoff_context, payoff_letter_pdf
     loan, b = r.loan, r.borrower
-    pdf = payoff_letter_pdf(db, loan, good_through, good_through)
+    pctx = payoff_context(db, loan, good_through, extra)
+    pdf = payoff_letter_pdf(db, loan, good_through, extra=extra)
     folder = config.company_storage() / "payoffs"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"payoff_{loan.loan_number}_{good_through:%Y%m%d}_{r.id}.pdf"
     path.write_bytes(pdf)
-    from . import servicing
-    q = servicing.payoff_quote(loan, good_through)
     ctx = {**party_ctx(b), "loan_number": loan.loan_number, "good_through": good_through,
-           "payoff_amount": q["total"], "per_diem": q["per_diem"], "message": message}
+           "payoff_amount": pctx["total"], "per_diem": pctx["per_diem"], "expires": pctx["expires"], "message": message}
     att = [(path.name, pdf, "application/pdf")]
     sent = 0
     for to in [b.email] + ([r.contact_email] if send_to_contact and r.contact_email else []):
         if to:
             ok, _ = et.send_system(db, "payoff_letter", to, {**ctx, "email": to}, loan_id=loan.id, attachments=att)
             sent += bool(ok)
-    r.status, r.document_path, r.result_amount = "completed", str(path), q["total"]
+    r.status, r.document_path, r.result_amount = "completed", str(path), pctx["total"]
     r.requested_date, r.response = good_through, message
     r.handled_by, r.handled_at = actor, now()
-    audit(db, actor, "request.payoff_sent", "loan", loan.id, f"${q['total']:,.2f} good through {good_through}")
+    audit(db, actor, "request.payoff_sent", "loan", loan.id, f"${pctx['total']:,.2f} good through {good_through}")
     return sent
 
 

@@ -8,12 +8,30 @@ from ..models import AuditLog, EmailLog, Setting
 
 log = logging.getLogger("loanserv")
 
+PAYOFF_TERMS = """Payoff funds must be sent by wire transfer or certified funds. Personal and business checks are not accepted for a payoff.
+Make funds payable to {{ payable_to }}.
+Call {{ company_phone }} to confirm the payoff amount and the wire instructions by phone before sending funds. We will never change wire instructions by email.
+This statement expires on {{ expires|d }}. After that date, request an updated statement.
+We may amend this statement if a payment is returned, a charge is assessed, or any amount changes before the loan is paid off. Any overpayment will be refunded.
+Payoff charges on this statement are due even if the payoff does not close.
+When the loan is paid in full we will prepare the release of the mortgage, unless the lender directs otherwise."""
+
 DEFAULTS = {
     "company_name": "My Company",
     "company_address": "",
     "company_phone": "",
     "company_email": "",
     "remit_address": "",
+    "company_license": "",  # e.g. "NMLS # 0000000" — shown under the company name on letters
+    "company_hours": "",  # e.g. "Mon–Fri 9:00 a.m.–5:00 p.m. ET"
+    "payoff_title": "Payoff Demand Statement",
+    "payoff_valid_days": "15",  # the statement expires this many days after the payoff date
+    "payoff_charges": "",  # one per line: "Payoff statement fee | 50.00" — added to every payoff
+    "payoff_payable_to": "",  # blank = company name
+    "payoff_signer": "",  # blank = "Loan Servicing Department"
+    "payoff_wire_instructions": "",
+    "payoff_terms": PAYOFF_TERMS,
+    "payoff_disclosures": "",  # optional last page (state notices etc.)
     "statement_message": "Thank you for your business. Please contact us with any questions about your loan.",
     "statement_lead_days": "15",
     "auto_statements": "0",

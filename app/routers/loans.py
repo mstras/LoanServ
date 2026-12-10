@@ -302,7 +302,8 @@ def run_late_fees(request: Request, loan_id: int, db=Depends(get_db), user=Depen
 def payoff(request: Request, loan_id: int, on: str = "", db=Depends(get_db), user=Depends(current_user)):
     loan = _loan(db, loan_id)
     d = fdate(on, date.today() + timedelta(days=10))
-    return render(request, "loans/payoff.html", loan=loan, q=servicing.payoff_quote(loan, d), on=d)
+    pc = documents.payoff_context(db, loan, d)
+    return render(request, "loans/payoff.html", loan=loan, q=pc["q"], pc=pc, on=d)
 
 
 @router.get("/{loan_id}/payoff.pdf")

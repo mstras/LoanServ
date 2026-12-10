@@ -20,6 +20,12 @@
 **Investors**
 - Optional share of late charges passed through to investors, from a chosen date forward; included in 1099-INT income
 
+**Payoff statements**
+- New payoff demand layout: statement date, borrower and servicer blocks, a "replaces all earlier statements" banner, an itemized breakdown (principal, interest from paid-to date, unpaid interest, prepayment premium, late charges, fees, payoff charges, credits), total, daily interest until the statement expires, and a late-charge warning if a payment falls due first
+- Page 2: how the payoff is applied, itemized payoff charges and the property list; optional disclosures page
+- Settings → Payoff statements: title, expiry (days after the payoff date), standard payoff charges, payable-to, signer, wire instructions and numbered conditions; license line and office hours on the Company card
+- One-off charges (attorney fee, wire fee…) can be added when sending a payoff from Requests; the email, request and PDF totals always match
+
 **Other**
 - Times are shown in the company's time zone (Settings; default US Eastern) instead of UTC; TMO timestamps are imported as local time
 - The compose file sets `TZ` (default America/New_York)

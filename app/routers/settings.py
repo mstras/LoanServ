@@ -33,8 +33,11 @@ def settings_page(request: Request, db=Depends(get_db), user=Depends(admin_only)
     from ..services.investors import late_share_on, late_share_schedule
     from datetime import date as _date
     late = late_share_schedule(db)
+    from ..models import Loan
+    sample = db.query(Loan).filter(Loan.status == "active", Loan.frozen.is_(False)).order_by(Loan.id).first()
     return render(request, "settings/index.html", s=get_settings(db), members=members, roles=ROLES,
                   late_schedule=late, late_now=late_share_on(late, _date.today()) * 100,
+                  sample_loan_id=sample.id if sample else None,
                   smtp=smtp_configured(), smtp_from=config.SMTP_FROM, smtp_host=config.SMTP_HOST)
 
 

@@ -410,3 +410,22 @@ def test_late_charge_share_is_dated(db):
         other[k] = other.get(k, D(0)) + d.other
     assert other.get((early.id, a.id), D(0)) == 0  # before the share started
     assert other[(late.id, a.id)] == D("30.00") and other[(late.id, z.id)] == D("20.00")  # 50% of $100 by share
+
+
+def test_payoff_statement_context(db):
+    from app.services.documents import parse_charges, payoff_context, payoff_letter_pdf
+    loans, *_ = setup(db)
+    assert parse_charges("Payoff fee | 50\nbad line\nRecording | $1,130.00\nZero | 0") == [
+        {"description": "Payoff fee", "amount": D("50.00")}, {"description": "Recording", "amount": D("1130.00")}]
+    set_setting(db, "payoff_charges", "Payoff fee | 50")
+    set_setting(db, "payoff_valid_days", "15")
+    loan = loans[0]
+    servicing.rebuild(db, loan)
+    day = date(2026, 3, 20)
+    pc = payoff_context(db, loan, day, extra=[{"description": "Wire fee", "amount": D("25")}])
+    q = servicing.payoff_quote(loan, day)
+    assert pc["total"] == q["total"] + D("75")
+    assert pc["interest_new"] + pc["interest_prior"] == q["items"]["interest"]
+    assert pc["expires"] == date(2026, 4, 4)
+    assert any("Make funds payable to" in t for t in pc["terms"])
+    assert payoff_letter_pdf(db, loan, day)[:4] == b"%PDF"

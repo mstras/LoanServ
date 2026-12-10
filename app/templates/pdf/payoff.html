@@ -1,17 +1,87 @@
-<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
-{% if brand and brand.logo_file %}<img src="{{ brand.logo_file }}" style="max-height:52px;max-width:220px;display:block;margin-bottom:4px">{% if brand.show_name %}<h1>{{ s.company_name }}</h1>{% endif %}{% else %}<h1>{{ s.company_name }}</h1>{% endif %}<div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }} {{ s.company_email }}</div>
-<p style="margin-top:20px">{{ issued|d('%B %-d, %Y') }}</p>
-<p>{{ b.name }}<br>{% for l in b.address_lines %}{{ l }}<br>{% endfor %}</p>
-<p><b>Re: Payoff statement — Loan {{ loan.loan_number }}</b>{% if loan.collateral %}<br>Collateral: {{ loan.collateral }}{% endif %}</p>
-<p>As requested, the amount required to pay the above loan in full is shown below. These figures are good through <b>{{ good_through|d }}</b>.</p>
-<table style="width:70%"><tr><td>Principal balance</td><td class="n">{{ q['items'].principal|usd }}</td></tr>
-<tr><td>Interest through {{ q.date|d }} ({{ loan.note_rate|pct }}, {{ loan.interest_method }})</td><td class="n">{{ q['items'].interest|usd }}</td></tr>
-{% if q['items'].late_fees %}<tr><td>Unpaid late charges</td><td class="n">{{ q['items'].late_fees|usd }}</td></tr>{% endif %}
-{% if q['items'].fees %}<tr><td>Other fees</td><td class="n">{{ q['items'].fees|usd }}</td></tr>{% endif %}
-{% if q['items'].prepayment_penalty %}<tr><td>Prepayment premium</td><td class="n">{{ q['items'].prepayment_penalty|usd }}</td></tr>{% endif %}
-{% if q['items'].escrow_credit %}<tr><td>Less escrow balance</td><td class="n">{{ q['items'].escrow_credit|usd }}</td></tr>{% endif %}
-{% if q['items'].suspense_credit %}<tr><td>Less unapplied funds</td><td class="n">{{ q['items'].suspense_credit|usd }}</td></tr>{% endif %}
-<tr class="tot"><td>Total payoff amount</td><td class="n">{{ q.total|usd }}</td></tr></table>
-<p>If funds are received after {{ q.date|d }}, add per diem interest of <b>{{ q.per_diem|usd }}</b> for each additional day. Payoff funds must be received in certified funds or by wire. Any overpayment will be refunded. Figures are subject to final verification; any returned or reversed payment received prior to payoff will be added.</p>
-<p>Wire / payment instructions: please contact {{ s.company_phone or s.company_email }} to confirm instructions by phone before sending funds.</p>
-<p style="margin-top:30px">Sincerely,<br><br>{{ s.company_name }}</p></body></html>
+<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}
+<style>
+@page{size:letter;margin:0.5in 0.55in 0.7in;@bottom-center{content:element(foot)}}
+.foot{position:running(foot);border-top:1px solid #1d2330;padding-top:4px;text-align:center;font-size:7.5pt;color:#1f4e79}
+.hdr{width:100%}.hdr td{vertical-align:top;padding:0}
+.co{font-size:15pt;font-weight:bold;color:#1d2330}.co-sub{font-size:7.5pt;font-weight:bold;border-top:1px solid #1d2330;margin-top:3px;padding-top:2px}
+.title{font-size:14.5pt;white-space:nowrap;font-weight:bold;text-align:right;color:#1d2330}.sdate{text-align:right;font-weight:bold;color:#677084;font-size:9pt}
+.parties{width:100%;margin-top:10px}.parties td{vertical-align:top;padding:0 6px 0 0;font-size:9pt;line-height:1.45}.lbl{font-weight:bold;width:70px;padding-top:2px!important}
+.banner{background:#b3261e;color:#fff;font-weight:bold;text-align:center;font-size:8pt;padding:4px 8px;margin:10px 0}
+.items{width:88%;margin:0 auto;border:1px solid #1d2330;padding:6px 14px}
+.items td{padding:2.5px 0;border-bottom:1px dashed #b8c0cc;font-size:8.6pt}.items td.n{width:110px}
+.items tr.head td{font-weight:bold}.items tr.total td{border:0;border-top:1.5px solid #1d2330;font-weight:bold;font-size:10pt;padding-top:6px}
+.items tr.sub td{border:0;font-size:8.6pt}
+.terms{font-size:8.2pt;margin-top:10px}.terms ol{margin:4px 0 0 0;padding-left:16px}.terms li{margin-bottom:2px;font-weight:bold}
+.terms li.first{color:#b3261e;text-decoration:underline}
+.sig{margin-top:22px;font-size:9pt}.sig .name{font-size:14pt;margin:4px 0 2px;border-bottom:1px solid #1d2330;display:inline-block;padding-right:40px}
+.grid{border:1px solid #1d2330;width:100%}.grid th{background:#e3e6eb;color:#1d2330;font-size:7.8pt;text-align:center;border-bottom:1px solid #1d2330}
+.grid td{font-size:8.2pt;text-align:right}.grid tr.tot td{background:#e3e6eb;font-weight:bold;border-top:1px solid #1d2330}
+.boxtbl{width:82%;margin:18px auto 0;border:1px solid #1d2330}.boxtbl th{background:#e3e6eb;color:#1d2330;font-size:8.5pt}
+.boxtbl .cap{text-align:center;font-weight:bold}.boxtbl tr.tot td{background:#e3e6eb;font-weight:bold;text-align:right}
+.pb{page-break-before:always}
+</style></head><body>
+<div class="foot">{{ s.company_name }}{% if s.company_address %} · {{ s.company_address|replace('\n', ' · ') }}{% endif %}{% if s.company_license %} · {{ s.company_license }}{% endif %}{% if s.company_phone %} · {{ s.company_phone }}{% endif %}</div>
+
+<table class="hdr"><tr><td style="width:58%">
+{% if brand and brand.logo_file %}<img src="{{ brand.logo_file }}" style="max-height:48px;max-width:230px;display:block;margin-bottom:3px">{% endif %}
+{% if not (brand and brand.logo_file) or brand.show_name %}<div class="co">{{ s.company_name }}</div>{% endif %}
+<div class="co-sub">{% if s.company_phone %}Phone: {{ s.company_phone }}{% endif %}{% if s.company_hours %} · Hours: {{ s.company_hours }}{% endif %}
+{% if s.company_address %}<br>{{ s.company_address|replace('\n', ', ') }}{% endif %}{% if s.company_license %} · {{ s.company_license }}{% endif %}</div>
+</td><td><div class="sdate">Statement date: {{ issued|d }}</div><div class="title">{{ s.payoff_title or 'Payoff Demand Statement' }}</div></td></tr></table>
+
+<table class="parties"><tr>
+<td class="lbl">Borrower</td><td style="width:40%">{{ b.name }}{% if b.is_entity and (b.first_name or b.last_name) %}<br>{{ b.first_name }} {{ b.last_name }}{% if b.contact_title %}, {{ b.contact_title }}{% endif %}{% endif %}
+{% for l in b.address_lines %}<br>{{ l }}{% endfor %}<br>Loan: {{ loan.loan_number }}</td>
+<td class="lbl">Servicer</td><td>{{ s.company_name }}{% if s.company_address %}<br>{{ s.company_address|replace('\n', '<br>')|safe }}{% endif %}{% if s.company_phone %}<br>{{ s.company_phone }}{% endif %}{% if s.company_email %}<br>{{ s.company_email }}{% endif %}</td></tr></table>
+
+<div class="banner">This statement replaces all earlier payoff statements for this loan. Call {{ s.company_phone or 'us' }} to verify the payoff amount before sending funds — amounts can change.</div>
+
+<div class="items"><table>
+<tr class="head"><td>Payoff date (interest calculated through)</td><td class="n">{{ payoff_date|d }}</td></tr>
+<tr><td>Loan maturity date</td><td class="n">{{ loan.maturity_date|d }}</td></tr>
+<tr><td>Interest paid to</td><td class="n">{{ interest_from|d }}</td></tr>
+<tr><td>Next payment due date</td><td class="n">{{ loan.next_due_date|d }}</td></tr>
+<tr><td>Unpaid principal balance</td><td class="n">{{ q['items'].principal|usd }}</td></tr>
+<tr><td>Note interest rate</td><td class="n">{{ loan.note_rate|pct }}</td></tr>
+<tr><td>Interest at the note rate from {{ interest_from|d }} to {{ payoff_date|d }} ({{ loan.interest_method }})</td><td class="n">{{ interest_new|usd }}</td></tr>
+<tr><td>Accrued / billed interest still unpaid</td><td class="n">{{ interest_prior|usd }}</td></tr>
+<tr><td>Prepayment premium</td><td class="n">{{ q['items'].prepayment_penalty|usd }}</td></tr>
+<tr><td>Unpaid late charges</td><td class="n">{{ q['items'].late_fees|usd }}</td></tr>
+<tr><td>Unpaid loan fees and advances</td><td class="n">{{ q['items'].fees|usd }}</td></tr>
+<tr><td>Payoff charges{% if charges or extra %} (itemized on page 2){% endif %}</td><td class="n">{{ charge_total|usd }}</td></tr>
+<tr><td>Less: unapplied funds (suspense)</td><td class="n">{{ q['items'].suspense_credit|usd }}</td></tr>
+<tr><td>Less: escrow balance</td><td class="n">{{ q['items'].escrow_credit|usd }}</td></tr>
+<tr class="total"><td>Total amount to pay this loan in full</td><td class="n">{{ total|usd }}</td></tr>
+<tr class="sub"><td>Daily interest if paid after {{ payoff_date|d }} and before this statement expires on {{ expires|d }}</td><td class="n">{{ per_diem|usd }}</td></tr>
+{% if late_warning %}<tr class="sub"><td colspan="2">Add a late charge of <b>{{ late_warning.amount|usd }}</b> if the payment due {{ loan.next_due_date|d }} is not received by {{ late_warning.after|d }}.</td></tr>{% endif %}
+</table></div>
+
+<div class="terms"><b>Please note:</b> this statement is accurate as of the statement date but may change. Additional interest, late charges, fees and costs may be incurred between the statement date and the payoff date. Please call {{ s.company_phone or 'us' }} to verify the payoff amount before sending payment.
+<ol>{% for t in terms %}<li class="{{ 'first' if loop.first }}">{{ t }}</li>{% endfor %}</ol>
+{% if s.payoff_wire_instructions %}<div style="margin-top:6px;border:1px solid #b8c0cc;padding:5px 8px"><b>Wire instructions</b> — confirm by phone before sending:<br>{{ s.payoff_wire_instructions|replace('\n', '<br>')|safe }}</div>{% endif %}
+</div>
+
+<div class="sig">Sincerely,<br><div class="name">{{ signer }}</div><br>{{ s.company_name }}{% if s.company_phone %}<br>{{ s.company_phone }}{% endif %}{% if s.company_email %}<br>{{ s.company_email }}{% endif %}</div>
+
+<div class="pb"></div>
+<h2 style="margin-top:0">How the payoff is applied — loan {{ loan.loan_number }}</h2>
+<table class="grid"><tr><th>Payoff date</th><th>Note rate</th><th>Payoff amount</th><th>Principal</th><th>Interest</th><th>Prepayment premium</th><th>Late charges</th><th>Fees &amp; charges</th><th>Credits</th><th>Principal balance after</th></tr>
+{% set credits = q['items'].suspense_credit + q['items'].escrow_credit %}
+<tr><td style="text-align:center">{{ payoff_date|d }}</td><td>{{ loan.note_rate|pct }}</td><td>{{ total|usd }}</td><td>{{ q['items'].principal|usd }}</td><td>{{ q['items'].interest|usd }}</td><td>{{ q['items'].prepayment_penalty|usd }}</td><td>{{ q['items'].late_fees|usd }}</td><td>{{ (q['items'].fees + charge_total)|usd }}</td><td>{{ credits|usd }}</td><td>$0.00</td></tr>
+<tr class="tot"><td colspan="2"></td><td>{{ total|usd }}</td><td>{{ q['items'].principal|usd }}</td><td>{{ q['items'].interest|usd }}</td><td>{{ q['items'].prepayment_penalty|usd }}</td><td>{{ q['items'].late_fees|usd }}</td><td>{{ (q['items'].fees + charge_total)|usd }}</td><td>{{ credits|usd }}</td><td></td></tr></table>
+<p class="small muted">Interest is calculated {{ loan.interest_method }} at {{ loan.note_rate|pct }} on the unpaid principal through the payoff date.</p>
+
+{% if charges or extra %}<table class="boxtbl"><tr><th colspan="2" class="cap">Itemization of payoff charges</th></tr><tr><th>Description</th><th class="n">Amount</th></tr>
+{% for c in charges + extra %}<tr><td>{{ c.description }}</td><td class="n">{{ c.amount|usd }}</td></tr>{% endfor %}
+<tr class="tot"><td colspan="2">{{ charge_total|usd }}</td></tr></table>{% endif %}
+
+{% if q['items'].fees %}<table class="boxtbl"><tr><th colspan="2" class="cap">Unpaid loan fees and advances</th></tr><tr><th>Description</th><th class="n">Amount</th></tr>
+<tr><td>Fees and advances owed on the loan</td><td class="n">{{ q['items'].fees|usd }}</td></tr><tr class="tot"><td colspan="2">{{ q['items'].fees|usd }}</td></tr></table>{% endif %}
+
+<table class="boxtbl"><tr><th class="cap">Property</th></tr>
+{% for p in properties %}<tr><td>{{ p.street }}{% if p.city %}, {{ p.city }}{% endif %} {{ p.state }} {{ p.zip }}{% if p.county %} ({{ p.county }} County){% endif %}</td></tr>
+{% else %}<tr><td>{{ loan.collateral or '—' }}</td></tr>{% endfor %}</table>
+
+{% if s.payoff_disclosures %}<div class="pb"></div><h2 style="margin-top:0;text-align:center">Important disclosures</h2>
+<div style="font-size:8.2pt;line-height:1.45">{{ s.payoff_disclosures|replace('\n', '<br>')|safe }}</div>{% endif %}
+</body></html>

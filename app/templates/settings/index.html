@@ -15,10 +15,22 @@
 <form method="post" action="/settings"><input type="hidden" name="section" value="company">
 <div class="row"><div class="field"><label>Company name</label><input name="company_name" value="{{ s.company_name }}"></div><div class="field"><label>Phone</label><input name="company_phone" value="{{ s.company_phone }}"></div><div class="field"><label>Email</label><input name="company_email" value="{{ s.company_email }}"></div></div>
 <div class="row"><div class="field"><label>Company address (multi-line)</label><textarea name="company_address">{{ s.company_address }}</textarea></div><div class="field"><label>Remit payments to (if different)</label><textarea name="remit_address">{{ s.remit_address }}</textarea></div></div>
+<div class="row"><div class="field"><label>License / registration line (optional)</label><input name="company_license" value="{{ s.company_license }}" placeholder="e.g. NMLS # 0000000"></div><div class="field"><label>Office hours (optional)</label><input name="company_hours" value="{{ s.company_hours }}" placeholder="Mon–Fri 9:00 a.m.–5:00 p.m. ET"></div></div>
 <div class="field"><label>Statement message</label><textarea name="statement_message">{{ s.statement_message }}</textarea></div>
 <div class="row"><div class="field"><label>Returned payment (NSF) fee $</label><input name="nsf_fee" value="{{ s.nsf_fee }}"></div><div></div><div></div></div>
 <button class="btn">Save</button></form></div>
 
+<div class="card" id="payoff"><h3 style="margin-top:0">Payoff statements</h3>
+<p class="small muted" style="margin-top:-6px">Used for payoff statements from a loan's Payoff quote and from borrower payoff requests.{% if sample_loan_id %} <a href="/loans/{{ sample_loan_id }}/payoff.pdf" target="_blank">Preview with one of your loans</a> (save first){% endif %}</p>
+<form method="post" action="/settings"><input type="hidden" name="section" value="payoff">
+<div class="row"><div class="field"><label>Title</label><input name="payoff_title" value="{{ s.payoff_title }}"></div>
+<div class="field" style="max-width:220px"><label>Expires after (days past the payoff date)</label><input name="payoff_valid_days" value="{{ s.payoff_valid_days }}" inputmode="numeric"></div>
+<div class="field"><label>Make funds payable to (blank = company name)</label><input name="payoff_payable_to" value="{{ s.payoff_payable_to }}"></div></div>
+<div class="row"><div class="field"><label>Charges added to every payoff — one per line: <code>Description | amount</code></label><textarea name="payoff_charges" placeholder="Payoff statement fee | 50.00&#10;Recording fee — release of mortgage | 130.00" style="min-height:80px">{{ s.payoff_charges }}</textarea><div class="small muted">Staff can add one-off charges when sending a payoff from the Requests page.</div></div>
+<div class="field"><label>Signed by (blank = “Loan Servicing Department”)</label><input name="payoff_signer" value="{{ s.payoff_signer }}"><label style="margin-top:8px">Wire instructions (optional — printed with a reminder to confirm by phone)</label><textarea name="payoff_wire_instructions" style="min-height:60px">{{ s.payoff_wire_instructions }}</textarea></div></div>
+<div class="field"><label>Conditions — one per line, numbered on the statement. You can use {{ '{{' }} payable_to {{ '}}' }}, {{ '{{' }} company_phone {{ '}}' }}, {{ '{{' }} company_name {{ '}}' }} and {{ '{{' }} expires|d {{ '}}' }}</label><textarea name="payoff_terms" style="min-height:130px;font-size:12.5px">{{ s.payoff_terms }}</textarea></div>
+<div class="field"><label>Disclosures page (optional — e.g. state notices; printed as the last page)</label><textarea name="payoff_disclosures" style="min-height:70px">{{ s.payoff_disclosures }}</textarea></div>
+<button class="btn">Save</button></form></div>
 <div class="card" id="nacha"><h3 style="margin-top:0">NACHA / ACH origination</h3>
 <p class="small muted">Get these values from your bank's ACH origination setup sheet. Immediate destination is usually your bank's routing number; immediate origin and company ID are often "1" + your EIN.</p>
 <form method="post" action="/settings"><input type="hidden" name="section" value="nacha"><input type="hidden" name="section_keys" value="nacha_balanced nacha_crlf">

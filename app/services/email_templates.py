@@ -222,11 +222,12 @@ SYSTEM: dict[str, dict] = {
              "if the borrower named one.",
         subject="Payoff statement — loan {{ loan_number }}",
         body="Hello {{ first_name }},\n\nAttached is the payoff statement for loan {{ loan_number }}. The amount to pay the "
-             "loan in full is {{ payoff_amount|usd }}, good through {{ good_through|d }}. After that date add "
-             "{{ per_diem|usd }} per day.\n\n{% if message %}{{ message }}\n\n{% endif %}Please call us at "
+             "loan in full is {{ payoff_amount|usd }} through {{ good_through|d }}. After that date add "
+             "{{ per_diem|usd }} per day{% if expires %} until the statement expires on {{ expires|d }}{% endif %}.\n\n{% if message %}{{ message }}\n\n{% endif %}Please call us at "
              "{{ company_phone }} to confirm wire instructions by phone before sending funds.\n\n{{ company_name }}\n",
         fields=[("loan_number", "Loan number"), ("payoff_amount", "Total payoff amount"),
-                ("good_through", "Good-through date"), ("per_diem", "Daily interest after that date"),
+                ("good_through", "Payoff date"), ("per_diem", "Daily interest after that date"),
+                ("expires", "Date the statement expires"),
                 ("message", "Note typed by staff when sending")],
         sample=dict(loan_number="HL-2401", payoff_amount=Decimal("367937.89"), good_through=_D() + timedelta(days=14),
                     per_diem=Decimal("117.24"), message="")),

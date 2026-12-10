@@ -37,7 +37,9 @@ def detail(request: Request, rid: int, on: str = "", db=Depends(get_db), user=De
         good = fdate(on, None) or r.requested_date or date.today() + timedelta(days=10)
         if not r.loan.frozen:
             servicing.rebuild(db, r.loan)
-        ctx = {"good": good, "q": servicing.payoff_quote(r.loan, good)}
+        from ..services.documents import payoff_context
+        pc = payoff_context(db, r.loan, good)
+        ctx = {"good": good, "q": pc["q"], "pc": pc}
         db.rollback()  # quote only
     elif r.kind == "capital_return" and r.investor:
         ps = rq.positions(r.investor)
@@ -72,8 +74,13 @@ async def send_payoff(request: Request, rid: int, db=Depends(get_db), user=Depen
             raise ValueError("Choose a good-through date today or later")
         if not r.loan.frozen:
             servicing.rebuild(db, r.loan)
+        extra = []
+        for n in range(1, 4):
+            desc, amt = (f.get(f"x_desc{n}") or "").strip(), fdec(f.get(f"x_amt{n}"))
+            if desc and amt:
+                extra.append({"description": desc[:120], "amount": amt})
         sent = rq.complete_payoff(db, r, good, user.email, send_to_contact=f.get("send_contact") == "1",
-                                  message=(f.get("message") or "").strip())
+                                  message=(f.get("message") or "").strip(), extra=extra)
         r.staff_notes = (f.get("staff_notes") or r.staff_notes or "").strip()
         db.commit()
         flash(request, f"Payoff statement sent ({sent} email{'s' if sent != 1 else ''})" if sent else

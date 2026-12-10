@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlalchemy import func
 
 from .. import config
+from ..db import money
 from ..models import Loan, Statement, Transaction
 from ..templating import render_pdf
 from . import servicing
@@ -111,10 +112,68 @@ def run_statements(db, statement_date: date, loan_ids=None, email=True) -> dict:
     return res
 
 
-def payoff_letter_pdf(db, loan: Loan, payoff_date: date, good_through: date) -> bytes:
+def parse_charges(text: str) -> list[dict]:
+    """'Description | 50.00' per line -> [{'description', 'amount'}] (bad lines are skipped)."""
+    out = []
+    for line in (text or "").splitlines():
+        if "|" not in line:
+            continue
+        desc, amt = line.rsplit("|", 1)
+        try:
+            a = money(Decimal(amt.strip().replace("$", "").replace(",", "")))
+        except Exception:  # noqa: BLE001
+            continue
+        if desc.strip() and a:
+            out.append({"description": desc.strip(), "amount": a})
+    return out
+
+
+def payoff_context(db, loan: Loan, payoff_date: date, extra: list[dict] | None = None) -> dict:
+    """Everything a payoff demand shows, in one place so the PDF, the Requests page and the email agree."""
+    from datetime import timedelta
+    s = get_settings(db)
     q = servicing.payoff_quote(loan, payoff_date)
-    return render_pdf("pdf/payoff.html", s=get_settings(db), loan=loan, b=loan.borrower, q=q,
-                      good_through=good_through, issued=date.today())
+    it = q["items"]
+    prior = loan.accrued_interest or ZERO  # billed / previously accrued and still unpaid
+    charges = parse_charges(s.get("payoff_charges"))
+    extra = [c for c in (extra or []) if c.get("description") and c.get("amount")]
+    charge_total = sum((c["amount"] for c in charges + extra), ZERO)
+    try:
+        valid = max(1, int(s.get("payoff_valid_days") or 15))
+    except ValueError:
+        valid = 15
+    expires = payoff_date + timedelta(days=valid)
+    late_warning = None
+    if loan.status == "active" and loan.next_due_date and loan.next_due_date > (loan.accrual_from or payoff_date):
+        late_by = loan.next_due_date + timedelta(days=loan.grace_days or 0)
+        if late_by <= expires:
+            nxt = servicing.amount_due(loan, loan.next_due_date).get("current")
+            amt = servicing.late_fee_amount(loan, nxt)
+            if amt > 0:
+                late_warning = {"amount": amt, "after": late_by}
+    total = q["total"] + charge_total
+    payable_to = s.get("payoff_payable_to") or s.get("company_name") or ""
+    ctx = {"payable_to": payable_to, "expires": expires, "company_phone": s.get("company_phone") or "",
+           "company_name": s.get("company_name") or ""}
+    from .email_templates import render as render_text
+    try:
+        terms = [t.strip() for t in render_text(s.get("payoff_terms") or "", ctx).splitlines() if t.strip()]
+    except Exception:  # noqa: BLE001 — a typo in the settings text must not stop a payoff letter
+        terms = [t.strip() for t in (s.get("payoff_terms") or "").splitlines() if t.strip()]
+    b = loan.borrower
+    return {
+        "s": s, "loan": loan, "b": b, "q": q, "issued": date.today(), "payoff_date": payoff_date, "expires": expires,
+        "interest_from": loan.accrual_from, "interest_new": it["interest"] - prior, "interest_prior": prior,
+        "charges": charges, "extra": extra, "charge_total": charge_total, "total": total,
+        "per_diem": q["per_diem"], "late_warning": late_warning, "terms": terms, "payable_to": payable_to,
+        "signer": s.get("payoff_signer") or "Loan Servicing Department",
+        "properties": [p for p in loan.properties] if hasattr(loan, "properties") else [],
+    }
+
+
+def payoff_letter_pdf(db, loan: Loan, payoff_date: date, good_through: date | None = None,
+                      extra: list[dict] | None = None) -> bytes:
+    return render_pdf("pdf/payoff.html", **payoff_context(db, loan, payoff_date, extra))
 
 
 def interest_1098_rows(db, year: int) -> list[dict]:

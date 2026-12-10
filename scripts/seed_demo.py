@@ -51,6 +51,8 @@ def main(name="Harborline Capital LLC"):
         "nacha_immediate_destination": "021000021", "nacha_destination_name": "DEMO BANK",
         "nacha_immediate_origin": "1999999999", "nacha_origin_name": "HARBORLINE CAPITAL",
         "nacha_company_name": "HARBORLINE CAP", "nacha_company_id": "1999999999",
+        "company_license": "NMLS # 0000000", "company_hours": "Mon–Fri 9:00 a.m.–5:00 p.m. ET",
+        "payoff_charges": "Payoff statement fee | 50.00\nRecording fee — release of mortgage | 130.00",
     }.items():
         set_setting(db, k, v)
     db.add(TrustAccount(name="Loan Servicing Trust", bank_name="Demo Bank", account_last4="4410", is_default=True,

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.3.0 — 2026-12-10
 
 **Notifications & email templates**
 - Mass notices to borrowers or investors with audience filters, merge fields, attachments, preview, delivery status and retry; shown in the portals

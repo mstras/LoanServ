@@ -11,13 +11,13 @@ from ..deps import flash, portal_investor, redirect, render
 from ..models import ServiceRequest, Distribution, InvestorStatement
 from ..security import check_password, hash_password
 from ..services import investor_statements as ist
-from ..services import bank, servicing
+from ..services import bank, loan_docs, servicing
 from ..services import portal_auth as pa
 from .portal_signin import add_signin_routes
 from ..services import schedule as sched
 from ..services import requests as rq
 from ..services import notifications as nt
-from ..services.common import get_settings
+from ..services.common import audit, get_settings
 from ..services.investors import investor_rate
 from ..services.tax import investor_1099_rows
 
@@ -64,12 +64,26 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
                   funded=sum((x["balance"] for x in positions), ZERO), ytd_net=ytd_net, paid_ytd=paid_ytd, owed=owed,
                   recent=recent, stmts=stmts, years=years, today=today,
                   notices=nt.portal_notices(db, investor_id=inv.id),
+                  docs=loan_docs.investor_docs(db, inv), doc_label=loan_docs.label, doc_inline=loan_docs.inline_type,
                   bank_mode=get_settings(db).get("investor_bank_changes") or "review",
                   freq_label=sched.FREQUENCIES[sched.investor_frequency(inv, get_settings(db))],
                   next_date=sched.next_payable(sched.investor_frequency(inv, get_settings(db)), today),
                   return_positions=rq.positions(inv, include_locked=False), locked_positions=rq.locked_positions(inv),
                   requests=db.query(ServiceRequest).filter(ServiceRequest.investor_id == inv.id)
                   .order_by(ServiceRequest.created_at.desc()).limit(20).all(), **CTX)
+
+
+@router.get("/documents/{doc_id}")
+def document(doc_id: int, view: int = 0, db=Depends(get_db), inv=Depends(portal_investor)):
+    from ..models import Document, Participation
+    _enabled(db)
+    d = db.get(Document, doc_id)
+    if not d or not d.share_investors or not d.loan_id or not db.query(Participation).filter(
+            Participation.loan_id == d.loan_id, Participation.investor_id == inv.id).first():
+        raise HTTPException(404)
+    audit(db, f"investor:{inv.email or inv.id}", "portal.document", "loan", d.loan_id, d.file_name)
+    db.commit()
+    return loan_docs.serve(d, bool(view))
 
 
 @router.get("/statements/{sid}.pdf")

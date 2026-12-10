@@ -34,6 +34,7 @@
 <div><h2>Statements</h2><div class="tablewrap"><table><tr><th>Date</th><th>Due</th><th class="n">Amount due</th></tr>
 {% for st in x.stmts %}<tr><td><a target="_blank" href="/portal/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No statements yet.</td></tr>{% endfor %}</table></div></div></div>
 {% else %}<div class="card">No loans to show.</div>{% endfor %}
+{% set prefix = '/portal' %}{% include "portal/_docs.html" %}
 {% if requests %}<h2 id="requests">Your requests</h2><div class="tablewrap"><table><tr><th>Requested</th><th>Request</th><th>Loan</th><th>Status</th><th></th></tr>
 {% for r in requests %}<tr><td>{{ r.created_at|d }}</td><td>Payoff statement, good through {{ r.requested_date|d }}</td><td>{{ r.loan.loan_number }}</td>
 <td>{% if r.status == 'completed' %}<span class="badge ok">Sent {{ r.handled_at|d }}</span>{% elif r.status == 'declined' %}<span class="badge err">Declined</span>{% if r.response %}<div class="small muted">{{ r.response }}</div>{% endif %}{% elif r.status == 'cancelled' %}<span class="badge">Cancelled</span>{% else %}<span class="badge warn">Received</span>{% endif %}</td>

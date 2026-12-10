@@ -604,6 +604,10 @@ class Document(Base):
     category: Mapped[str] = mapped_column(String(40), default="")  # see services/loan_docs.CATEGORIES
     size: Mapped[int] = mapped_column(Integer, default=0)
     uploaded_by: Mapped[str] = mapped_column(String(200), default="")
+    share_borrower: Mapped[bool] = mapped_column(Boolean, default=False)  # shown in the borrower portal
+    share_investors: Mapped[bool] = mapped_column(Boolean, default=False)  # shown to investors in this loan
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    loan: Mapped["Loan | None"] = relationship(foreign_keys=[loan_id], viewonly=True)
 
 
 class ImportRun(Base):

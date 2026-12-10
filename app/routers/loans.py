@@ -177,6 +177,13 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
         ctx["doc_bytes"] = sum(d.size or 0 for d in docs)
         ctx["categories"], ctx["doc_label"], ctx["doc_kind"] = loan_docs.CATEGORIES, loan_docs.label, loan_docs.kind
         ctx["doc_inline"] = loan_docs.inline_type
+        ctx["doc_shared"] = sum(1 for d in docs if d.share_borrower or d.share_investors)
+        st = get_settings(db)
+        ctx["portal_on"] = st.get("portal_enabled") == "1"
+        ctx["inv_portal_on"] = st.get("investor_portal_enabled") == "1"
+        ctx["has_investors"] = db.query(Participation).filter(Participation.loan_id == loan.id).count() > 0
+        if cat == "shared":
+            ctx["docs"] = [d for d in docs if d.share_borrower or d.share_investors]
         ctx["doc_today"] = date.today()
     if tab == "statements":
         ctx["statements"] = (db.query(Statement).filter(Statement.loan_id == loan.id)
@@ -318,6 +325,27 @@ def payoff(request: Request, loan_id: int, on: str = "", db=Depends(get_db), use
     d = fdate(on, date.today() + timedelta(days=10))
     pc = documents.payoff_context(db, loan, d)
     return render(request, "loans/payoff.html", loan=loan, q=pc["q"], pc=pc, on=d)
+
+
+@router.post("/{loan_id}/payoff/save")
+async def save_payoff(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    """Keep this payoff demand statement on the loan's Documents tab, optionally shared with the borrower."""
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    d = fdate(f.get("on"), date.today() + timedelta(days=10))
+    pdf = documents.payoff_letter_pdf(db, loan, d)
+    name = loan_docs.safe_name(f"Payoff statement {loan.loan_number} {d:%Y-%m-%d}.pdf")
+    dest = loan_docs.new_path(loan.id, name)
+    dest.write_bytes(pdf)
+    doc = Document(loan_id=loan.id, description=f"Payoff statement — payoff date {d:%m/%d/%Y}", file_name=name,
+                   path=str(dest), doc_date=date.today(), category="payoff", size=len(pdf), uploaded_by=user.email)
+    loan_docs.set_sharing(doc, f.get("share_borrower") == "1", f.get("share_investors") == "1")
+    db.add(doc)
+    audit(db, user.email, "document.upload", "loan", loan.id, f"{name} (payoff statement; {loan_docs.sharing_text(doc)})")
+    db.commit()
+    flash(request, "Payoff statement saved to the loan's documents"
+                   + (f" and {loan_docs.sharing_text(doc)}" if doc.share_borrower or doc.share_investors else ""))
+    return redirect(f"/loans/{loan.id}?tab=documents")
 
 
 @router.get("/{loan_id}/payoff.pdf")
@@ -780,6 +808,7 @@ async def upload_docs(request: Request, loan_id: int, db=Depends(get_db), user=D
     auto = chosen not in loan_docs.LABELS
     when = fdate(f.get("doc_date"), date.today())
     typed = (f.get("description") or "").strip()[:300]
+    share_b, share_i = f.get("share_borrower") == "1", f.get("share_investors") == "1"
     saved, too_big, cats = [], [], set()
     for up in files:
         name = loan_docs.safe_name(up.filename)
@@ -798,15 +827,20 @@ async def upload_docs(request: Request, loan_id: int, db=Depends(get_db), user=D
         desc = typed if typed and len(files) == 1 else (f"{typed} — {loan_docs.describe(name)}" if typed
                                                        else loan_docs.describe(name))
         category = loan_docs.guess(name) if auto else chosen
-        db.add(Document(loan_id=loan.id, description=desc[:300], file_name=name, path=str(dest), doc_date=when,
-                        category=category, size=written, uploaded_by=user.email))
-        audit(db, user.email, "document.upload", "loan", loan.id, f"{name} ({loan_docs.label(category)})")
+        doc = Document(loan_id=loan.id, description=desc[:300], file_name=name, path=str(dest), doc_date=when,
+                       category=category, size=written, uploaded_by=user.email)
+        loan_docs.set_sharing(doc, share_b, share_i)
+        db.add(doc)
+        audit(db, user.email, "document.upload", "loan", loan.id,
+              f"{name} ({loan_docs.label(category)}; {loan_docs.sharing_text(doc)})")
         saved.append(name)
         cats.add(category)
     db.commit()
     if saved:
         where = f" to {loan_docs.label(next(iter(cats)))}" if len(cats) == 1 and cats != {"other"} else ""
-        flash(request, f"Uploaded {len(saved)} file{'s' if len(saved) != 1 else ''}{where}")
+        shared = " and ".join(w for w, on in (("the borrower", share_b), ("investors", share_i)) if on)
+        flash(request, f"Uploaded {len(saved)} file{'s' if len(saved) != 1 else ''}{where}"
+                       + (f", shared with {shared}" if shared else ""))
     if too_big:
         flash(request, f"Skipped (over {loan_docs.MAX_BYTES // 1024 // 1024} MB): {', '.join(too_big)}", "err")
     return redirect(back)
@@ -821,19 +855,7 @@ def _doc(db, doc_id: int) -> Document:
 
 @router.get("/documents/{doc_id}")
 def get_doc(doc_id: int, view: int = 0, db=Depends(get_db), user=Depends(current_user)):
-    from fastapi.responses import FileResponse
-    d = _doc(db, doc_id)
-    if not d.path or not Path(d.path).exists():
-        raise HTTPException(404, "File not available")
-    root = config.company_storage().resolve()
-    if root not in Path(d.path).resolve().parents:
-        raise HTTPException(403)
-    inline = loan_docs.inline_type(d.file_name) if view else None
-    headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"}
-    if inline:
-        return FileResponse(d.path, media_type=inline, filename=d.file_name, content_disposition_type="inline",
-                            headers=headers)
-    return FileResponse(d.path, filename=d.file_name, media_type="application/octet-stream", headers=headers)
+    return loan_docs.serve(_doc(db, doc_id), bool(view))
 
 
 @router.post("/documents/{doc_id}/edit")
@@ -845,6 +867,8 @@ async def edit_doc(request: Request, doc_id: int, db=Depends(get_db), user=Depen
     if f.get("category") in loan_docs.LABELS:
         d.category = f["category"]
     d.doc_date = fdate(f.get("doc_date"), d.doc_date or date.today())
+    if loan_docs.set_sharing(d, f.get("share_borrower") == "1", f.get("share_investors") == "1"):
+        audit(db, user.email, "document.share", "loan", d.loan_id, f"{d.file_name}: {loan_docs.sharing_text(d)}")
     audit(db, user.email, "document.edit", "loan", d.loan_id, f"{d.file_name}: {d.description} "
                                                               f"({loan_docs.label(d.category)})")
     db.commit()

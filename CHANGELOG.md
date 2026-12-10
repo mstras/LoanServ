@@ -9,6 +9,11 @@
 - Filter by type; view PDFs and images in the browser; download; edit description, type and date; delete (the file is removed too); every change is in the audit log. Read-only users can view and download only
 - Fixed: two uploads with the same name on the same day no longer overwrite each other
 
+**Sharing documents in the portals**
+- Each loan document can be shown in the **borrower portal** and/or to the **investors in that loan** — chosen when uploading or later under Edit; shared documents carry a badge and a "Shared in portals" filter
+- The borrower portal gets a **Documents** section and the investor portal a **Loan documents** section; people only ever see documents shared from their own loans, and stop seeing them as soon as sharing is turned off. Portal views and downloads are in the audit log
+- **Save to loan documents** on the payoff quote page keeps the payoff statement PDF on the loan, optionally shared with the borrower right away
+
 ## 1.5.1 — 2026-12-10
 
 - Same app as 1.5.0, rebuilt: the 1.5.0 build stopped on a test-setup problem, so its Docker image was never published. Use this version.

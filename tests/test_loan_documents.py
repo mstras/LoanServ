@@ -169,3 +169,110 @@ def test_type_detected_from_file_name(env):
                    "Hazard insurance binder.pdf": "insurance", "ALTA settlement statement.pdf": "closing",
                    "Personal Guaranty.pdf": "guaranty", "Draw 3 inspection.jpg": "construction",
                    "photo.jpg": "other"}
+
+
+# ------------------------------------------------------------------ sharing in the portals
+def _portal_people(key, slug, lid, tag):
+    from app.models import Investor, Loan, Participation
+    from app.services import portal_auth as pa
+    pa.per_email.reset(), pa.per_ip.reset()
+    db = company_session(key, slug)
+    loan = db.get(Loan, lid)
+    owner = loan.borrower
+    owner.email = f"own-{tag}@example.com"
+    other = Borrower(name="Other Borrower LLC", email=f"other-{tag}@example.com")
+    inv = Investor(name="In The Loan", email=f"in-{tag}@example.com")
+    outsider = Investor(name="Not In The Loan", email=f"out-{tag}@example.com")
+    db.add_all([other, inv, outsider])
+    db.flush()
+    db.add(Participation(loan_id=lid, investor_id=inv.id, balance="50000"))
+    for p in (owner, other, inv, outsider):
+        p.portal_password_hash = hash_password("a-good-pass1")
+    db.commit()
+    db.close()
+    return owner.email, other.email, inv.email, outsider.email
+
+
+def _signin(prefix, slug, email):
+    c = TestClient(app)
+    c.get(f"/{prefix}/login?c={slug}")
+    r = c.post(f"/{prefix}/login", data={"email": email, "password": "a-good-pass1"})
+    assert r.status_code == 200 and "Sign in" not in r.text[:2000], r.text[:500]
+    return c
+
+
+def test_share_with_borrower_and_investors(env):
+    staff, slug, key, tag, lid = env
+    owner, other, inv, outsider = _portal_people(key, slug, lid, tag)
+    staff.post(f"/loans/{lid}/documents", data={"category": "security", "share_borrower": "1"},
+               files={"files": ("Recorded Deed of Trust.pdf", PDF, "application/pdf")})
+    staff.post(f"/loans/{lid}/documents", data={"category": "appraisal", "share_investors": "1"},
+               files={"files": ("Appraisal.pdf", PDF, "application/pdf")})
+    staff.post(f"/loans/{lid}/documents", data={"category": "entity"},
+               files={"files": ("Borrower ID.pdf", PDF, "application/pdf")})
+    deed, appraisal, private = _docs(key, slug, lid)
+    assert (deed.share_borrower, deed.share_investors, deed.shared_at is not None) == (True, False, True)
+    page = staff.get(f"/loans/{lid}?tab=documents").text
+    assert "Shared in portals <span>2</span>" in page and page.count(">Borrower</span>") == 1
+
+    b = _signin("portal", slug, owner)
+    home = b.get("/portal").text
+    assert "Recorded Deed of Trust" in home and "Appraisal" not in home and "Borrower ID" not in home
+    r = b.get(f"/portal/documents/{deed.id}?view=1")
+    assert r.status_code == 200 and r.content == PDF and r.headers["content-disposition"].startswith("inline")
+    assert b.get(f"/portal/documents/{appraisal.id}").status_code == 404   # investors only
+    assert b.get(f"/portal/documents/{private.id}").status_code == 404     # not shared
+    nb = _signin("portal", slug, other)
+    assert "Recorded Deed of Trust" not in nb.get("/portal").text
+    assert nb.get(f"/portal/documents/{deed.id}").status_code == 404       # someone else's loan
+
+    i = _signin("investor", slug, inv)
+    home = i.get("/investor").text
+    assert "Loan documents" in home and "Appraisal" in home and "Recorded Deed of Trust" not in home
+    assert i.get(f"/investor/documents/{appraisal.id}").status_code == 200
+    assert i.get(f"/investor/documents/{deed.id}").status_code == 404
+    o = _signin("investor", slug, outsider)
+    assert "Appraisal" not in o.get("/investor").text
+    assert o.get(f"/investor/documents/{appraisal.id}").status_code == 404
+
+    # stop sharing: gone from the portal at once; logged
+    staff.post(f"/loans/documents/{deed.id}/edit", data={"description": deed.description, "category": "security"})
+    assert b.get(f"/portal/documents/{deed.id}").status_code == 404
+    assert "Recorded Deed of Trust" not in b.get("/portal").text
+    db = company_session(key, slug)
+    assert db.query(AuditLog).filter(AuditLog.action == "document.share").count() == 1
+    assert db.query(AuditLog).filter(AuditLog.action == "portal.document").count() >= 2
+    db.close()
+
+
+def test_save_payoff_statement_and_share(env):
+    staff, slug, key, tag, lid = env
+    owner, *_ = _portal_people(key, slug, lid, tag)
+    page = staff.get(f"/loans/{lid}/payoff?on=2026-06-15").text
+    assert "Save to loan documents" in page
+    r = staff.post(f"/loans/{lid}/payoff/save", data={"on": "2026-06-15", "share_borrower": "1"})
+    assert "Payoff statement saved" in r.text and "shared with borrower" in r.text
+    (d,) = _docs(key, slug, lid)
+    assert d.category == "payoff" and d.share_borrower and Path(d.path).read_bytes()[:4] == b"%PDF"
+    assert d.description == "Payoff statement — payoff date 06/15/2026"
+    b = _signin("portal", slug, owner)
+    assert "Payoff statement" in b.get("/portal").text
+    assert b.get(f"/portal/documents/{d.id}").content[:4] == b"%PDF"
+
+
+def test_portal_off_hides_investor_documents(env):
+    staff, slug, key, tag, lid = env
+    owner, other, inv, outsider = _portal_people(key, slug, lid, tag)
+    staff.post(f"/loans/{lid}/documents", data={"share_investors": "1"},
+               files={"files": ("Appraisal.pdf", PDF, "application/pdf")})
+    (d,) = _docs(key, slug, lid)
+    i = _signin("investor", slug, inv)
+    assert i.get(f"/investor/documents/{d.id}").status_code == 200
+    db = company_session(key, slug)
+    from app.services.common import set_setting
+    set_setting(db, "investor_portal_enabled", "0")
+    db.commit()
+    db.close()
+    assert i.get(f"/investor/documents/{d.id}").status_code == 404
+    page = staff.get(f"/loans/{lid}?tab=documents").text
+    assert "the investor portal is off" in page

@@ -16,6 +16,7 @@
 {% else %}<tr><td colspan="3" class="muted">No statements yet.</td></tr>{% endfor %}</table></div>
 <p class="small"><a target="_blank" href="/investor/statement.pdf">Year-to-date statement (PDF)</a></p>
 </div><div><h2>Tax documents</h2><div class="tablewrap"><table>{% for y in years %}<tr><td>{{ y }} Form 1099-INT information</td><td class="n"><a target="_blank" href="/investor/1099-{{ y }}.pdf">PDF</a></td></tr>{% else %}<tr><td class="muted">None yet.</td></tr>{% endfor %}</table></div></div></div>
+{% set prefix = '/investor' %}{% set heading = 'Loan documents' %}{% include "portal/_docs.html" %}
 <div><h2>Recent distributions</h2><div class="tablewrap"><table><tr><th>Date</th><th>Loan</th><th class="n">Interest</th><th class="n">Principal</th><th class="n">Net</th><th>Paid</th></tr>
 {% for d in recent %}<tr><td>{{ d.effective_date|d }}</td><td>{{ d.loan.loan_number if d.loan else '' }}</td><td class="n">{{ d.interest|usd(true) }}</td><td class="n">{{ d.principal|usd(true) }}</td><td class="n">{{ d.net|usd }}</td><td class="small">{{ d.paid_date|d if d.paid else 'pending' }}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No distributions yet.</td></tr>{% endfor %}</table></div></div>

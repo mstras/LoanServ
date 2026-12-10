@@ -14,4 +14,9 @@
 <dt>Statement expires</dt><dd>{{ pc.expires|d }}</dd>
 <dt>Per diem after {{ on|d }}</dt><dd>{{ q.per_diem|usd }}</dd></dl>
 <div class="actions" style="margin-top:14px"><a class="btn" href="/loans/{{ loan.id }}/payoff.pdf?on={{ on }}" target="_blank">Payoff letter (PDF)</a><a class="btn secondary" href="/loans/{{ loan.id }}">Back to loan</a></div></div>
+{% if user.role != 'readonly' %}<form method="post" action="/loans/{{ loan.id }}/payoff/save" class="card" style="max-width:640px"><input type="hidden" name="on" value="{{ on }}">
+<h3 style="margin-top:0">Keep this payoff statement</h3>
+<p class="small muted" style="margin-top:0">Saves the PDF for a {{ on|d }} payoff to the loan's Documents tab.</p>
+<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><label><input type="checkbox" name="share_borrower" value="1"> Show it in the borrower portal</label><label><input type="checkbox" name="share_investors" value="1"> Show it to investors in this loan</label>
+<button class="btn secondary">Save to loan documents</button></div></form>{% endif %}
 {% endblock %}

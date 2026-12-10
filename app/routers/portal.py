@@ -10,7 +10,7 @@ from ..db import get_db, money
 from ..deps import fdate, fdec, flash, portal_borrower, redirect, render
 from ..models import ServiceRequest, AchAuthorization, AchEntry, Borrower, Loan, Statement, Transaction
 from ..security import check_password, encrypt, hash_password
-from ..services import bank, servicing
+from ..services import bank, loan_docs, servicing
 from ..services import portal_auth as pa
 from .portal_signin import add_signin_routes
 from ..services import requests as rq
@@ -57,6 +57,7 @@ def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
                   accounts=sorted(accounts, key=lambda a: (a.account_last4, a.loan.loan_number)),
                   active_loans=[x["loan"] for x in loans if x["loan"].status == "active" and not x["loan"].frozen],
                   payoff_reasons=rq.PAYOFF_REASONS, default_payoff=today + timedelta(days=14),
+                  docs=loan_docs.borrower_docs(db, b), doc_label=loan_docs.label, doc_inline=loan_docs.inline_type,
                   requests=db.query(ServiceRequest).filter(ServiceRequest.borrower_id == b.id)
                   .order_by(ServiceRequest.created_at.desc()).limit(20).all())
 
@@ -131,6 +132,17 @@ async def change_password(request: Request, db=Depends(get_db), b=Depends(portal
         db.commit()
         flash(request, "Password changed")
     return redirect("/portal")
+
+
+@router.get("/documents/{doc_id}")
+def document(doc_id: int, view: int = 0, db=Depends(get_db), b=Depends(portal_borrower)):
+    from ..models import Document
+    d = db.get(Document, doc_id)
+    if not d or not d.share_borrower or not d.loan_id or db.get(Loan, d.loan_id).borrower_id != b.id:
+        raise HTTPException(404)
+    audit(db, f"borrower:{b.email or b.id}", "portal.document", "loan", d.loan_id, d.file_name)
+    db.commit()
+    return loan_docs.serve(d, bool(view))
 
 
 @router.get("/notices/{rid}/attachment")

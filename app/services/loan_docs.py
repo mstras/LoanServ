@@ -99,3 +99,53 @@ def guess(filename: str) -> str:
         if re.search(pattern, text):
             return cat
     return "other"
+
+
+def serve(d, view: bool = False):
+    """A document as a download — or shown in the browser for PDFs and images when `view` is set."""
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    if not d.path or not Path(d.path).exists():
+        raise HTTPException(404, "File not available")
+    root = config.company_storage().resolve()
+    if root not in Path(d.path).resolve().parents:
+        raise HTTPException(403)
+    inline = inline_type(d.file_name) if view else None
+    headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"}
+    if inline:
+        return FileResponse(d.path, media_type=inline, filename=d.file_name, content_disposition_type="inline",
+                            headers=headers)
+    return FileResponse(d.path, filename=d.file_name, media_type="application/octet-stream", headers=headers)
+
+
+def set_sharing(d, borrower: bool, investors: bool) -> bool:
+    """Update who can see a document in the portals; True when something changed."""
+    from datetime import datetime, timezone
+    changed = (bool(d.share_borrower), bool(d.share_investors)) != (borrower, investors)
+    if changed and (borrower or investors) and not (d.share_borrower or d.share_investors):
+        d.shared_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    d.share_borrower, d.share_investors = borrower, investors
+    if not (borrower or investors):
+        d.shared_at = None
+    return changed
+
+
+def sharing_text(d) -> str:
+    who = [w for w, on in (("borrower", d.share_borrower), ("investors", d.share_investors)) if on]
+    return "shared with " + " and ".join(who) if who else "not shared"
+
+
+def borrower_docs(db, borrower):
+    from ..models import Document, Loan
+    return (db.query(Document).join(Loan, Document.loan_id == Loan.id)
+            .filter(Loan.borrower_id == borrower.id, Document.share_borrower.is_(True))
+            .order_by(Document.doc_date.desc(), Document.id.desc()).all())
+
+
+def investor_docs(db, investor):
+    from ..models import Document, Participation
+    loan_ids = {p.loan_id for p in db.query(Participation).filter(Participation.investor_id == investor.id)}
+    if not loan_ids:
+        return []
+    return (db.query(Document).filter(Document.loan_id.in_(loan_ids), Document.share_investors.is_(True))
+            .order_by(Document.doc_date.desc(), Document.id.desc()).all())

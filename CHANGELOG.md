@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Printing statements**
+- **Download as one PDF** on Borrower statements: every statement from one run merged into a single PDF sorted by borrower, for mailing paper copies — all of them, or only those that weren't emailed. *Printing double-sided* adds a blank back page where needed, so each statement starts on its own sheet. If a loan's statements were run twice that day, only the newest is included
+
 ## 1.7.0 — 2026-12-10
 
 **Loan terms: payment type**

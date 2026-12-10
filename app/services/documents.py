@@ -1,6 +1,7 @@
 """Billing statements, payoff letters, investor statements, 1098 interest statements."""
 from datetime import date, timedelta
 from decimal import Decimal
+import io
 from pathlib import Path
 import re
 
@@ -8,7 +9,7 @@ from sqlalchemy import func
 
 from .. import config
 from ..db import money
-from ..models import Loan, Statement, Transaction
+from ..models import Borrower, Loan, Statement, Transaction
 from ..templating import render_pdf
 from . import servicing
 from .common import get_settings
@@ -201,3 +202,49 @@ def interest_statement_pdf(db, loan: Loan, year: int) -> bytes:
     y = ytd(db, loan.id, year)
     return render_pdf("pdf/interest_1098.html", s=get_settings(db), loan=loan, b=loan.borrower, year=year, y=y,
                       outstanding=_balance_on(db, loan, date(year, 1, 1)))
+
+
+def statement_batches(db, limit: int = 24) -> list[dict]:
+    """Statement dates with how many statements each has and how many weren't emailed (newest first)."""
+    from sqlalchemy import case, func
+    rows = (db.query(Statement.statement_date, func.count(Statement.id),
+                     func.sum(case((Statement.emailed_at.is_(None), 1), else_=0)))
+            .group_by(Statement.statement_date).order_by(Statement.statement_date.desc()).limit(limit).all())
+    return [{"date": d, "count": n, "not_emailed": int(ne or 0)} for d, n, ne in rows]
+
+
+def combined_statements(db, statement_date: date, only_not_emailed: bool = False, duplex: bool = False):
+    """All statements of one date merged into one PDF for printing, in borrower then loan order.
+
+    Returns (pdf bytes, number of statements, number skipped because their file is missing). When a loan has more
+    than one statement for that date, only the newest is used. `duplex` adds a blank page after any statement with
+    an odd number of pages, so each one starts on a new sheet when printed double-sided."""
+    from pypdf import PdfReader, PdfWriter
+    sts = (db.query(Statement).join(Loan, Statement.loan_id == Loan.id).join(Borrower, Loan.borrower_id == Borrower.id)
+           .filter(Statement.statement_date == statement_date)
+           .order_by(Borrower.name, Loan.loan_number, Statement.created_at.desc(), Statement.id.desc()).all())
+    newest, seen = [], set()
+    for st in sts:
+        if st.loan_id not in seen:
+            seen.add(st.loan_id)
+            newest.append(st)
+    if only_not_emailed:
+        newest = [st for st in newest if st.emailed_at is None]
+    root = config.company_storage().resolve()
+    writer, used, missing = PdfWriter(), 0, 0
+    for st in newest:
+        p = Path(st.pdf_path or "")
+        if not st.pdf_path or not p.is_file() or root not in p.resolve().parents:
+            missing += 1
+            continue
+        reader = PdfReader(str(p))
+        for page in reader.pages:
+            writer.add_page(page)
+        if duplex and len(reader.pages) % 2:
+            box = reader.pages[-1].mediabox
+            writer.add_blank_page(width=float(box.width), height=float(box.height))
+        used += 1
+    buf = io.BytesIO()
+    if used:
+        writer.write(buf)
+    return buf.getvalue(), used, missing

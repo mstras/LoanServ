@@ -9,3 +9,4 @@ cryptography==44.0.0
 bcrypt==4.2.1
 weasyprint==63.1
 apscheduler==3.11.0
+pypdf==5.1.0

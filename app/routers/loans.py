@@ -4,7 +4,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import func
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 from ..db import get_db, money
 from ..deps import current_user, fdate, fdec, fint, flash, fpct, redirect, render
@@ -46,13 +47,15 @@ def _loan(db, loan_id) -> Loan:
 
 @router.get("")
 def loan_list(request: Request, status: str = "active", q: str = "", db=Depends(get_db), user=Depends(current_user)):
-    query = db.query(Loan).join(Borrower)
+    query = db.query(Loan).join(Borrower).options(selectinload(Loan.properties), selectinload(Loan.borrower))
     if status != "all":
         query = query.filter(Loan.status == status)
     if q:
         like = f"%{q}%"
+        at_property = select(Property.loan_id).where(Property.street.ilike(like) | Property.city.ilike(like) |
+                                                     Property.zip.ilike(like))
         query = query.filter((Loan.loan_number.ilike(like)) | (Borrower.name.ilike(like)) |
-                             (Loan.collateral.ilike(like)))
+                             (Loan.collateral.ilike(like)) | Loan.id.in_(at_property))
     loans = query.order_by(Loan.loan_number).all()
     today = date.today()
     return render(request, "loans/list.html", loans=loans, status=status, q=q,
@@ -134,9 +137,15 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
     loan = _loan(db, loan_id)
     today = date.today()
     due = servicing.statement_due_date(loan, today) if loan.status == "active" else loan.next_due_date
-    ad = servicing.amount_due(loan, due) if loan.status == "active" else None
+    if loan.status == "active" and servicing.is_adb(loan) and due < today:
+        due = servicing.bill_due_for(loan, servicing.month_end(today))  # the next bill, not one already past
+    ad = servicing.amount_due(loan, due, estimate=True) if loan.status == "active" else None
+    billed = servicing.amount_due(loan, due) if ad and ad["estimated"] else ad  # what has actually been billed
+    accrued = servicing.payoff_quote(loan, today)["items"]["interest"] if loan.status == "active" and not loan.frozen \
+        else None
     ctx = dict(loan=loan, tab=tab, today=today, ad=ad, due=due, dq=servicing.days_delinquent(loan, today),
-               per_diem=servicing.per_diem(loan), ytd=documents.ytd(db, loan.id, today.year))
+               per_diem=servicing.per_diem(loan), ytd=documents.ytd(db, loan.id, today.year), accrued=accrued,
+               billed=billed)
     if tab == "ledger":
         ctx["txns"] = (db.query(Transaction).filter(Transaction.loan_id == loan.id)
                        .order_by(Transaction.effective_date.desc(), Transaction.id.desc()).all())

@@ -95,6 +95,7 @@ class Installment:
     principal: Decimal
     escrow: Decimal
     balance_after: Decimal = ZERO
+    estimated: bool = False  # an average-daily-balance bill not issued yet (its month hasn't closed)
 
     @property
     def total(self) -> Decimal:
@@ -253,7 +254,7 @@ def _project_adb(loan: Loan, count=None, through=None) -> list[Installment]:
         bd = pending + bal * Decimal((end - start).days + 1)
         interest = money(bd * loan.note_rate / _basis(loan))
         final = due >= loan.maturity_date
-        inst = Installment(due, interest, bal if final else ZERO, loan.escrow_payment)
+        inst = Installment(due, interest, bal if final else ZERO, loan.escrow_payment, estimated=True)
         inst.balance_after = bal - inst.principal
         out.append(inst)
         bal = inst.balance_after
@@ -289,8 +290,13 @@ def statement_due_date(loan: Loan, statement_date: date) -> date:
     return d
 
 
-def amount_due(loan: Loan, through_due: date) -> dict:
-    if is_adb(loan):
+def amount_due(loan: Loan, through_due: date, estimate: bool = False) -> dict:
+    """What the borrower owes through a due date. Average-daily-balance loans count issued bills only, unless
+    `estimate` is set: then bills whose month hasn't closed yet are estimated too (for display, never for billing,
+    late charges or drafts)."""
+    if is_adb(loan) and estimate:
+        insts = _project_adb(loan, through=through_due)
+    elif is_adb(loan):
         insts = [b.as_installment() for b in _bills(loan) if b.due_date <= through_due]
     else:
         insts = project(loan, through=through_due)
@@ -308,6 +314,7 @@ def amount_due(loan: Loan, through_due: date) -> dict:
         "fees": loan.unpaid_fees,
         "suspense": loan.suspense_balance,
         "total": max(total, ZERO),
+        "estimated": any(i.estimated for i in insts),
     }
 
 

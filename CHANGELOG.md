@@ -9,6 +9,11 @@
 - The new-loan form offers the same three payment types; a balloon must amortize over longer than its term
 - The loan header names the payment type
 
+**Loan overview & list**
+- **Interest accrued to date** in the loan summary (the same figure a payoff today would use)
+- *What's due* now shows the upcoming bill on average-daily-balance loans before its month closes, marked *estimate* (interest through month-end on today's balance). Bills, late charges and ACH drafts still use issued bills only, and the payment box isn't pre-filled with an estimate
+- The Loans list has a **Property** column (primary property address, "+N" when there are more), and search finds loans by street, city or ZIP
+
 ## 1.6.0 — 2026-12-10
 
 **Loan documents**

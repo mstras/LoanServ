@@ -9,7 +9,7 @@
 <div class="grid g5">
 <div class="card stat"><div class="label">Principal</div><div class="value sm">{{ loan.principal_balance|usd }}</div></div>
 <div class="card stat"><div class="label">Next due</div><div class="value sm">{{ loan.next_due_date|d }}</div></div>
-<div class="card stat"><div class="label">Amount due{% if ad %} by {{ due|d('%m/%d') }}{% endif %}</div><div class="value sm">{{ ad.total|usd if ad else '—' }}</div></div>
+<div class="card stat"><div class="label">Amount due{% if ad %} by {{ due|d('%m/%d') }}{% endif %}{% if ad and ad.estimated %} (est.){% endif %}</div><div class="value sm">{{ ad.total|usd if ad else '—' }}</div></div>
 <div class="card stat"><div class="label">Escrow</div><div class="value sm" style="{{ 'color:var(--err)' if loan.escrow_balance < 0 }}">{{ loan.escrow_balance|usd }}</div></div>
 <div class="card stat"><div class="label">{{ 'Unpaid interest / fees' if loan.billing_method=='adb' else 'Suspense / fees owed' }}</div><div class="value sm">{{ (loan.accrued_interest if loan.billing_method=='adb' else loan.suspense_balance)|usd }} / {{ (loan.unpaid_late_fees + loan.unpaid_fees)|usd }}</div></div>
 </div>
@@ -21,7 +21,7 @@
 <div class="grid g2"><div>
 {% if not loan.frozen %}<div class="card"><h3 style="margin-top:0">Post a payment</h3>
 <form method="post" action="/loans/{{ loan.id }}/payment">
-<div class="row"><div class="field"><label>Amount</label><input name="amount" value="{{ ad.total if ad else '' }}" required></div>
+<div class="row"><div class="field"><label>Amount</label><input name="amount" value="{{ billed.total if billed and billed.total else '' }}" required></div>
 <div class="field"><label>Effective date</label><input type="date" name="effective_date" value="{{ today }}"></div>
 <div class="field"><label>Method</label><select name="method">{% for m in ['check','ach','wire','cash','other'] %}<option>{{ m }}</option>{% endfor %}</select></div></div>
 <div class="row"><div class="field"><label>Reference / check #</label><input name="reference"></div><div class="field"><label>Memo</label><input name="memo"></div></div>
@@ -29,7 +29,7 @@
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="send_receipt" value="1"> Email receipt to borrower</label>
 <div style="margin-top:10px"><button class="btn">Post payment</button></div></form></div>{% endif %}
 {% if ad and not loan.frozen %}<div class="card"><h3 style="margin-top:0">What's due through {{ due|d }}</h3><table>
-{% for i in ad.installments %}<tr><td>{{ 'Bill' if loan.billing_method=='adb' else 'Installment' }} {{ i.due_date|d }}{% if i.due_date < today %} <span class="badge err">past due</span>{% endif %}</td><td class="n">{{ i.total|usd }}</td></tr>{% endfor %}
+{% for i in ad.installments %}<tr><td>{{ 'Bill' if loan.billing_method=='adb' else 'Installment' }} {{ i.due_date|d }}{% if i.due_date < today %} <span class="badge err">past due</span>{% endif %}{% if i.estimated %} <span class="badge">estimate</span><div class="small muted">Interest through the end of the month on today's balance; the bill is issued when the month closes.</div>{% endif %}</td><td class="n">{{ i.total|usd }}</td></tr>{% endfor %}
 {% if ad.late_fees %}<tr><td>Late charges</td><td class="n">{{ ad.late_fees|usd }}</td></tr>{% endif %}
 {% if ad.fees %}<tr><td>Other fees</td><td class="n">{{ ad.fees|usd }}</td></tr>{% endif %}
 {% if ad.suspense %}<tr><td>Less unapplied funds</td><td class="n">-{{ ad.suspense|usd }}</td></tr>{% endif %}
@@ -42,6 +42,7 @@
 <dt>Escrow payment</dt><dd>{{ loan.escrow_payment|usd }}</dd>
 <dt>{{ 'Billed through' if loan.billing_method=='adb' else 'Interest paid through' }}</dt><dd>{{ (loan.accrual_from if loan.billing_method!='adb' else loan.accrual_from|prevday)|d }}</dd>
 <dt>{{ 'Billed, unpaid interest' if loan.billing_method=='adb' else 'Accrued unpaid interest' }}</dt><dd>{{ loan.accrued_interest|usd }}</dd>
+{% if accrued is not none %}<dt>Interest accrued to date</dt><dd><b>{{ accrued|usd }}</b><div class="small muted">{{ 'billed and unbilled, ' if loan.billing_method=='adb' }}through {{ (today|prevday)|d }}</div></dd>{% endif %}
 <dt>Per diem</dt><dd>{{ per_diem|usd }}</dd>
 <dt>Last payment</dt><dd>{{ loan.last_payment_amount|usd if loan.last_payment_date else '—' }} {{ loan.last_payment_date|d }}</dd>
 <dt>Interest paid {{ today.year }}</dt><dd>{{ ytd.interest|usd }}</dd>

@@ -362,3 +362,4 @@ table td{font-variant-numeric:tabular-nums}
 .portalfoot .themesw button[aria-pressed=true]{background:var(--sel);color:var(--brand2)}
 .tablewrap:focus-visible{outline:2px solid var(--brand2);outline-offset:2px}
 :root[data-theme=dark] .logo-preview>div:first-child .muted{color:#5a6578}
+a.loanno{font-weight:650}

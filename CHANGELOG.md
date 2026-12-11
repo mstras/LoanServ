@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 — 2026-12-11
+## 1.7.5 — 2026-12-11
 
 **Finding things**
 - **Search** at the top of the sidebar finds loans (by number, borrower or property address), borrowers (name, email, phone) and investors in one place. Typing an exact loan number opens the loan. Press <kbd>/</kbd> to jump to it from anywhere.

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+**Phones, tablets and the installed app**
+- New phone header: one slim sticky bar with the logo, company and a menu button; the menu opens full screen with the company switcher. Respects the notch and home indicator when installed as an app
+- Two-column pages (dashboard, loan overview, borrower and investor records, portals) stack into one column on phones; stat cards fit as many per row as the width allows
+- Form fields go one per row on phones; buttons and fields are larger on touch screens, and fields use 16px text so iPhones don't zoom in when you tap them
+- Loan tabs become one swipeable row on small screens, scrolled to the open tab
+- Fixed pages that were wider than a phone or tablet screen (loans filter, payments report, settings users, payoff request, long buttons)
+- Tighter, consistent spacing between card rows
+
+**Accessibility**
+- Pages declare their language; sidebar labels meet contrast guidelines
+
 ## 1.7.1 — 2026-12-10
 
 **Portal sign-in**

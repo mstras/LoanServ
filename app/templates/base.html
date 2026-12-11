@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}LoanServ{% endblock %}{% if company %} · {{ company.name }}{% endif %}</title><link rel="stylesheet" href="/static/style.css">
 {% include "_head.html" %}</head>
 <body><div class="layout">
@@ -31,8 +31,9 @@
   } %}
   {% macro item(href, label, icon, on, count=0) %}<a href="{{ href }}" class="{{ 'on' if on }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ ICONS[icon] }}"/></svg><span>{{ label }}</span>{% if count %}<b class="count">{{ count }}</b>{% endif %}</a>{% endmacro %}
   {% macro group(label) %}<div class="grp">{{ label }}</div>{% endmacro %}
-  <button type="button" class="navtoggle" onclick="document.body.classList.toggle('navopen')" aria-label="Menu">☰ Menu</button>
-  <div class="navitems">
+  {% if company %}<span class="mbar-co"><span class="dot" style="background:{{ company.color }}"></span>{{ company.name }}</span>{% endif %}
+  <button type="button" class="navtoggle" aria-controls="navpanel" aria-expanded="false" aria-label="Open menu"><svg class="i-open" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="i-close" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div class="navitems" id="navpanel">
   {{ item('/', 'Dashboard', 'home', p == '/') }}
   {{ item('/requests', 'Requests', 'inbox', p.startswith('/requests'), open_requests) }}
 
@@ -71,4 +72,7 @@
 <main>
 {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
 {% block content %}{% endblock %}
-</main></div></body></html>
+</main></div><script>(function(){var b=document.body,t=document.querySelector("nav.side .navtoggle");function set(o){b.classList.toggle("navopen",o);if(t){t.setAttribute("aria-expanded",o?"true":"false");t.setAttribute("aria-label",o?"Close menu":"Open menu")}}
+if(t)t.addEventListener("click",function(){set(!b.classList.contains("navopen"))});document.addEventListener("keydown",function(e){if(e.key==="Escape")set(false)});
+var a=document.querySelector(".tabs a.on");if(a&&a.parentElement.scrollWidth>a.parentElement.clientWidth)a.parentElement.scrollLeft=a.offsetLeft-a.parentElement.clientWidth/2+a.offsetWidth/2;})()</script>
+</body></html>

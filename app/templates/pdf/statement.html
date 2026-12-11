@@ -1,4 +1,4 @@
-<html><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
+<html lang="en"><head><meta charset="utf-8">{% include "pdf/_style.html" %}</head><body>
 <table class="two"><tr><td>{% if brand and brand.logo_file %}<img src="{{ brand.logo_file }}" style="max-height:52px;max-width:220px;display:block;margin-bottom:4px">{% if brand.show_name %}<h1>{{ s.company_name }}</h1>{% endif %}{% else %}<h1>{{ s.company_name }}</h1>{% endif %}<div class="small">{{ s.company_address|replace('\n','<br>')|safe }}<br>{{ s.company_phone }} {{ s.company_email }}</div></td>
 <td style="text-align:right"><div class="big">Loan Statement</div><div>Statement date: {{ statement_date|d }}</div><div>Loan number: <b>{{ loan.loan_number }}</b></div></td></tr></table>
 <table class="two" style="margin-top:14px"><tr><td><div class="muted small">Borrower</div><b>{{ b.name }}</b>{% if b.co_borrower %}<br>{{ b.co_borrower }}{% endif %}<br>{% for l in b.address_lines %}{{ l }}<br>{% endfor %}

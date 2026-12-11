@@ -1,0 +1,52 @@
+{% extends "base.html" %}{% from "_list.html" import pager with context %}{% block title %}Activity{% endblock %}{% block content %}
+<div class="head"><div><h1>Activity</h1>
+<div class="sub">Every change made in {{ company.name }}, who made it and when. Entries can't be edited or deleted.</div></div>
+<div class="actions"><a class="btn secondary" href="/activity.csv?{{ request.url.query }}">Export CSV</a></div></div>
+
+{% if verified %}{% if verified.ok %}<div class="flash ok" role="status"><b>The ledger is intact.</b> All {{ '{:,}'.format(verified.count) }} entries were checked at {{ verified.checked }}; none were changed, added out of place or removed.</div>
+{% else %}<div class="flash err" role="alert"><b>The ledger has been tampered with.</b> {{ verified.reason }} The first problem is at entry #{{ verified.bad_id }}{% if verified.at %} ({{ verified.at }}){% endif %}; {{ '{:,}'.format(verified.count) }} entries before it check out.</div>{% endif %}{% endif %}
+
+<div class="card ledgerbar">
+<div><div class="label">Entries</div><div class="value sm">{{ '{:,}'.format(entry_count) }}</div><div class="small muted">{% if since %}Since {{ since|d }}{% else %}None yet{% endif %}</div></div>
+<div class="ledgerfp"><div class="label">Latest fingerprint</div><code title="{{ head }}">{{ head[:16] if head else '—' }}{% if head %}…{{ head[-8:] }}{% endif %}</code>
+<div class="small muted">Each entry's fingerprint covers the one before it, so any later change to the history breaks the chain.</div></div>
+<form method="post" action="/activity/verify"><button class="btn secondary">Verify the ledger</button></form>
+</div>
+
+<details class="filtbox" id="filtbox"{% if filtered %} open{% endif %}><summary class="btn secondary">Filters{% if filtered %} (on){% endif %}</summary>
+<form method="get" class="card filters" role="search" aria-label="Filter activity">
+<div class="row">
+<div class="field"><label for="f_q">Search</label><input id="f_q" name="q" value="{{ q }}" placeholder="Name, loan, record or IP address"></div>
+<div class="field"><label for="f_who">Who</label><select id="f_who" name="who"><option value="">Anyone</option>{% for a in actors %}<option {{ 'selected' if a == who }}>{{ a }}</option>{% endfor %}</select></div>
+<div class="field"><label for="f_kind">Type</label><select id="f_kind" name="kind"><option value="">All</option>{% for k, label in kinds.items() %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }}</option>{% endfor %}</select></div>
+<div class="field"><label for="f_what">Record type</label><select id="f_what" name="what"><option value="">All</option>{% for k, label in entities %}<option value="{{ k }}" {{ 'selected' if k == what }}>{{ label }}</option>{% endfor %}</select></div>
+</div><div class="row">
+<div class="field"><label for="f_loan">Loan</label><input id="f_loan" name="loan" value="{{ the_loan.loan_number if the_loan else loan }}" placeholder="Loan number"></div>
+<div class="field"><label for="f_start">From</label><input id="f_start" type="date" name="start" value="{{ start }}"></div>
+<div class="field"><label for="f_end">To</label><input id="f_end" type="date" name="end" value="{{ end }}"></div>
+<div class="field" style="flex:0 0 auto;align-self:flex-end"><div class="actions">{% if record %}<input type="hidden" name="record" value="{{ record }}">{% endif %}<button class="btn">Filter</button>{% if filtered %}<a class="btn secondary" href="/activity">Clear</a>{% endif %}</div></div>
+</div>
+{% if record %}<p class="small muted" style="margin:8px 0 0">Showing the history of <b>{{ rec_label }}</b>. <a href="/activity">Show everything</a>.</p>{% endif %}
+</form></details>
+<script>(function(){var d=document.getElementById("filtbox");if(d&&window.matchMedia("(min-width:761px)").matches)d.open=true;})()</script>
+
+{% if not groups %}<p class="muted">{% if filtered %}No activity matches these filters.{% else %}Nothing has been recorded yet. Changes are recorded from now on.{% endif %}</p>
+{% else %}
+<ol class="ledger">
+{% for g in groups %}<li class="lentry">
+<div class="lmeta"><time datetime="{{ g.first.at.isoformat() }}Z">{{ g.when }}</time>
+<span class="lwho"><b>{{ g.first.actor }}</b> <span class="badge {{ 'blue' if g.first.actor_kind == 'staff' else 'ok' if g.first.actor_kind in ('borrower', 'investor') else '' }}">{{ g.kind }}</span></span>
+{% if g.first.ip or g.device %}<span class="small muted">{{ g.first.ip }}{% if g.first.ip and g.device %} · {% endif %}{{ g.device }}</span>{% endif %}</div>
+<div class="lwhat">{{ g.summary }}{% if g.loan_id and not the_loan %} <a class="small" href="/loans/{{ g.loan_id }}">Open loan</a>{% endif %}</div>
+{% if g.changes %}<details><summary>{{ g.changes|length }} change{{ 's' if g.changes|length != 1 }}</summary>
+<div class="tablewrap"><table class="lchanges"><tr><th>Record</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr>
+{% for c in g.changes[:25] %}{% set rows = change_rows(c) %}{% for r in rows or [None] %}<tr>{% if loop.first %}<td rowspan="{{ rows|length or 1 }}"><a href="/activity?record={{ c.entity }}:{{ c.entity_id }}" title="History of this record">{{ c.label }}</a></td><td rowspan="{{ rows|length or 1 }}"><span class="badge {{ 'ok' if c.op == 'create' else 'err' if c.op == 'delete' else 'blue' if c.op == 'update' else '' }}">{{ ops[c.op] }}</span></td>{% endif %}{% if r %}<td>{{ r.field }}</td><td class="lold">{{ r.before }}</td><td>{{ r.after }}</td>{% else %}<td colspan="3" class="muted">—</td>{% endif %}</tr>{% endfor %}{% endfor %}
+</table></div>
+{% if g.changes|length > 25 %}<p class="small"><a href="/activity/entry/{{ g.req }}">See all {{ g.changes|length }} changes</a>.</p>{% endif %}
+</details>{% endif %}
+<a class="small lmore" href="/activity/entry/{{ g.req }}">Details</a>
+</li>{% endfor %}
+</ol>
+{{ pager(pg, 'entries') }}
+{% endif %}
+{% endblock %}

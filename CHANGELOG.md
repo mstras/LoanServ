@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**Activity ledger**
+- A new **Activity** page (Administration, for admins) records every change made in the company: every record created, edited or deleted, with each field's value before and after. Each entry shows who made it (staff member, borrower or investor in their portal, or the system for nightly jobs and scheduled backups), the exact time to the second in the company's time zone, and the IP address and device it came from.
+- Changes are captured where data is saved, so nothing slips past, including changes from features added later. A change that isn't saved leaves no entry.
+- Entries can't be edited or deleted in LoanServ. Each one carries a fingerprint (SHA-256) that covers the entry before it, so changing, inserting or removing an entry anywhere in the history breaks the chain. **Verify the ledger** checks every entry and names the first one that doesn't match.
+- Passwords, sign-in links and bank and tax ID numbers are never written to the ledger, only that they changed.
+- Filter by person, type of user, record type, loan, date range or text; open the history of a single loan, borrower or investor (the new **History** buttons); see every detail of an entry, including its fingerprint; and export to CSV.
+- Actions that don't change data but matter (downloads of 1098 and 1099 files and NACHA files, portal sign-ins, printed statements) appear too. A TMO import is recorded as one entry with how many records of each kind it created.
+- The Audit trail report now opens the Activity page. The ledger starts with this version; earlier history isn't included.
+
 ## 1.7.6 — 2026-12-11
 
 - Loans list: the property address is the same size as the rest of the row, and loan numbers are bold so they stand out.

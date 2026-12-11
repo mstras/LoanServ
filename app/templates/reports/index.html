@@ -10,7 +10,7 @@
 <a class="card" href="/trust"><b>Trust account</b><div class="muted small">Custodial ledger and bank reconciliation.</div></a>
 <a class="card" href="/reports/escrow"><b>Escrow items</b><div class="muted small">Tax and insurance disbursements by due date.</div></a>
 <a class="card" href="/reports/maturity"><b>Maturity schedule</b><div class="muted small">Upcoming maturities and balloons.</div></a>
-<a class="card" href="/reports/audit"><b>Audit trail</b><div class="muted small">Every change, who made it, and when.</div></a>
+{% if user.role == 'admin' %}<a class="card" href="/activity"><b>Activity</b><div class="muted small">Every change, who made it, and when.</div></a>{% endif %}
 <a class="card" href="/reports/email"><b>Email log</b><div class="muted small">Statements, notices, receipts and failures.</div></a>
 <a class="card" href="/ach/distributions"><b>Investor remittance</b><div class="muted small">Undistributed investor funds.</div></a>
 </div>

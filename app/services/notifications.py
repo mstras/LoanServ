@@ -197,7 +197,8 @@ def deliver_in_background(db_key: str, slug: str, notification_id: int):
             log.exception("notification %s failed", notification_id)
         finally:
             db.close()
-    threading.Thread(target=run, daemon=True).start()
+    import contextvars
+    threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
 
 
 def start(db, n: Notification, background=True):

@@ -446,7 +446,8 @@ def start_job(kind: str, target, *args, **kw) -> str:
         except Exception as e:  # noqa: BLE001
             log.exception("backup job failed")
             job["status"], job["error"] = "failed", f"{type(e).__name__}: {e}"
-    threading.Thread(target=run, daemon=True, name=f"backup-{kind}").start()
+    import contextvars
+    threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True, name=f"backup-{kind}").start()
     for old in [k for k, v in JOBS.items() if time.time() - v["started"] > 86400]:
         JOBS.pop(old, None)
     return jid
@@ -487,6 +488,12 @@ def local_now(s: dict) -> datetime:
 
 
 def scheduled_job():
+    from . import ledger
+    with ledger.acting_as("System (scheduled backup)"):
+        _scheduled_job()
+
+
+def _scheduled_job():
     """Hourly: make each company's scheduled backup when one is due, then prune old scheduled backups."""
     from ..db import SystemSession, company_session
     from ..services.common import get_settings, set_setting

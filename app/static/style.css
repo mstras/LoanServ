@@ -363,3 +363,20 @@ table td{font-variant-numeric:tabular-nums}
 .tablewrap:focus-visible{outline:2px solid var(--brand2);outline-offset:2px}
 :root[data-theme=dark] .logo-preview>div:first-child .muted{color:#5a6578}
 a.loanno{font-weight:650}
+/* activity ledger */
+.ledgerbar{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
+.ledgerbar .label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px;font-weight:600}
+.ledgerbar .ledgerfp{flex:1 1 320px;min-width:0}.ledgerbar code{font-size:13px}
+.filters .row+.row{margin-top:4px}
+ol.ledger{list-style:none;margin:0 0 16px;padding:0;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
+.lentry{position:relative;padding:12px 16px 12px 16px;border-top:1px solid var(--line)}.lentry:first-child{border-top:0}
+.lmeta{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;font-size:13px}
+.lmeta time{font-variant-numeric:tabular-nums;color:var(--muted);min-width:205px}
+.lwhat{margin:4px 0 0;padding-right:60px}
+.lentry details{margin-top:6px}.lentry summary{cursor:pointer;font-size:13px;color:var(--brand2);font-weight:600}
+.lentry .tablewrap{margin:8px 0 0}
+.lmore{position:absolute;right:16px;top:12px}
+table.lchanges td{vertical-align:top;font-size:13px}table.lchanges td.lold{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(127,127,127,.5)}
+@media (max-width:600px){.lmeta time{min-width:0}.lwhat{padding-right:0}.lmore{position:static;display:inline-block;margin-top:6px}}
+.filtbox>summary{list-style:none;display:none;margin-bottom:12px}.filtbox>summary::-webkit-details-marker{display:none}
+@media (max-width:760px){.filtbox>summary{display:inline-block}.ledgerbar{gap:14px}}

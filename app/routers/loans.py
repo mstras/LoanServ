@@ -380,7 +380,8 @@ async def post_payment(request: Request, loan_id: int, db=Depends(get_db), user=
                            effective_date=fdate(f.get("effective_date"), date.today()),
                            method=f.get("method") or "check", reference=f.get("reference") or "",
                            memo=f.get("memo") or "", is_payoff=f.get("is_payoff") == "1")
-        audit(db, user.email, "payment.post", "loan", loan.id, f"#{t.id} {amt}")
+        audit(db, user.email, "payment.post", "loan", loan.id,
+              f"${t.amount:,.2f} by {t.method or 'check'}, effective {t.effective_date:%m/%d/%Y}")
         if f.get("send_receipt") == "1":
             from ..services.ach import _receipt
             _receipt(db, loan, t)
@@ -543,7 +544,7 @@ async def disburse_escrow(request: Request, loan_id: int, item_id: int, db=Depen
     step = {"annual": 12, "semiannual": 6, "quarterly": 3, "monthly": 1}.get(it.frequency, 12)
     if it.next_due:
         it.next_due = servicing.add_months(it.next_due, step)
-    audit(db, user.email, "escrow.disburse", "loan", loan.id, f"{it.payee} {amt}")
+    audit(db, user.email, "escrow.disburse", "loan", loan.id, f"${money(amt):,.2f} to {it.payee}")
     db.commit()
     flash(request, f"Disbursed ${amt:,.2f} to {it.payee}" + (" — escrow is now negative (advance)" if loan.escrow_balance < 0 else ""))
     return redirect(f"/loans/{loan_id}?tab=escrow")

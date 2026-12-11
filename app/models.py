@@ -418,6 +418,39 @@ class AuditLog(Base):
     detail: Mapped[str] = mapped_column(Text, default="")
 
 
+class ActivityEvent(Base):
+    """The activity ledger: one entry per saved unit of work, linked to whoever did it.
+    Entries are chained by hash (each one covers the one before), so changing or removing one shows up."""
+    __tablename__ = "activity_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)  # UTC, to the microsecond
+    actor: Mapped[str] = mapped_column(String(200), default="", index=True)  # shown name: email, borrower, System…
+    actor_kind: Mapped[str] = mapped_column(String(20), default="system")  # staff|borrower|investor|visitor|system
+    actor_id: Mapped[str] = mapped_column(String(40), default="")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    device: Mapped[str] = mapped_column(String(300), default="")
+    request: Mapped[str] = mapped_column(String(300), default="")  # e.g. POST /loans/3/payment
+    request_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    loan_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # first loan touched
+    changes_count: Mapped[int] = mapped_column(Integer, default=0)
+    prev_hash: Mapped[str] = mapped_column(String(64), default="")
+    hash: Mapped[str] = mapped_column(String(64), default="")
+
+
+class ActivityChange(Base):
+    """One record created, edited or deleted within an activity entry, with the fields that changed."""
+    __tablename__ = "activity_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("activity_events.id"), index=True)
+    op: Mapped[str] = mapped_column(String(10))  # create|update|delete|bulk
+    entity: Mapped[str] = mapped_column(String(40), index=True)  # table name
+    entity_id: Mapped[str] = mapped_column(String(40), default="")
+    label: Mapped[str] = mapped_column(String(200), default="")
+    loan_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    fields: Mapped[str] = mapped_column(Text, default="{}")  # JSON {field: [before, after]}
+
+
 class FundingEvent(Base):
     """Changes to an investor's funded amount in a loan other than borrower principal repayments:
     initial funding, draws they funded, transfers between investors, returns of capital."""

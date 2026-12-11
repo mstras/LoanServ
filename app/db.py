@@ -222,6 +222,8 @@ def company_session(db_key: str, slug: str | None = None):
             maker = _makers.get(db_key)
             if maker is None:
                 maker = sessionmaker(bind=eng, expire_on_commit=False)
+                from .services import ledger
+                ledger.attach(maker)  # every change is written to the activity ledger
                 _makers[db_key] = maker
     current_company.set(slug or db_key)
     return maker()
@@ -272,6 +274,20 @@ def resolve_company(request, portal=False, key: str | None = None):
         sdb.close()
 
 
+def _staff(request: Request) -> tuple[str, int | None]:
+    """The signed-in staff user's email, for the activity ledger."""
+    uid = request.session.get("uid") if "session" in request.scope else None
+    if not uid:
+        return "", None
+    from .system_models import User
+    sdb = SystemSession()
+    try:
+        u = sdb.get(User, uid)
+        return (u.email, u.id) if u else ("", None)
+    finally:
+        sdb.close()
+
+
 async def get_db(request: Request):
     """Async on purpose: it runs in the request's own context, so the current-company marker it sets is
     copied into the worker thread that runs the (sync) route — file paths and portal links depend on it."""
@@ -280,6 +296,8 @@ async def get_db(request: Request):
         db_key, slug = resolve_company(request, portal="investor", key="investor_company")
     else:
         db_key, slug = resolve_company(request, portal=path.startswith("/portal"))
+    from .services import ledger
+    ledger.set_actor(ledger.from_request(request, *_staff(request)))
     db = company_session(db_key, slug)
     request.state.db = db  # lets render() show sidebar counts
     try:

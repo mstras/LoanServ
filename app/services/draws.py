@@ -59,7 +59,7 @@ def create_request(db, loan: Loan, allocations: dict[int, Decimal], requested: d
         db.add(DrawAllocation(draw_id=req.id, line_id=lid, amount=amt))
     db.flush()
     db.refresh(req)
-    audit(db, actor, "draw.request", "loan", loan.id, f"#{num} {req.amount}")
+    audit(db, actor, "draw.request", "loan", loan.id, f"Draw #{num} for ${req.amount:,.2f}")
     return req
 
 
@@ -118,7 +118,7 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
         request.transaction_id = t.id
         for a in request.allocations:
             db.expire(a.line, ["allocations"])
-    audit(db, actor, "draw.fund", "loan", loan.id, f"{amount} via {funding}")
+    audit(db, actor, "draw.fund", "loan", loan.id, f"${amount:,.2f} via {funding}")
     return t
 
 

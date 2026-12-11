@@ -683,9 +683,13 @@ def run_import_job(run_id: int, path: str, actor: str, replace: bool, db_key: st
         with open(lp, "a") as fh:
             fh.write(msg + "\n")
 
+    from ..services import ledger
     db = company_session(db_key, slug)
     try:
-        res = run_import(db, path, actor, replace, log)
+        with ledger.acting_as(actor, "staff", ledger.current().id, bulk=True, request="TMO import"):
+            res = run_import(db, path, actor, replace, log)
+            ledger.finish_bulk(db, f"TMO import from {Path(path).name}"
+                                   + (", replacing the company's data" if replace else ""))
         db.commit()
         log("Import complete: " + ", ".join(f"{k} {v}" for k, v in res["counts"].items()))
         status = "done"

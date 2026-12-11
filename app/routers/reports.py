@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 from ..db import get_db
-from ..deps import Forbidden, current_user, fdate, render
-from ..models import AuditLog, EmailLog, EscrowItem, Loan, Transaction
+from ..deps import Forbidden, current_user, fdate, redirect, render
+from ..models import EmailLog, EscrowItem, Loan, Transaction
 from ..security import decrypt
 from ..services import documents, servicing
 from ..services.common import audit
@@ -201,12 +201,8 @@ def maturity(request: Request, db=Depends(get_db), user=Depends(current_user)):
 
 
 @router.get("/audit")
-def audit_log(request: Request, db=Depends(get_db), user=Depends(current_user)):
-    logs = db.query(AuditLog).order_by(AuditLog.at.desc()).limit(500).all()
-    rows = [[a.at.strftime("%Y-%m-%d %H:%M"), a.actor, a.action, f"{a.entity} {a.entity_id}", a.detail] for a in logs]
-    return render(request, "reports/table.html", title="Audit trail (latest 500)",
-                  header=["When (UTC)", "Who", "Action", "Entity", "Detail"], rows=rows, money_cols=set(), totals={},
-                  csv_url="")
+def audit_log(request: Request, user=Depends(current_user)):
+    return redirect("/activity")  # replaced by the activity ledger
 
 
 @router.get("/email")

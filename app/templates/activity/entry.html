@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block title %}Activity entry{% endblock %}{% block content %}
+<div class="head"><div><h1>{{ g.summary }}</h1>
+<div class="sub">{{ g.when }} · {{ g.first.actor }} ({{ g.kind }})</div></div>
+<div class="actions"><a class="btn secondary" href="/activity">All activity</a>{% if g.loan_id %}<a class="btn secondary" href="/loans/{{ g.loan_id }}">Open loan</a>{% endif %}</div></div>
+
+<div class="card"><table class="info">
+<tr><td>Who</td><td>{{ g.first.actor }} <span class="badge">{{ g.kind }}</span></td></tr>
+<tr><td>When</td><td>{{ g.when }}{% if g.events|length > 1 %} to {{ when(g.last.at) }}{% endif %} <span class="small muted">({{ g.first.at.isoformat() }}Z)</span></td></tr>
+<tr><td>IP address</td><td>{{ g.first.ip or '—' }}</td></tr>
+<tr><td>Device</td><td>{{ device(g.first.device) or '—' }}{% if g.first.device %}<div class="small muted">{{ g.first.device }}</div>{% endif %}</td></tr>
+<tr><td>Request</td><td><code>{{ g.first.request or '—' }}</code></td></tr>
+</table></div>
+
+{% for e in g.events %}{% set chs = g.changes|selectattr('event_id', 'equalto', e.id)|list %}
+<div class="card">
+<h2 class="h3" style="margin-top:0">Entry #{{ e.id }} · {{ when(e.at) }}</h2>
+<p style="margin:0 0 8px">{{ e.summary }}</p>
+{% if chs %}<div class="tablewrap"><table class="lchanges"><tr><th>Record</th><th>Change</th><th>Field</th><th>Before</th><th>After</th></tr>
+{% for c in chs %}{% set rows = change_rows(c) %}{% for r in rows or [None] %}<tr>{% if loop.first %}<td rowspan="{{ rows|length or 1 }}"><a href="/activity?record={{ c.entity }}:{{ c.entity_id }}" title="History of this record">{{ c.label }}</a></td><td rowspan="{{ rows|length or 1 }}"><span class="badge {{ 'ok' if c.op == 'create' else 'err' if c.op == 'delete' else 'blue' if c.op == 'update' else '' }}">{{ ops[c.op] }}</span></td>{% endif %}{% if r %}<td>{{ r.field }}</td><td class="lold">{{ r.before }}</td><td>{{ r.after }}</td>{% else %}<td colspan="3" class="muted">—</td>{% endif %}</tr>{% endfor %}{% endfor %}
+</table></div>{% endif %}
+<p class="small muted" style="margin:8px 0 0">Fingerprint <code>{{ e.hash }}</code><br>Previous <code>{{ e.prev_hash }}</code></p>
+</div>{% endfor %}
+{% endblock %}

@@ -5,7 +5,7 @@
 {%- endmacro %}
 {% macro pager(p, noun='items') -%}
 {% if p.total %}<nav class="pager" aria-label="Pages">
-<span class="small muted">{{ '{:,}'.format(p.first) }}–{{ '{:,}'.format(p.last) }} of {{ '{:,}'.format(p.total) }} {{ noun }}</span>
+<span class="small muted">{{ '{:,}'.format(p.first) }}–{{ '{:,}'.format(p.last) }} of {{ '{:,}'.format(p.total) }} {{ (noun[:-3] ~ 'y' if noun.endswith('ies') else noun[:-1] if noun.endswith('s') else noun) if p.total == 1 else noun }}</span>
 {% if p.pages > 1 %}<span class="pages">
 {% if p.page > 1 %}<a href="{{ url_with(request, page=p.page - 1) }}" rel="prev">‹ Previous</a>{% endif %}
 {% for n in page_numbers(p.page, p.pages) %}{% if n is none %}<span class="gap">…</span>{% elif n == p.page %}<span class="cur" aria-current="page">{{ n }}</span>{% else %}<a href="{{ url_with(request, page=n) }}">{{ n }}</a>{% endif %}{% endfor %}

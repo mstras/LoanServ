@@ -110,7 +110,7 @@ async def pay(request: Request, loan_id: int, db=Depends(get_db), b=Depends(port
                      account_enc=a.account_enc, account_last4=a.account_last4, account_type=a.account_type,
                      sec_code="WEB", amount=amt, requested_date=req_date, source="portal")
         db.add(e)
-        audit(db, f"portal:{b.email}", "portal.payment_request", "loan", loan.id, f"{amt} on {req_date}")
+        audit(db, f"portal:{b.email}", "portal.payment_request", "loan", loan.id, f"${amt:,.2f} on {req_date:%m/%d/%Y}")
         db.commit()
         flash(request, f"Payment of ${amt:,.2f} scheduled from account ending {a.account_last4} for {req_date:%m/%d/%Y}.")
     except Exception as ex:  # noqa: BLE001

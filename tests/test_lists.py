@@ -71,7 +71,7 @@ def test_loans_sort_by_any_column(big):
 
 def test_search_still_works(big):
     r = big.get("/loans?q=Borrower 007").text
-    assert _loan_numbers(r) == ["L007"] and "1–1 of 1 loans" in r
+    assert _loan_numbers(r) == ["L007"] and "1–1 of 1 loan<" in r
 
 
 def test_borrowers_and_investors_paged_and_sorted(big):
@@ -82,7 +82,7 @@ def test_borrowers_and_investors_paged_and_sorted(big):
     r = big.get("/investors?per=25&page=2").text
     assert "26–50 of 60 investors" in r
     r = big.get("/investors?q=Investor 05").text
-    assert "1–1 of 1 investors" in r
+    assert "1–1 of 1 investor<" in r
 
 
 def test_helpers():

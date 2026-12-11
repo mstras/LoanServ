@@ -244,8 +244,10 @@ async def start_import(request: Request, db=Depends(get_db), user=Depends(admin_
     audit(db, user.email, "import.tmo", "import", name, f"replace={f.get('replace') == '1'}")
     db.commit()
     comp = request.state.company
-    threading.Thread(target=run_import_job, args=(run.id, str(dest), user.email, f.get("replace") == "1",
-                                                  comp.db_key, comp.slug), daemon=True).start()
+    import contextvars
+    threading.Thread(target=contextvars.copy_context().run,  # keeps who started it, for the activity ledger
+                     args=(run_import_job, run.id, str(dest), user.email, f.get("replace") == "1",
+                           comp.db_key, comp.slug), daemon=True).start()
     return redirect(f"/settings/import/{run.id}")
 
 

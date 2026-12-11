@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import __version__, config
 from .db import NoCompany
 from .deps import Forbidden, LoginRequired, SwitchedCompany
-from .routers import (admin, ach, backups, portal_find, pwa, search, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
+from .routers import (activity, admin, ach, backups, portal_find, pwa, search, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
                       portal, reports, requests, settings, statements, trust)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -43,7 +43,7 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")
 
 app.include_router(portal_find.borrower_router)  # before the portals: /portal/find needs no company
 app.include_router(portal_find.investor_router)
-for r in (pwa, backups, search, auth, branding, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
+for r in (pwa, backups, search, activity, auth, branding, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
           investor_portal, notifications, requests):
     app.include_router(r.router)
 

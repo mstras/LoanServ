@@ -106,6 +106,12 @@ def insurance_notices(db, today: date, s: dict) -> int:
 
 
 def scheduled_job():
+    from . import ledger
+    with ledger.acting_as("System (nightly job)"):
+        _scheduled_job()
+
+
+def _scheduled_job():
     """Run the nightly work for every active company, each in its own database."""
     from ..db import SystemSession, company_session
     from ..system_models import Company

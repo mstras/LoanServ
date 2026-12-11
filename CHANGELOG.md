@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.6 — 2026-12-11
 
 - Loans list: the property address is the same size as the rest of the row, and loan numbers are bold so they stand out.
 

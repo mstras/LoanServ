@@ -88,3 +88,25 @@ def test_property_column_and_search(env):
     assert "<th>Property</th>" in page and "14 Birch Ln, Springfield, NJ 07081" in page
     assert f"A-{tag}" in staff.get("/loans?q=Birch").text
     assert f"A-{tag}" not in staff.get("/loans?q=Nowhere Street").text
+
+
+def test_borrower_portal_shows_the_estimate_but_never_prefills_it(env):
+    staff, slug, key, tag = env
+    from app.services import portal_auth as pa
+    pa.per_email.reset(), pa.per_ip.reset()
+    today = date.today()
+    funded = today - timedelta(days=6) if today.day > 7 else today.replace(day=1)
+    lid, first = _adb_loan(key, slug, tag, funded)
+    db = company_session(key, slug)
+    loan = db.get(Loan, lid)
+    loan.borrower.portal_password_hash = hash_password("a-good-pass1")
+    email = loan.borrower.email
+    days = (servicing.month_end(funded) - funded).days + 1
+    db.commit()
+    db.close()
+    expected = (Decimal("500000") * Decimal("0.10") * days / 360).quantize(Decimal("0.01"))
+    c = TestClient(app)
+    c.get(f"/portal/login?c={slug}")
+    page = c.post("/portal/login", data={"email": email, "password": "a-good-pass1"}).text
+    assert "Amount due (estimate)" in page and f"${expected:,}" in page and "issued after the month ends" in page
+    assert 'name="amount" value=""' in page

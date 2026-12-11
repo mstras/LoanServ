@@ -136,11 +136,10 @@ async def create_loan(request: Request, db=Depends(get_db), user=Depends(current
 def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depends(get_db), user=Depends(current_user)):
     loan = _loan(db, loan_id)
     today = date.today()
-    due = servicing.statement_due_date(loan, today) if loan.status == "active" else loan.next_due_date
-    if loan.status == "active" and servicing.is_adb(loan) and due < today:
-        due = servicing.bill_due_for(loan, servicing.month_end(today))  # the next bill, not one already past
-    ad = servicing.amount_due(loan, due, estimate=True) if loan.status == "active" else None
-    billed = servicing.amount_due(loan, due) if ad and ad["estimated"] else ad  # what has actually been billed
+    if loan.status == "active":
+        due, ad, billed = servicing.due_for_display(loan, today)
+    else:
+        due, ad, billed = loan.next_due_date, None, None
     accrued = servicing.payoff_quote(loan, today)["items"]["interest"] if loan.status == "active" and not loan.frozen \
         else None
     ctx = dict(loan=loan, tab=tab, today=today, ad=ad, due=due, dq=servicing.days_delinquent(loan, today),

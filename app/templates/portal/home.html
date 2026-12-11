@@ -4,15 +4,15 @@
 {% for x in loans %}{% set loan = x.loan %}
 <h1>Loan {{ loan.loan_number }}</h1><div class="sub">{{ loan.collateral or loan.loan_type }}{% if loan.status == 'paid_off' %} · <span class="badge ok">paid in full</span>{% endif %}</div>
 {% if x.ad %}<div class="grid g4">
-<div class="card stat"><div class="label">Amount due</div><div class="value">{{ x.ad.total|usd }}</div><div class="small muted">by {{ x.due|d }}</div></div>
+<div class="card stat"><div class="label">Amount due{% if x.ad and x.ad.estimated %} (estimate){% endif %}</div><div class="value">{{ x.ad.total|usd }}</div><div class="small muted">by {{ x.due|d }}{% if x.ad and x.ad.estimated %} · your bill is issued after the month ends{% endif %}</div></div>
 <div class="card stat"><div class="label">Principal balance</div><div class="value sm">{{ loan.principal_balance|usd }}</div></div>
 <div class="card stat"><div class="label">Interest rate</div><div class="value sm">{{ loan.note_rate|pct }}</div></div>
 <div class="card stat"><div class="label">Est. payoff today</div><div class="value sm">{{ x.payoff.total|usd }}</div><div class="small muted">call for an official quote</div></div></div>
 {% if x.ad.past_due_installments %}<div class="flash err">Your account is past due. Please pay {{ x.ad.total|usd }} as soon as possible.</div>{% endif %}
 {% if x.pending %}<div class="flash ok">Scheduled: {% for e in x.pending %}{{ e.amount|usd }} from ••••{{ e.account_last4 }}{% if e.requested_date %} on {{ e.requested_date|d }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
-{% if s.portal_ach_enabled == '1' %}<details class="box" {{ 'open' if not x.pending and x.ad.total > 0 }}><summary>Make a payment from your bank account</summary>
+{% if s.portal_ach_enabled == '1' %}<details class="box" {{ 'open' if not x.pending and x.billed and x.billed.total > 0 }}><summary>Make a payment from your bank account</summary>
 <form method="post" action="/portal/loans/{{ loan.id }}/pay" style="margin-top:10px">
-<div class="row"><div class="field"><label>Amount</label><input name="amount" value="{{ x.ad.total }}" required></div><div class="field"><label>Payment date</label><input type="date" name="date" value="{{ today }}" min="{{ today }}"></div>
+<div class="row"><div class="field"><label>Amount</label><input name="amount" value="{{ x.billed.total if x.billed and x.billed.total else '' }}" required></div><div class="field"><label>Payment date</label><input type="date" name="date" value="{{ today }}" min="{{ today }}"></div>
 <div class="field"><label>From account</label><select name="auth_id" onchange="document.getElementById('newacct{{ loan.id }}').style.display=this.value?'none':''">{% for a in x.auths %}<option value="{{ a.id }}">{{ a.account_type }} ••••{{ a.account_last4 }}</option>{% endfor %}<option value="">New bank account…</option></select></div></div>
 <div id="newacct{{ loan.id }}" style="{{ 'display:none' if x.auths }}"><div class="row"><div class="field"><label>Name on account</label><input name="account_name" value="{{ b.name }}"></div><div class="field"><label>Routing number</label><input name="routing" maxlength="9" inputmode="numeric"></div><div class="field"><label>Account type</label><select name="account_type"><option>checking</option><option>savings</option></select></div></div>
 <div class="row"><div class="field"><label>Account number</label><input name="account" maxlength="17" autocomplete="off" inputmode="numeric"></div><div class="field"><label>Confirm account number</label><input name="account2" maxlength="17" autocomplete="off" inputmode="numeric"></div></div></div>

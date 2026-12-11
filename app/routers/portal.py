@@ -40,8 +40,7 @@ def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
     for loan in b.loans:
         if loan.status not in ("active", "paid_off"):
             continue
-        due = servicing.statement_due_date(loan, today) if loan.status == "active" else None
-        ad = servicing.amount_due(loan, due) if due else None
+        due, ad, billed = servicing.due_for_display(loan, today) if loan.status == "active" else (None, None, None)
         txns = (db.query(Transaction).filter(Transaction.loan_id == loan.id, Transaction.type == "payment")
                 .order_by(Transaction.effective_date.desc()).limit(24).all())
         stmts = (db.query(Statement).filter(Statement.loan_id == loan.id)
@@ -49,7 +48,7 @@ def home(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
         auths = [a for a in loan.ach_authorizations if a.active]
         pending = (db.query(AchEntry).filter(AchEntry.loan_id == loan.id, AchEntry.status.in_(["queued", "pending"]))
                    .all())
-        loans.append({"loan": loan, "ad": ad, "due": due, "txns": txns, "stmts": stmts, "auths": auths,
+        loans.append({"loan": loan, "ad": ad, "billed": billed, "due": due, "txns": txns, "stmts": stmts, "auths": auths,
                       "pending": pending, "payoff": servicing.payoff_quote(loan, today) if loan.status == "active" else None})
     notices = nt.portal_notices(db, borrower_id=b.id)
     accounts = [a for loan in b.loans for a in loan.ach_authorizations if a.active and loan.status == "active"]

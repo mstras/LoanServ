@@ -318,6 +318,17 @@ def amount_due(loan: Loan, through_due: date, estimate: bool = False) -> dict:
     }
 
 
+def due_for_display(loan: Loan, today: date) -> tuple[date, dict, dict]:
+    """(next due date, amount due with any not-yet-issued bill estimated, amount actually billed) for screens.
+    Payment boxes are filled from the billed amount, never from an estimate."""
+    due = statement_due_date(loan, today)
+    if is_adb(loan) and due < today:
+        due = bill_due_for(loan, month_end(today))  # the next bill, not one already past
+    shown = amount_due(loan, due, estimate=True)
+    billed = amount_due(loan, due) if shown["estimated"] else shown
+    return due, shown, billed
+
+
 def days_delinquent(loan: Loan, as_of: date | None = None) -> int:
     as_of = as_of or date.today()
     if loan.status != "active" or loan.principal_balance <= 0:

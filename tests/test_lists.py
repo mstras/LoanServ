@@ -47,7 +47,7 @@ def big():
 
 
 def _loan_numbers(html):
-    return re.findall(r'<a href="/loans/\d+">(L\d{3})</a>', html)
+    return re.findall(r'<a (?:class="loanno" )?href="/loans/\d+">(L\d{3})</a>', html)
 
 
 def test_loans_are_paged(big):

@@ -1,7 +1,7 @@
 {% extends "portal/base.html" %}{% block content %}<div class="center card"><h1>{{ kind.label }} sign in</h1>
 <p class="sub">{{ 'View your loan, statements and make payments.' if kind.key == 'borrower' else 'View your loan positions, distributions, statements and tax documents.' }}</p>
 {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
-<form method="post" action="{{ kind.prefix }}/login"><div class="field"><label>Email</label><input name="email" type="email" required autofocus value="{{ email or '' }}" autocomplete="username"></div>
+<form method="post" action="{{ kind.prefix }}{{ '/find' if find else '/login' }}"><div class="field"><label>Email</label><input name="email" type="email" required autofocus value="{{ email or '' }}" autocomplete="username"></div>
 <div class="field"><label>Password</label><input name="password" type="password" required autocomplete="current-password"></div><button class="btn" style="width:100%">Sign in</button></form>
-<p class="small" style="margin-bottom:4px"><a href="{{ kind.prefix }}/forgot">Forgot your password?</a></p>
+<p class="small" style="margin-bottom:4px"><a href="{{ kind.prefix }}{{ '/find/forgot' if find else '/forgot' }}">Forgot your password?</a></p>
 <p class="small muted" style="margin-top:0">No account yet? Ask us to send you an invite.</p></div>{% endblock %}

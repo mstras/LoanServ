@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import __version__, config
 from .db import NoCompany
 from .deps import Forbidden, LoginRequired, SwitchedCompany
-from .routers import (admin, ach, backups, pwa, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
+from .routers import (admin, ach, backups, portal_find, pwa, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
                       portal, reports, requests, settings, statements, trust)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -41,6 +41,8 @@ app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cook
                    same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
+app.include_router(portal_find.borrower_router)  # before the portals: /portal/find needs no company
+app.include_router(portal_find.investor_router)
 for r in (pwa, backups, auth, branding, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
           investor_portal, notifications, requests):
     app.include_router(r.router)
@@ -57,9 +59,9 @@ async def _login(request: Request, exc: LoginRequired):
 
 @app.exception_handler(NoCompany)
 async def _no_company(request: Request, exc: NoCompany):
-    if exc.portal:
-        return HTMLResponse("<h3>Portal</h3><p>Please use the portal link your lender sent you.</p>",
-                            status_code=404)
+    if exc.portal:  # a portal page that doesn't say which company: sign in first, and we'll find it
+        prefix = "/investor" if request.url.path.startswith("/investor") else "/portal"
+        return RedirectResponse(f"{prefix}/find", status_code=303)
     if not request.session.get("uid"):
         return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
     return RedirectResponse("/admin/companies", status_code=303)

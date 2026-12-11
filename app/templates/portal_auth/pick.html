@@ -1,0 +1,4 @@
+{% extends "portal/base.html" %}{% block content %}<div class="center card"><h1>Choose a lender</h1>
+<p class="sub">Your email has a {{ kind.label|lower }} account with more than one lender here. Which would you like to open?</p>
+{% for slug, name in companies %}<form method="post" action="{{ kind.prefix }}/find/pick" style="margin-bottom:10px"><input type="hidden" name="slug" value="{{ slug }}"><button class="btn secondary" style="width:100%;justify-content:flex-start">{{ name }}</button></form>{% endfor %}
+<p class="small"><a href="{{ kind.prefix }}/find">Back to sign in</a></p></div>{% endblock %}

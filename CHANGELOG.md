@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+**Portal sign-in**
+- Fixed: on a server with more than one company, going to `/portal` or `/investor` directly (typed in or bookmarked, without the `?c=` from an email link) showed "Please use the portal link your lender sent you" instead of a sign-in page. These now always show a sign-in page: LoanServ finds the company where that email and password work, and asks which lender to open when there's more than one. *Forgot your password?* there sends a reset link from each company where the email has access. Wrong passwords and unknown emails get the same answer, and the usual lockout applies
+
 **Printing statements**
 - **Download as one PDF** on Borrower statements: every statement from one run merged into a single PDF sorted by borrower, for mailing paper copies — all of them, or only those that weren't emailed. *Printing double-sided* adds a blank back page where needed, so each statement starts on its own sheet. If a loan's statements were run twice that day, only the newest is included
 

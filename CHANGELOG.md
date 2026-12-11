@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.7 — 2026-12-11
 
 **Activity ledger**
 - A new **Activity** page (Administration, for admins) records every change made in the company: every record created, edited or deleted, with each field's value before and after. Each entry shows who made it (staff member, borrower or investor in their portal, or the system for nightly jobs and scheduled backups), the exact time to the second in the company's time zone, and the IP address and device it came from.

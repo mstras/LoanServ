@@ -1,15 +1,15 @@
 {% extends "base.html" %}{% block content %}
-<div class="head"><div><h1>Users &amp; access</h1><div class="sub">One login per person. Choose what each person can do in each company.</div></div><a class="btn secondary" href="/admin/companies">Companies</a></div>
-<div class="tablewrap"><table><tr><th>User</th>{% for c in comps %}<th>{{ c.name }}</th>{% endfor %}<th>Super admin</th><th>Last sign-in</th><th></th></tr>
+<div class="head"><div><h1>Users &amp; access</h1><div class="sub">One account per person. Choose what each person can do in each company.</div></div><a class="btn secondary" href="/admin/companies">Companies</a></div>
+<div class="tablewrap"><table><tr><th>User</th>{% for c in comps %}<th>{{ c.name }}</th>{% endfor %}<th>Super admin</th><th>Last sign-in</th><th><span class="sr">Actions</span></th></tr>
 {% for u in users %}<tr class="{{ 'muted' if not u.active }}"><td><b>{{ u.email }}</b><div class="small muted">{{ u.name }}</div></td>
 {% set roles = {} %}{% for m in u.memberships %}{% set _ = roles.update({m.company_id: m.role}) %}{% endfor %}
-{% for c in comps %}<td>{% if roles.get(c.id) %}<span class="badge {{ 'blue' if roles[c.id]=='admin' else '' }}">{{ 'read-only' if roles[c.id]=='readonly' else roles[c.id] }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+{% for c in comps %}<td>{% if roles.get(c.id) %}<span class="badge {{ 'blue' if roles[c.id]=='admin' else '' }}">{{ 'Read-only' if roles[c.id]=='readonly' else roles[c.id]|label }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
 <td>{{ '✓' if u.is_superadmin }}</td><td class="small">{{ u.last_login|d('%m/%d/%Y %H:%M') if u.last_login else 'never' }}</td>
 <td><button class="btn secondary sm" type="button" onclick="editUser({{ u.id }})">Edit</button></td></tr>{% endfor %}</table></div>
-<div class="card" id="userform"><h3 style="margin-top:0" id="uf-title">Add user</h3>
+<div class="card" id="userform"><h2 class="h3" style="margin-top:0" id="uf-title">Add user</h2>
 <form method="post" action="/admin/users"><input type="hidden" name="id" id="uf-id">
 <div class="row"><div class="field"><label>Email</label><input name="email" id="uf-email" type="email" required></div><div class="field"><label>Name</label><input name="name" id="uf-name"></div><div class="field"><label>Password <span id="uf-pwhint">(required)</span></label><input name="password" type="password" autocomplete="new-password"></div></div>
-<div class="row">{% for c in comps %}<div class="field"><label>{{ c.name }}</label><select name="role_{{ c.id }}" id="uf-role-{{ c.id }}"><option value="">no access</option>{% for r in roles %}<option value="{{ r }}">{{ 'read-only' if r=='readonly' else r }}</option>{% endfor %}</select></div>{% endfor %}</div>
+<div class="row">{% for c in comps %}<div class="field"><label>{{ c.name }}</label><select name="role_{{ c.id }}" id="uf-role-{{ c.id }}"><option value="">No access</option>{% for r in roles %}<option value="{{ r }}">{{ 'read-only' if r=='readonly' else r }}</option>{% endfor %}</select></div>{% endfor %}</div>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="is_superadmin" value="1" id="uf-super"> Super admin (manage companies and all users; full access to every company)</label>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="active" value="1" id="uf-active" checked> Active</label>
 <div style="margin-top:10px" class="actions"><button class="btn">Save user</button><button class="btn secondary" type="button" onclick="location.reload()">Clear</button></div></form></div>

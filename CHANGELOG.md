@@ -2,16 +2,39 @@
 
 ## Unreleased
 
+**Finding things**
+- **Search** at the top of the sidebar finds loans (by number, borrower or property address), borrowers (name, email, phone) and investors in one place. Typing an exact loan number opens the loan. Press <kbd>/</kbd> to jump to it from anywhere.
+- The Loans, Borrowers and Investors lists page through large books (25, 50, 100 or 200 per page) and sort by any column. The loans total still covers every matching loan.
+- On phones, those lists show each row as a card instead of a wide table.
+- The installed app has shortcuts (press and hold the icon) to Search, Loans, Requests and New loan.
+
+**Fewer mistakes**
+- **Review payment**: posting a payment from a loan's overview shows how it will be applied first (fees, interest, principal, escrow, unapplied funds), the principal and next due date before and after, and warnings for a likely duplicate, a future or old date, or an amount that doesn't match what's due. Nothing is saved until you choose *Post payment*.
+- When a form can't be saved, the problem is shown next to the field it's about, and what you typed is kept. Passwords and bank or tax numbers are never kept.
+- Confirmations are now in-page dialogs with clear wording and a specific button (*Delete backup*, *Send invites*), instead of the browser's pop-ups. For deletions, the cursor starts on *Cancel*.
+
+**Easier to scan**
+- Settings is split into sections (Company & logo, Payoff statements, Payments & ACH, Automation & portals, Investors, Email, People, Backups, Import from TMO) with a menu beside them. Old links still go to the right section.
+- The loan's 13 tabs are grouped into seven: Overview, Activity (ledger, billing, schedule, statements), Money (ACH, escrow, draws), Investors, Collateral, Documents & notes, and Terms.
+- Long result messages are short, with the details folded underneath (for example, which statements couldn't be emailed, grouped by reason).
+- Table headers stay in view while you scroll, and amounts line up.
+- Printing a page prints just its content, without the menu and buttons.
+- Consistent capitalization and punctuation throughout: sentence-case labels, badges and menus, and full stops on messages.
+
+**Dark mode**
+- Light, Dark or Auto (match your device), at the bottom of the sidebar and of the portals. Remembered per browser.
+
 **Phones, tablets and the installed app**
-- New phone header: one slim sticky bar with the logo, company and a menu button; the menu opens full screen with the company switcher. Respects the notch and home indicator when installed as an app
-- Two-column pages (dashboard, loan overview, borrower and investor records, portals) stack into one column on phones; stat cards fit as many per row as the width allows
-- Form fields go one per row on phones; buttons and fields are larger on touch screens, and fields use 16px text so iPhones don't zoom in when you tap them
-- Loan tabs become one swipeable row on small screens, scrolled to the open tab
-- Fixed pages that were wider than a phone or tablet screen (loans filter, payments report, settings users, payoff request, long buttons)
-- Tighter, consistent spacing between card rows
+- New phone header: one slim sticky bar with the logo, company, search and a menu button. The menu opens full screen with the company switcher. It respects the notch and home indicator when installed as an app.
+- Two-column pages (dashboard, loan overview, borrower and investor records, portals) stack into one column on phones. Stat cards fit as many per row as the width allows.
+- Form fields go one per row on phones. Buttons and fields are larger on touch screens, and fields use 16px text so iPhones don't zoom in when you tap them.
+- Loan tabs become one swipeable row on small screens, scrolled to the open tab.
+- Fixed pages that were wider than a phone or tablet screen (loans filter, payments report, settings users, payoff request, long buttons).
+- Tighter, consistent spacing between card rows.
 
 **Accessibility**
-- Pages declare their language; sidebar labels meet contrast guidelines
+- Every form field is tied to its label, and table checkboxes say which row they select. Headings are in order, links in text are underlined, and table action columns are named for screen readers.
+- Pages declare their language. Colors meet contrast guidelines in both themes. Scrolling tables can be reached with the keyboard.
 
 ## 1.7.1 — 2026-12-10
 

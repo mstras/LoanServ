@@ -1,16 +1,18 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ..db import get_db
-from ..deps import current_user, flash, redirect, render
+from ..deps import current_user, flash, redirect, render, send_back
 from ..models import Borrower
 from ..security import encrypt
+from ..services import listing
 from ..services.common import audit
 
 router = APIRouter(prefix="/borrowers")
 
 
 @router.get("")
-def borrower_list(request: Request, q: str = "", show: str = "", db=Depends(get_db), user=Depends(current_user)):
+def borrower_list(request: Request, q: str = "", show: str = "", sort: str = "name", dir: str = "asc", page: int = 1,
+                  per: int = 50, db=Depends(get_db), user=Depends(current_user)):
     from ..services import portal_auth as pa
     from ..services.parties import needs_review
     query = db.query(Borrower)
@@ -22,7 +24,12 @@ def borrower_list(request: Request, q: str = "", show: str = "", db=Depends(get_
         rows = [b for b in rows if needs_review(b)]
     elif show in ("none", "invited", "active", "expired"):
         rows = [b for b in rows if pa.status(b) == show or (show == "none" and pa.status(b) == "expired")]
-    return render(request, "borrowers.html", borrowers=rows, q=q, show=show, review=review, status=pa.status)
+    keys = {"name": lambda b: b.name, "email": lambda b: b.email, "phone": lambda b: b.phone or b.mobile_phone,
+            "loans": lambda b: len(b.loans), "portal": lambda b: pa.status(b)}
+    rows, sort, desc = listing.sort_rows(rows, sort, dir == "desc", keys, "name")
+    pg = listing.page_of(rows, page, per)
+    return render(request, "borrowers.html", borrowers=pg["rows"], pg=pg, q=q, show=show, review=review,
+                  status=pa.status, sort=sort, desc=desc)
 
 
 @router.post("/invite")
@@ -34,7 +41,7 @@ async def bulk_invite(request: Request, db=Depends(get_db), user=Depends(current
     n, count = pa.bulk_invite(db, pa.BORROWER, people, user.email)
     db.commit()
     if not n:
-        flash(request, "Nobody to invite — the people you picked have no email address or already have access", "warn")
+        flash(request, "Nobody to invite — the people you picked have no email address or already have access.", "warn")
         return redirect("/borrowers?show=none")
     flash(request, f"Sending {count} portal invite{'s' if count != 1 else ''}")
     return redirect(f"/notifications/{n.id}")
@@ -63,11 +70,9 @@ async def save_borrower(request: Request, db=Depends(get_db), user=Depends(curre
     from ..services.parties import apply_form
     problems = apply_form(b, f)
     if problems:
+        from ..services.parties import problem_fields
         db.rollback()
-        if not bid:
-            return render(request, "borrower_form.html", b=b, errors=problems)
-        flash(request, "Not saved: " + "; ".join(problems), "err")
-        return redirect(f"/borrowers/{bid}")
+        return send_back(request, f, problem_fields(problems), f"/borrowers/{bid}" if bid else "/borrowers/new")
     b.co_borrower = (f.get("co_borrower") or "").strip()
     b.notes = (f.get("notes") or "").strip()
     b.email_statements = f.get("email_statements") == "1"
@@ -80,7 +85,7 @@ async def save_borrower(request: Request, db=Depends(get_db), user=Depends(curre
     db.flush()
     audit(db, user.email, "borrower.save", "borrower", b.id, b.name)
     db.commit()
-    flash(request, "Borrower saved")
+    flash(request, "Borrower saved.")
     return redirect(f"/borrowers/{b.id}")
 
 
@@ -94,7 +99,7 @@ async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Dep
     from ..services import portal_auth as pa
     if action in ("invite", "reset"):
         if not b.email:
-            flash(request, "Add an email address first", "err")
+            flash(request, "Add an email address first.", "err")
             return redirect(f"/borrowers/{b.id}")
         if action == "invite":
             ok, err, link = pa.send_invite(db, pa.BORROWER, b)
@@ -112,7 +117,7 @@ async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Dep
     elif action == "disable":
         b.portal_password_hash = b.portal_invite_token = ""
         b.portal_token_expires = None
-        flash(request, "Portal access removed — they're signed out right away")
+        flash(request, "Portal access removed — they're signed out right away.")
     audit(db, user.email, f"borrower.portal_{action}", "borrower", bid)
     db.commit()
     back = f.get("next") or ""

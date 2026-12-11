@@ -1,5 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>{% block title %}LoanServ{% endblock %}{% if company %} · {{ company.name }}{% endif %}</title><link rel="stylesheet" href="/static/style.css">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><script>(function(){try{var t=localStorage.getItem("ls-theme")||"auto";if(t==="auto")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t}catch(e){}})()</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{% block title %}LoanServ{% endblock %}{% if company %} · {{ company.name }}{% endif %}</title><link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script>
 {% include "_head.html" %}</head>
 <body><div class="layout">
 <nav class="side">
@@ -33,6 +34,8 @@
   {% macro group(label) %}<div class="grp">{{ label }}</div>{% endmacro %}
   {% if company %}<span class="mbar-co"><span class="dot" style="background:{{ company.color }}"></span>{{ company.name }}</span>{% endif %}
   <button type="button" class="navtoggle" aria-controls="navpanel" aria-expanded="false" aria-label="Open menu"><svg class="i-open" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="i-close" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  {% if user %}<form method="get" action="/search" class="navsearch" role="search"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" name="q" placeholder="Search" aria-label="Search loans, borrowers and investors" value="{{ request.query_params.get('q', '') if request.url.path == '/search' else '' }}" autocomplete="off"><kbd aria-hidden="true">/</kbd></form>
+  <a href="/search" class="msearch" aria-label="Search"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>{% endif %}
   <div class="navitems" id="navpanel">
   {{ item('/', 'Dashboard', 'home', p == '/') }}
   {{ item('/requests', 'Requests', 'inbox', p.startswith('/requests'), open_requests) }}
@@ -66,13 +69,15 @@
 
   <div class="navfoot">{% if user %}<div class="who" title="{{ user.email }}">{{ user.email }}</div><a href="/logout" class="signout">Sign out</a>{% endif %}
   {% set upd = update_available() if user else None %}{% if upd %}<a class="update" href="{{ upd.url }}" target="_blank" rel="noopener" title="LoanServ v{{ upd.version }} is available — see what's new"><span class="dot"></span>Update available: v{{ upd.version }}</a>{% endif %}
-  <div class="ver">LoanServ v{{ version }}</div></div>
+  <div class="themesw" role="group" aria-label="Appearance"><button type="button" data-theme-set="light" aria-pressed="false" title="Light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Light</span></button><button type="button" data-theme-set="dark" aria-pressed="false" title="Dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Dark</span></button><button type="button" data-theme-set="auto" aria-pressed="false" title="Match your device"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Auto</span></button></div>
+<div class="ver">LoanServ v{{ version }}</div></div>
   </div>
 </nav>
 <main>
-{% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
+{% for fl in flashes %}<div class="flash {{ fl[0] }}" role="{{ 'alert' if fl[0] == 'err' else 'status' }}">{{ fl[1] }}{% if fl|length > 2 and fl[2] %}<details class="flashmore"><summary>Details ({{ fl[2]|length }})</summary><ul>{% for d in fl[2] %}<li>{{ d }}</li>{% endfor %}</ul></details>{% endif %}</div>{% endfor %}
 {% block content %}{% endblock %}
 </main></div><script>(function(){var b=document.body,t=document.querySelector("nav.side .navtoggle");function set(o){b.classList.toggle("navopen",o);if(t){t.setAttribute("aria-expanded",o?"true":"false");t.setAttribute("aria-label",o?"Close menu":"Open menu")}}
 if(t)t.addEventListener("click",function(){set(!b.classList.contains("navopen"))});document.addEventListener("keydown",function(e){if(e.key==="Escape")set(false)});
 var a=document.querySelector(".tabs a.on");if(a&&a.parentElement.scrollWidth>a.parentElement.clientWidth)a.parentElement.scrollLeft=a.offsetLeft-a.parentElement.clientWidth/2+a.offsetWidth/2;})()</script>
+{% if form_state %}<script type="application/json" id="form-state">{{ form_state|tojson }}</script>{% endif %}
 </body></html>

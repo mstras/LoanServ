@@ -1,6 +1,6 @@
 {# shared loan documents in a portal; needs docs, prefix ('/portal' or '/investor'), doc_label, doc_inline #}
 {% if docs %}<h2 id="documents">{{ heading or 'Documents' }}</h2>
-<div class="tablewrap"><table><tr><th>Document</th><th>Loan</th><th>Type</th><th>Date</th><th></th></tr>
+<div class="tablewrap"><table><tr><th>Document</th><th>Loan</th><th>Type</th><th>Date</th><th><span class="sr">Actions</span></th></tr>
 {% for d in docs %}<tr>
 <td>{% if doc_inline(d.file_name) %}<a href="{{ prefix }}/documents/{{ d.id }}?view=1" target="_blank" rel="noopener">{{ d.description or d.file_name }}</a>{% else %}<a href="{{ prefix }}/documents/{{ d.id }}">{{ d.description or d.file_name }}</a>{% endif %}</td>
 <td>{{ d.loan.loan_number if d.loan }}{% if d.loan and d.loan.properties %}<div class="small muted">{{ d.loan.properties[0].address }}</div>{% endif %}</td>

@@ -1,19 +1,20 @@
 {% extends "base.html" %}{% block content %}
-<h1>Settings — {{ company.name }}</h1>
-{% include "settings/_tabs.html" %}
+<h1>Settings</h1><div class="sub">These settings apply to {{ company.name }} only.</div>
+<div class="settings-layout">{% include "settings/_tabs.html" %}<div class="settings-body">
 <h2 style="margin-top:0">Import from The Mortgage Office</h2><div class="flash warn" style="margin-top:8px">Importing into <b>{{ company.name }}</b>. To bring a TMO company file in as its own company, {% if user.is_superadmin %}<a href="/admin/companies">create a new company</a> first{% else %}ask a super admin to create a company for it{% endif %}.</div>
 <div class="sub">Reads a TMO company database (.TMO) directly. Every loan comes in as a read-only archive at TMO's exact balances, with full borrower payment, billing, draw, investor-distribution, trust and ACH history.</div>
 {% if not mdbtools %}<div class="flash err">mdbtools is not installed in this container — rebuild the image from the current Dockerfile.</div>{% endif %}
 {% if imported %}<div class="flash warn">{{ imported }} TMO loans are already imported. Tick "replace" to re-import (removes the previous TMO import first; your own LoanServ loans are untouched).</div>{% endif %}
-<div class="grid g2"><div class="card"><h3 style="margin-top:0">Run an import</h3>
+<div class="grid g2"><div class="card"><h2 class="h3" style="margin-top:0">Run an import</h2>
 <form method="post" action="/settings/import" enctype="multipart/form-data">
 <div class="field"><label>Upload a .TMO file</label><input type="file" name="file" accept=".tmo,.TMO,.mdb"></div>
 <div class="field"><label>…or use a file already in {{ import_dir }}</label><select name="existing"><option value="">—</option>{% for f in files %}<option>{{ f }}</option>{% endfor %}</select></div>
 <p class="small muted">Large files (hundreds of MB) are easier to copy into the imports folder on the server than to upload through a reverse proxy.</p>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="replace" value="1" {{ 'checked' if imported }}> Replace the previous TMO import</label>
 <div style="margin-top:10px"><button class="btn">Start import</button></div></form></div>
-<div class="card"><h3 style="margin-top:0">Attachments</h3><p class="small">TMO stores attached PDFs outside the .TMO file. Copy TMO's attachment folder into <code>/data/files/{{ company.slug }}/tmo_attachments/</code> and re-run the import; the indexed documents will then link to their files on each loan's Documents tab.</p></div></div>
+<div class="card"><h2 class="h3" style="margin-top:0">Attachments</h2><p class="small">TMO stores attached PDFs outside the .TMO file. Copy TMO's attachment folder into <code>/data/files/{{ company.slug }}/tmo_attachments/</code> and re-run the import; the indexed documents will then link to their files on each loan's Documents tab.</p></div></div>
 <h2>Import history</h2><div class="tablewrap"><table><tr><th>Started</th><th>File</th><th>By</th><th>Status</th></tr>
-{% for r in runs %}<tr><td><a href="/settings/import/{{ r.id }}">{{ r.started_at|d('%m/%d/%Y %H:%M') }}</a></td><td>{{ r.file_name }}</td><td>{{ r.started_by }}</td><td><span class="badge {{ 'ok' if r.status=='done' else 'err' if r.status=='error' else 'warn' }}">{{ r.status }}</span></td></tr>
+{% for r in runs %}<tr><td><a href="/settings/import/{{ r.id }}">{{ r.started_at|d('%m/%d/%Y %H:%M') }}</a></td><td>{{ r.file_name }}</td><td>{{ r.started_by }}</td><td><span class="badge {{ 'ok' if r.status=='done' else 'err' if r.status=='error' else 'warn' }}">{{ r.status|label }}</span></td></tr>
 {% else %}<tr><td colspan="4" class="muted">No imports yet.</td></tr>{% endfor %}</table></div>
+</div></div>
 {% endblock %}

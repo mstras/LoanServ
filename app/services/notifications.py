@@ -306,7 +306,7 @@ def send_payment_notice(db, inv: Investor, dists: list[Distribution], capital: l
 def queue_capital_return(db, loan: Loan, inv: Investor, amount: Decimal, eff: date, memo: str = "") -> AchEntry:
     """Queue a return of capital as an ACH credit for the next investor credit file."""
     if not (inv.routing and inv.account_enc):
-        raise ValueError(f"{inv.name} has no bank account on file for ACH")
+        raise ValueError(f"{inv.name} has no bank account on file for ACH.")
     e = AchEntry(kind="credit", investor_id=inv.id, loan_id=loan.id, name=inv.name[:100], routing=inv.routing,
                  account_enc=inv.account_enc, account_last4=inv.account_last4, account_type=inv.account_type,
                  sec_code=inv.sec_code or "CCD", amount=amount, requested_date=eff, source="capital",

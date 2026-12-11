@@ -125,7 +125,7 @@ def test_limits_and_bad_input(env, monkeypatch):
     monkeypatch.setattr(loan_docs, "MAX_BYTES", 10)
     r = staff.post(f"/loans/{lid}/documents", files=[("files", ("big.pdf", b"x" * 11, "application/pdf")),
                                                       ("files", ("ok.pdf", b"x" * 5, "application/pdf"))])
-    assert "Uploaded 1 file" in r.text and "Skipped" in r.text and "big.pdf" in r.text
+    assert "Uploaded 1 file" in r.text and "skipped" in r.text and "big.pdf" in r.text
     assert [d.file_name for d in _docs(key, slug, lid)] == ["ok.pdf"]
     assert not any("big.pdf" in p.name for p in Path(_docs(key, slug, lid)[0].path).parent.iterdir())
     staff.post(f"/loans/{lid}/documents", data={"category": "nonsense"},

@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% from "_party.html" import state_select %}{% block title %}Loan {{ loan.loan_number }}{% endblock %}{% block content %}
-<div class="head"><div><h1>Loan {{ loan.loan_number }} <span class="badge {{ 'ok' if loan.status=='active' and dq==0 else 'err' if dq>=30 else 'warn' if dq>0 else '' }}">{% if loan.status=='active' %}{{ 'current' if dq==0 else dq ~ ' days delinquent' }}{% else %}{{ loan.status.replace('_',' ') }}{% endif %}</span></h1>
+<div class="head"><div><h1>Loan {{ loan.loan_number }} <span class="badge {{ 'ok' if loan.status=='active' and dq==0 else 'err' if dq>=30 else 'warn' if dq>0 else '' }}">{% if loan.status=='active' %}{{ 'Current' if dq==0 else dq ~ (' day late' if dq == 1 else ' days late') }}{% else %}{{ loan.status|label }}{% endif %}</span></h1>
 <div class="sub"><a href="/borrowers/{{ loan.borrower_id }}">{{ loan.borrower.name }}</a> · {{ loan.loan_type }} · {{ loan.note_rate|pct }} {{ loan.interest_method }} · {{ 'Monthly daily-balance billing' if loan.billing_method=='adb' else loan.payment_type_label }}{% if loan.commitment %} · commitment {{ loan.commitment|usd }}{% endif %} · matures {{ loan.maturity_date|d }}{% if loan.collateral %} · {{ loan.collateral }}{% endif %}</div></div>
 <div class="actions">{% if not loan.frozen %}<a class="btn secondary" href="/loans/{{ loan.id }}/payoff">Payoff quote</a><a class="btn secondary" href="/loans/{{ loan.id }}/statement-preview.pdf" target="_blank">Preview statement</a>{% endif %}
-{% set bw = loan.borrower %}{% if bw.portal_password_hash %}<span class="badge ok" title="The borrower can sign in to the portal" style="align-self:center">portal active</span>
+{% set bw = loan.borrower %}{% if bw.portal_password_hash %}<span class="badge ok" title="The borrower can sign in to the portal" style="align-self:center">Portal active</span>
 {% elif bw.email %}<form method="post" action="/borrowers/{{ bw.id }}/portal" class="inline"><input type="hidden" name="action" value="invite"><input type="hidden" name="next" value="/loans/{{ loan.id }}"><button class="btn secondary" title="Email {{ bw.email }} a link to set up the borrower portal">{{ 'Resend portal invite' if bw.portal_invite_token else 'Invite to portal' }}</button></form>{% endif %}</div></div>
 {% if loan.frozen %}<div class="flash warn"><b>Archived from The Mortgage Office.</b> Balances are TMO's figures as of its last activity{% if loan.paid_off_date %} (paid off {{ loan.paid_off_date|d }}){% endif %}. History is read-only; you can still add notes and documents.</div>{% endif %}
 
@@ -14,28 +14,36 @@
 <div class="card stat"><div class="label">{{ 'Unpaid interest / fees' if loan.billing_method=='adb' else 'Suspense / fees owed' }}</div><div class="value sm">{{ (loan.accrued_interest if loan.billing_method=='adb' else loan.suspense_balance)|usd }} / {{ (loan.unpaid_late_fees + loan.unpaid_fees)|usd }}</div></div>
 </div>
 
-<div class="tabs">{% for t, label in [('overview','Overview'),('ledger','Transactions'),('billing','Billing'),('schedule','Schedule'),('draws','Draws'),('investors','Investors'),('collateral','Property & insurance'),('escrow','Escrow'),('ach','ACH'),('statements','Statements'),('documents','Documents'),('notes','Notes'),('terms','Terms')] %}
-<a href="?tab={{ t }}" class="{{ 'on' if tab==t }}">{{ label }}{% if t == 'documents' and doc_count %} <span class="count">{{ doc_count }}</span>{% endif %}</a>{% endfor %}</div>
+{% set groups = [('overview', 'Overview', [('overview', 'Overview')]),
+  ('activity', 'Activity', [('ledger', 'Transactions'), ('billing', 'Billing'), ('schedule', 'Schedule'), ('statements', 'Statements')]),
+  ('money', 'Money', [('ach', 'ACH'), ('escrow', 'Escrow'), ('draws', 'Draws')]),
+  ('investors', 'Investors', [('investors', 'Investors')]),
+  ('collateral', 'Collateral', [('collateral', 'Property & insurance')]),
+  ('files', 'Documents & notes', [('documents', 'Documents'), ('notes', 'Notes')]),
+  ('terms', 'Terms', [('terms', 'Terms')])] %}
+{% set ns = namespace(group=groups[0]) %}{% for g in groups %}{% if tab in g[2]|map('first')|list %}{% set ns.group = g %}{% endif %}{% endfor %}
+<nav class="tabs" aria-label="Loan sections">{% for key, label, subs in groups %}<a href="?tab={{ subs[0][0] }}" class="{{ 'on' if ns.group[0] == key }}" {% if ns.group[0] == key %}aria-current="page"{% endif %}>{{ label }}{% if key == 'files' and doc_count %} <span class="count">{{ doc_count }}</span>{% endif %}</a>{% endfor %}</nav>
+{% if ns.group[2]|length > 1 %}<nav class="subtabs" aria-label="{{ ns.group[1] }}">{% for t, label in ns.group[2] %}<a href="?tab={{ t }}" class="{{ 'on' if tab == t }}" {% if tab == t %}aria-current="page"{% endif %}>{{ label }}{% if t == 'documents' and doc_count %} <span class="count">{{ doc_count }}</span>{% endif %}</a>{% endfor %}</nav>{% endif %}
 
 {% if tab == 'overview' %}
 <div class="grid g2"><div>
-{% if not loan.frozen %}<div class="card"><h3 style="margin-top:0">Post a payment</h3>
-<form method="post" action="/loans/{{ loan.id }}/payment">
+{% if not loan.frozen %}<div class="card"><h2 class="h3" style="margin-top:0">Post a payment</h2>
+<form method="post" action="/loans/{{ loan.id }}/payment/preview">
 <div class="row"><div class="field"><label>Amount</label><input name="amount" value="{{ billed.total if billed and billed.total else '' }}" required></div>
 <div class="field"><label>Effective date</label><input type="date" name="effective_date" value="{{ today }}"></div>
-<div class="field"><label>Method</label><select name="method">{% for m in ['check','ach','wire','cash','other'] %}<option>{{ m }}</option>{% endfor %}</select></div></div>
+<div class="field"><label>Method</label><select name="method">{% for m in ['check','ach','wire','cash','other'] %}<option value="{{ m }}">{{ m|label }}</option>{% endfor %}</select></div></div>
 <div class="row"><div class="field"><label>Reference / check #</label><input name="reference"></div><div class="field"><label>Memo</label><input name="memo"></div></div>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="is_payoff" value="1"> This is a payoff (apply escrow, accrue interest to date, close loan)</label>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="send_receipt" value="1"> Email receipt to borrower</label>
-<div style="margin-top:10px"><button class="btn">Post payment</button></div></form></div>{% endif %}
-{% if ad and not loan.frozen %}<div class="card"><h3 style="margin-top:0">What's due through {{ due|d }}</h3><table>
-{% for i in ad.installments %}<tr><td>{{ 'Bill' if loan.billing_method=='adb' else 'Installment' }} {{ i.due_date|d }}{% if i.due_date < today %} <span class="badge err">past due</span>{% endif %}{% if i.estimated %} <span class="badge">estimate</span><div class="small muted">Interest through the end of the month on today's balance; the bill is issued when the month closes.</div>{% endif %}</td><td class="n">{{ i.total|usd }}</td></tr>{% endfor %}
+<div style="margin-top:10px"><button class="btn">Review payment</button></div></form></div>{% endif %}
+{% if ad and not loan.frozen %}<div class="card"><h2 class="h3" style="margin-top:0">What's due through {{ due|d }}</h2><table>
+{% for i in ad.installments %}<tr><td>{{ 'Bill' if loan.billing_method=='adb' else 'Installment' }} {{ i.due_date|d }}{% if i.due_date < today %} <span class="badge err">Past due</span>{% endif %}{% if i.estimated %} <span class="badge">Estimate</span><div class="small muted">Interest through the end of the month on today's balance; the bill is issued when the month closes.</div>{% endif %}</td><td class="n">{{ i.total|usd }}</td></tr>{% endfor %}
 {% if ad.late_fees %}<tr><td>Late charges</td><td class="n">{{ ad.late_fees|usd }}</td></tr>{% endif %}
 {% if ad.fees %}<tr><td>Other fees</td><td class="n">{{ ad.fees|usd }}</td></tr>{% endif %}
 {% if ad.suspense %}<tr><td>Less unapplied funds</td><td class="n">-{{ ad.suspense|usd }}</td></tr>{% endif %}
 <tr class="total"><td>Total</td><td class="n">{{ ad.total|usd }}</td></tr></table></div>{% endif %}
 </div><div>
-<div class="card"><h3 style="margin-top:0">Loan summary</h3><dl class="kv">
+<div class="card"><h2 class="h3" style="margin-top:0">Loan summary</h2><dl class="kv">
 <dt>Original principal</dt><dd>{{ loan.original_principal|usd }}</dd>
 <dt>Funded</dt><dd>{{ loan.funding_date|d }}</dd>
 <dt>P&amp;I payment</dt><dd>{{ loan.pi_payment|usd }}</dd>
@@ -50,7 +58,7 @@
 <dt>Late charge</dt><dd>{% if loan.late_fee_type=='pct' %}{{ loan.late_fee_value|pct }} of P&amp;I{% else %}{{ loan.late_fee_value|usd }}{% endif %} after {{ loan.grace_days }} days</dd>
 {% if loan.prepay_penalty_months %}<dt>Prepayment penalty</dt><dd>{{ loan.prepay_penalty_pct|pct }} until {{ loan.funding_date|d }} + {{ loan.prepay_penalty_months }} mo</dd>{% endif %}
 </dl></div>
-{% if loan.notes %}<div class="card"><h3 style="margin-top:0">Notes</h3><div style="white-space:pre-wrap">{{ loan.notes }}</div></div>{% endif %}
+{% if loan.notes %}<div class="card"><h2 class="h3" style="margin-top:0">Notes</h2><div style="white-space:pre-wrap">{{ loan.notes }}</div></div>{% endif %}
 </div></div>
 
 {% elif tab == 'ledger' %}
@@ -71,11 +79,11 @@
 <p class="small muted">Signed amounts. Positive principal increases the balance.</p>
 <div class="row">{% for k in ['principal','interest','escrow','suspense','late_fee','fees'] %}<div class="field" style="min-width:90px"><label>{{ k }}</label><input name="adj_{{ k }}" value="0"></div>{% endfor %}</div>
 <div class="row"><div class="field"><label>Date</label><input type="date" name="effective_date" value="{{ today }}"></div><div class="field"><label>Reason (required)</label><input name="memo" required></div></div><button class="btn sm">Adjust</button></form></details>
-<form method="post" action="/loans/{{ loan.id }}/late-fees" class="box" style="padding:10px 16px;background:#fff;border:1px solid var(--line);border-radius:8px"><button class="btn secondary sm">Assess late charges now</button><div class="small muted" style="margin-top:6px">Also runs automatically every night.</div></form>
+<form method="post" action="/loans/{{ loan.id }}/late-fees" class="box" style="padding:10px 16px;background:var(--panel);border:1px solid var(--line);border-radius:8px"><button class="btn secondary sm">Assess late charges now</button><div class="small muted" style="margin-top:6px">Also runs automatically every night.</div></form>
 </div>{% endif %}
-<div class="tablewrap"><table><tr><th>Date</th><th>#</th><th>Type</th><th>Ref / memo</th><th class="n">Amount</th><th class="n">Principal</th><th class="n">Interest</th><th class="n">Escrow</th><th class="n">Fees</th><th class="n">Suspense</th><th class="n">Balance</th><th></th></tr>
+<div class="tablewrap"><table><tr><th>Date</th><th>#</th><th>Type</th><th>Ref / memo</th><th class="n">Amount</th><th class="n">Principal</th><th class="n">Interest</th><th class="n">Escrow</th><th class="n">Fees</th><th class="n">Suspense</th><th class="n">Balance</th><th><span class="sr">Actions</span></th></tr>
 {% for t in txns %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td class="small muted">{{ t.id }}</td>
-<td>{{ t.type.replace('_',' ') }}{% if t.historical %} <span class="badge" title="Imported from TMO ({{ t.source_code }})">TMO {{ t.source_code }}</span>{% endif %}{% if t.is_payoff %} <span class="badge blue">payoff</span>{% endif %}{% if t.method %} <span class="small muted">{{ t.method }}</span>{% endif %}{% if t.installments %}<div class="small muted">{{ t.installments }} inst. from {{ t.due_date|d }}</div>{% endif %}</td>
+<td>{{ t.type.replace('_',' ') }}{% if t.historical %} <span class="badge" title="Imported from TMO ({{ t.source_code }})">TMO {{ t.source_code }}</span>{% endif %}{% if t.is_payoff %} <span class="badge blue">Payoff</span>{% endif %}{% if t.method %} <span class="small muted">{{ t.method|label }}</span>{% endif %}{% if t.installments %}<div class="small muted">{{ t.installments }} inst. from {{ t.due_date|d }}</div>{% endif %}</td>
 <td class="small">{{ t.reference }} {{ t.memo }}<div class="muted">{{ t.created_by }}</div></td>
 <td class="n">{{ t.amount|usd }}</td><td class="n">{{ t.principal|usd(true) }}</td><td class="n">{{ t.interest|usd(true) }}</td><td class="n">{{ (t.escrow + t.reserve)|usd(true) }}</td><td class="n">{{ (t.late_fee + t.fees)|usd(true) }}</td><td class="n">{{ t.suspense|usd(true) }}</td>
 <td class="n">{{ t.principal_after|usd if t.type not in ('reversal','fee') or not t.historical }}</td>
@@ -93,28 +101,28 @@
 <div class="grid g3"><div class="card stat"><div class="label">Escrow balance</div><div class="value sm">{{ loan.escrow_balance|usd }}</div></div>
 <div class="card stat"><div class="label">Annual disbursements</div><div class="value sm">{{ escrow_annual|usd }}</div></div>
 <div class="card stat"><div class="label">Monthly needed (no cushion) vs collected</div><div class="value sm">{{ escrow_suggested|usd }} / {{ loan.escrow_payment|usd }}</div></div></div>
-<div class="tablewrap"><table><tr><th>Type</th><th>Payee</th><th>Policy / parcel</th><th>Frequency</th><th>Next due</th><th class="n">Amount</th><th>Disburse</th><th></th></tr>
-{% for i in loan.escrow_items %}<tr><td>{{ i.kind }}</td><td>{{ i.payee }}</td><td>{{ i.policy_number }}</td><td>{{ i.frequency }}</td><td>{{ i.next_due|d }}</td><td class="n">{{ i.amount|usd }}</td>
-<td><form method="post" action="/loans/{{ loan.id }}/escrow/{{ i.id }}/disburse" class="row tight"><input name="amount" value="{{ i.amount }}" style="width:100px"><input type="date" name="effective_date" value="{{ today }}" style="width:140px"><input name="reference" placeholder="Check #" style="width:90px"><button class="btn sm">Pay</button></form></td>
+<div class="tablewrap"><table><tr><th>Type</th><th>Payee</th><th>Policy / parcel</th><th>Frequency</th><th>Next due</th><th class="n">Amount</th><th>Disburse</th><th><span class="sr">Actions</span></th></tr>
+{% for i in loan.escrow_items %}<tr><td>{{ i.kind|label }}</td><td>{{ i.payee }}</td><td>{{ i.policy_number }}</td><td>{{ i.frequency|label }}</td><td>{{ i.next_due|d }}</td><td class="n">{{ i.amount|usd }}</td>
+<td><form method="post" action="/loans/{{ loan.id }}/escrow/{{ i.id }}/disburse" class="row tight"><input name="amount" value="{{ i.amount }}" style="width:100px"><input type="date" name="effective_date" value="{{ today }}" style="width:140px" aria-label="Effective date"><input name="reference" placeholder="Check #" style="width:90px"><button class="btn sm">Pay</button></form></td>
 <td><form method="post" action="/loans/{{ loan.id }}/escrow/{{ i.id }}/delete"><button class="btn danger sm">×</button></form></td></tr>
 {% else %}<tr><td colspan="8" class="muted">No escrow items.</td></tr>{% endfor %}</table></div>
 {% if not loan.frozen %}<details class="box"><summary>Add escrow item</summary><form method="post" action="/loans/{{ loan.id }}/escrow" style="margin-top:10px">
 <div class="row"><div class="field"><label>Type</label><select name="kind">{% for k in ['Property tax','Hazard insurance','Flood insurance','HOA','Other'] %}<option>{{ k }}</option>{% endfor %}</select></div><div class="field"><label>Payee</label><input name="payee" required></div><div class="field"><label>Policy / parcel #</label><input name="policy_number"></div></div>
-<div class="row"><div class="field"><label>Amount per payment</label><input name="amount" required></div><div class="field"><label>Frequency</label><select name="frequency"><option>annual</option><option>semiannual</option><option>quarterly</option><option>monthly</option></select></div><div class="field"><label>Next due</label><input type="date" name="next_due"></div></div>
+<div class="row"><div class="field"><label>Amount per payment</label><input name="amount" required></div><div class="field"><label>Frequency</label><select name="frequency"><option value="annual">Annual</option><option value="semiannual">Semiannual</option><option value="quarterly">Quarterly</option><option value="monthly">Monthly</option></select></div><div class="field"><label>Next due</label><input type="date" name="next_due"></div></div>
 <button class="btn sm">Add</button></form></details>{% endif %}
-<h3>Escrow activity</h3><div class="tablewrap"><table><tr><th>Date</th><th>Type</th><th>Memo</th><th class="n">Escrow</th></tr>
+<h2 class="h3">Escrow activity</h2><div class="tablewrap"><table><tr><th>Date</th><th>Type</th><th>Memo</th><th class="n">Escrow</th></tr>
 {% for t in escrow_txns %}<tr><td>{{ t.effective_date|d }}</td><td>{{ t.type.replace('_',' ') }}</td><td>{{ t.memo }} {{ t.reference }}</td><td class="n">{{ t.escrow|usd }}</td></tr>{% endfor %}</table></div>
 
 {% elif tab == 'ach' %}
-<div class="tablewrap"><table><tr><th>Account</th><th>Bank routing</th><th>Type</th><th>Draft</th><th>SEC</th><th>Authorized</th><th>Status</th><th></th></tr>
-{% for a in loan.ach_authorizations %}<tr><td>{{ a.account_name }} ••••{{ a.account_last4 }}</td><td>{{ a.routing }}</td><td>{{ a.account_type }}</td>
+<div class="tablewrap"><table><tr><th>Account</th><th>Bank routing</th><th>Type</th><th>Draft</th><th>SEC</th><th>Authorized</th><th>Status</th><th><span class="sr">Actions</span></th></tr>
+{% for a in loan.ach_authorizations %}<tr><td>{{ a.account_name }} ••••{{ a.account_last4 }}</td><td>{{ a.routing }}</td><td>{{ a.account_type|label }}</td>
 <td>{% if a.recurring %}Day {{ a.draft_day }} — {{ 'regular amount due' if a.amount_mode=='regular' else a.fixed_amount|usd }}{% else %}one-time{% endif %}</td><td>{{ a.sec_code }}</td><td class="small">{{ a.authorized_at|d }} via {{ a.authorized_via }}</td>
-<td>{{ '<span class="badge ok">active</span>'|safe if a.active else '<span class="badge">inactive</span>'|safe }}</td>
+<td>{{ '<span class="badge ok">Active</span>'|safe if a.active else '<span class="badge">Inactive</span>'|safe }}</td>
 <td><form method="post" action="/loans/{{ loan.id }}/ach/{{ a.id }}/toggle"><button class="btn secondary sm">{{ 'Deactivate' if a.active else 'Reactivate' }}</button></form></td></tr>
 {% else %}<tr><td colspan="8" class="muted">No ACH authorization on file.</td></tr>{% endfor %}</table></div>
-{% if not loan.frozen %}<div class="card"><h3 style="margin-top:0">Add recurring ACH authorization</h3><p class="small muted">Keep the signed authorization form on file. Account numbers are encrypted at rest.</p>
+{% if not loan.frozen %}<div class="card"><h2 class="h3" style="margin-top:0">Add recurring ACH authorization</h2><p class="small muted">Keep the signed authorization form on file. Account numbers are encrypted at rest.</p>
 <form method="post" action="/loans/{{ loan.id }}/ach">
-<div class="row"><div class="field"><label>Name on account</label><input name="account_name" value="{{ loan.borrower.name }}"></div><div class="field"><label>Routing #</label><input name="routing" required maxlength="9"></div><div class="field"><label>Account #</label><input name="account" required maxlength="17" autocomplete="off"></div><div class="field"><label>Type</label><select name="account_type"><option>checking</option><option>savings</option></select></div></div>
+<div class="row"><div class="field"><label>Name on account</label><input name="account_name" value="{{ loan.borrower.name }}"></div><div class="field"><label>Routing #</label><input name="routing" required maxlength="9"></div><div class="field"><label>Account #</label><input name="account" required maxlength="17" autocomplete="off"></div><div class="field"><label>Type</label><select name="account_type"><option value="checking">Checking</option><option value="savings">Savings</option></select></div></div>
 <div class="row"><div class="field"><label>Draft day of month</label><input name="draft_day" value="{{ loan.next_due_date.day }}"></div><div class="field"><label>Amount</label><select name="amount_mode"><option value="regular">Regular amount due</option><option value="fixed">Fixed amount</option></select></div><div class="field"><label>Fixed amount</label><input name="fixed_amount" value="0"></div>
 <div class="field"><label>SEC code</label><select name="sec_code"><option value="PPD">PPD (consumer, signed)</option><option value="CCD">CCD (business account)</option></select></div><div class="field"><label>Authorized via</label><input name="authorized_via" value="signed form"></div></div>
 <button class="btn">Save authorization</button></form></div>{% endif %}
@@ -125,16 +133,16 @@
 <div class="card stat"><div class="label">House (our capital)</div><div class="value sm">{{ (loan.principal_balance - funded)|usd }}</div></div>
 <div class="card stat"><div class="label">Investors</div><div class="value sm">{{ loan.participations|selectattr('balance','gt',0)|list|length }}</div></div>
 <div class="card stat"><div class="label">Note rate</div><div class="value sm">{{ loan.note_rate|pct }}</div></div></div>
-<div class="tablewrap"><table><tr><th>Investor</th><th class="n">Funded balance</th><th class="n">Share</th><th class="n">Investor rate</th><th class="n">Our spread</th><th>Return requests</th>{% if not loan.frozen %}<th>Adjust</th><th></th>{% endif %}</tr>
-{% for p in loan.participations|sort(attribute='balance', reverse=true) %}<tr class="{{ 'muted' if not p.balance and p.pct is none }}"><td><a href="/investors/{{ p.investor_id }}">{{ p.investor.name }}</a>{% if p.pct is not none %} <span class="badge">fixed {{ p.pct|pct(4) }}</span>{% endif %}</td>
+<div class="tablewrap"><table><tr><th>Investor</th><th class="n">Funded balance</th><th class="n">Share</th><th class="n">Investor rate</th><th class="n">Our spread</th><th>Return requests</th>{% if not loan.frozen %}<th>Adjust</th><th><span class="sr">Actions</span></th>{% endif %}</tr>
+{% for p in loan.participations|sort(attribute='balance', reverse=true) %}<tr class="{{ 'muted' if not p.balance and p.pct is none }}"><td><a href="/investors/{{ p.investor_id }}">{{ p.investor.name }}</a>{% if p.pct is not none %} <span class="badge">Fixed {{ p.pct|pct(4) }}</span>{% endif %}</td>
 <td class="n">{{ p.balance|usd }}</td><td class="n">{{ ((p.balance / loan.principal_balance) if loan.principal_balance else 0)|pct(2) }}</td><td class="n">{{ rates[p.id]|pct }}</td><td class="n">{{ (loan.note_rate - rates[p.id])|pct }}</td>
-<td style="white-space:nowrap">{% if p.pct is none %}{% if p.is_locked(today) %}<span class="badge warn" title="The investor can't request a return of these funds in the portal before this date">locked until {{ p.locked_until|d }}</span>{% elif p.locked_until %}<span class="small muted">allowed (lock-up ended {{ p.locked_until|d }})</span>{% else %}<span class="small muted">any time</span>{% endif %}
+<td style="white-space:nowrap">{% if p.pct is none %}{% if p.is_locked(today) %}<span class="badge warn" title="The investor can't request a return of these funds in the portal before this date">Locked until {{ p.locked_until|d }}</span>{% elif p.locked_until %}<span class="small muted">allowed (lock-up ended {{ p.locked_until|d }})</span>{% else %}<span class="small muted">any time</span>{% endif %}
 {% if not loan.frozen %}<details style="display:inline-block"><summary class="small" style="cursor:pointer">change</summary><form method="post" action="/loans/{{ loan.id }}/participations/{{ p.id }}/lockup" class="row tight" style="margin-top:4px"><input type="date" name="locked_until" value="{{ p.locked_until or '' }}" style="width:150px"><button class="btn secondary sm">Save</button></form><div class="small muted">Clear the date to allow requests any time.</div></details>{% endif %}{% endif %}</td>
-{% if not loan.frozen %}<td>{% if p.pct is none %}<form method="post" action="/loans/{{ loan.id }}/participations/{{ p.id }}/funding" class="row tight"><select name="direction" style="width:120px" onchange="this.form.querySelector('.ret').style.display=this.value=='return'?'':'none'"><option value="add">Add funds</option><option value="return">Return capital</option></select><input name="amount" placeholder="$" style="width:100px"><input name="lender_rate" placeholder="rate %" style="width:80px"><button class="btn secondary sm">Save</button>
+{% if not loan.frozen %}<td>{% if p.pct is none %}<form method="post" action="/loans/{{ loan.id }}/participations/{{ p.id }}/funding" class="row tight"><select name="direction" style="width:120px" aria-label="Direction" onchange="this.form.querySelector('.ret').style.display=this.value=='return'?'':'none'"><option value="add">Add funds</option><option value="return">Return capital</option></select><input name="amount" placeholder="$" style="width:100px"><input name="lender_rate" placeholder="rate %" style="width:80px"><button class="btn secondary sm">Save</button>
 <span class="ret" style="display:none"><select name="pay_by" style="width:150px"><option value="ach">Pay by ACH{{ '' if p.investor.account_last4 else ' (no bank!)' }}</option><option value="check">Paid by check</option><option value="wire">Paid by wire</option><option value="record">Record only</option></select><input name="reference" placeholder="Check/wire ref" style="width:110px"><label style="font-weight:400;white-space:nowrap"><input type="checkbox" name="notify" value="1" checked> notify</label></span></form>{% endif %}</td>
-<td><form method="post" action="/loans/{{ loan.id }}/participations/{{ p.id }}/delete" onsubmit="return confirm('Remove this participation? Past distributions stay.')"><button class="btn danger sm">×</button></form></td>{% endif %}</tr>
+<td><form method="post" action="/loans/{{ loan.id }}/participations/{{ p.id }}/delete" data-confirm="Remove this participation? Past distributions stay as they are." data-confirm-ok="Remove" data-danger><button class="btn danger sm">×</button></form></td>{% endif %}</tr>
 {% else %}<tr><td colspan="8" class="muted">100% funded by the house — no investors.</td></tr>{% endfor %}</table></div>
-{% if not loan.frozen %}<div class="grid g2"><div class="card"><h3 style="margin-top:0">Add an investor</h3>
+{% if not loan.frozen %}<div class="grid g2"><div class="card"><h2 class="h3" style="margin-top:0">Add an investor</h2>
 <p class="small muted">Dollar funding: the investor owns that many dollars of the loan; their share floats as draws and paydowns happen. They earn their own rate; the difference to {{ loan.note_rate|pct }} is our spread. Late charges and fees stay with us.</p>
 <form method="post" action="/loans/{{ loan.id }}/participations"><div class="row"><div class="field"><label>Investor</label><select name="investor_id">{% for i in investors %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></div>
 <div class="field"><label>Mode</label><select name="mode"><option value="dollars">Dollar funding</option><option value="pct">Fixed % of payments</option></select></div></div>
@@ -143,25 +151,25 @@
 <div class="field"><label>…or until a specific date</label><input type="date" name="lockup_until"></div></div>
 <p class="small muted" style="margin-top:-4px">0 months = they can request funds back at any time. Staff can still return capital early from this tab.</p>
 <button class="btn">Add investor</button></form>{% if not investors %}<p class="small">No investors yet — <a href="/investors/new">create one</a>.</p>{% endif %}</div>
-<div class="card"><h3 style="margin-top:0">Transfer between investors</h3><p class="small muted">Sell part of one investor's position to another. The borrower's balance is unaffected.</p>
+<div class="card"><h2 class="h3" style="margin-top:0">Transfer between investors</h2><p class="small muted">Sell part of one investor's position to another. The borrower's balance is unaffected.</p>
 <form method="post" action="/loans/{{ loan.id }}/participations/transfer"><div class="row"><div class="field"><label>From</label><select name="from_id">{% for p in loan.participations if p.pct is none and p.balance > 0 %}<option value="{{ p.investor_id }}">{{ p.investor.name }} ({{ p.balance|usd }})</option>{% endfor %}</select></div>
 <div class="field"><label>To</label><select name="to_id">{% for i in investors %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></div></div>
 <div class="row"><div class="field"><label>Amount</label><input name="amount" required></div><div class="field"><label>Effective</label><input type="date" name="effective_date" value="{{ today }}"></div></div><button class="btn secondary">Transfer</button></form></div></div>{% endif %}
-<h3>Funding history</h3><div class="tablewrap"><table><tr><th>Date</th><th>Investor</th><th>Type</th><th class="n">Amount</th><th>Reference / memo</th></tr>
-{% for e in events %}<tr><td>{{ e.effective_date|d }}</td><td>{{ e.investor.name }}</td><td>{{ e.kind }}{% if e.historical %} <span class="badge">TMO</span>{% endif %}</td><td class="n">{{ e.amount|usd }}</td><td class="small">{{ e.reference }} {{ e.memo }}</td></tr>
+<h2 class="h3">Funding history</h2><div class="tablewrap"><table><tr><th>Date</th><th>Investor</th><th>Type</th><th class="n">Amount</th><th>Reference / memo</th></tr>
+{% for e in events %}<tr><td>{{ e.effective_date|d }}</td><td>{{ e.investor.name }}</td><td>{{ e.kind|label }}{% if e.historical %} <span class="badge">TMO</span>{% endif %}</td><td class="n">{{ e.amount|usd }}</td><td class="small">{{ e.reference }} {{ e.memo }}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">No funding activity.</td></tr>{% endfor %}</table></div>
 
 {% elif tab == 'statements' %}
-{% if not loan.frozen %}<div class="grid g2"><div class="card"><h3 style="margin-top:0">Generate billing statement</h3>
+{% if not loan.frozen %}<div class="grid g2"><div class="card"><h2 class="h3" style="margin-top:0">Generate billing statement</h2>
 <form method="post" action="/loans/{{ loan.id }}/statements" class="row"><div class="field"><label>Statement date</label><input type="date" name="statement_date" value="{{ today }}"></div>
 <div class="field"><label>&nbsp;</label><label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="email" value="1" {{ 'checked' if loan.borrower.email }}> Email to {{ loan.borrower.email or 'borrower (no email)' }}</label></div><div class="field" style="flex:0"><button class="btn">Generate</button></div></form></div>
-<div class="card"><h3 style="margin-top:0">Documents</h3>
+<div class="card"><h2 class="h3" style="margin-top:0">Documents</h2>
 <div class="actions"><a class="btn secondary" href="/loans/{{ loan.id }}/payoff">Payoff letter</a>
 <a class="btn secondary" target="_blank" href="/loans/{{ loan.id }}/interest-{{ today.year - 1 }}.pdf">{{ today.year - 1 }} interest statement</a>
 <a class="btn secondary" target="_blank" href="/loans/{{ loan.id }}/interest-{{ today.year }}.pdf">{{ today.year }} YTD interest</a></div></div></div>{% endif %}
-<div class="tablewrap"><table><tr><th>Statement date</th><th>Due date</th><th class="n">Amount due</th><th class="n">Principal</th><th>Emailed</th><th></th></tr>
+<div class="tablewrap"><table><tr><th>Statement date</th><th>Due date</th><th class="n">Amount due</th><th class="n">Principal</th><th>Emailed</th><th><span class="sr">Actions</span></th></tr>
 {% for st in statements %}<tr><td><a target="_blank" href="/loans/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td><td class="n">{{ st.principal_balance|usd }}</td>
-<td>{% if st.emailed_at %}<span class="badge ok">{{ st.emailed_at|d }}</span>{% elif st.email_error %}<span class="badge err" title="{{ st.email_error }}">failed</span>{% endif %}</td>
+<td>{% if st.emailed_at %}<span class="badge ok">{{ st.emailed_at|d }}</span>{% elif st.email_error %}<span class="badge err" title="{{ st.email_error }}">Failed</span>{% endif %}</td>
 <td><form method="post" action="/loans/statements/{{ st.id }}/email"><button class="btn secondary sm">Email</button></form></td></tr>
 {% else %}<tr><td colspan="6" class="muted">No statements yet.</td></tr>{% endfor %}</table></div>
 
@@ -171,9 +179,9 @@
 <div class="card stat"><div class="label">Billed, unpaid</div><div class="value sm">{{ loan.accrued_interest|usd }}</div></div>
 <div class="card stat"><div class="label">Accrued since last bill (to today)</div><div class="value sm">{{ unbilled|usd }}</div></div></div>
 <p class="small muted">Bills are issued automatically each night for every completed calendar month: interest on the average daily balance at {{ loan.note_rate|pct }} ({{ loan.interest_method }}), due on day {{ loan.first_payment_date.day }} of the next month.</p>{% endif %}
-{% if charges %}<h3>Bills</h3><div class="tablewrap"><table><tr><th>Period</th><th class="n">Avg daily balance</th><th class="n">Finance charge</th><th>Due</th></tr>
+{% if charges %}<h2 class="h3">Bills</h2><div class="tablewrap"><table><tr><th>Period</th><th class="n">Avg daily balance</th><th class="n">Finance charge</th><th>Due</th></tr>
 {% for t in charges %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.period_start|d }} – {{ t.effective_date|d }}{% if t.historical %} <span class="badge">TMO</span>{% endif %}</td><td class="n">{{ t.adb|usd(true) }}</td><td class="n">{{ t.amount|usd }}</td><td>{{ t.due_date|d }}</td></tr>{% endfor %}</table></div>{% endif %}
-{% if cycles %}<h3>TMO billing statements</h3><div class="tablewrap"><table><tr><th>Cycle</th><th class="n">Days</th><th class="n">APR</th><th class="n">Begin bal.</th><th class="n">Avg daily bal.</th><th class="n">Finance charge</th><th class="n">Current pmt</th><th class="n">Past due</th><th class="n">Late chg</th><th>Due</th></tr>
+{% if cycles %}<h2 class="h3">TMO billing statements</h2><div class="tablewrap"><table><tr><th>Cycle</th><th class="n">Days</th><th class="n">APR</th><th class="n">Begin bal.</th><th class="n">Avg daily bal.</th><th class="n">Finance charge</th><th class="n">Current pmt</th><th class="n">Past due</th><th class="n">Late chg</th><th>Due</th></tr>
 {% for c in cycles %}<tr><td>{{ c.start|d }} – {{ c.end|d }}</td><td class="n">{{ c.days }}</td><td class="n">{{ c.apr|pct }}</td><td class="n">{{ c.balance_beg|usd }}</td><td class="n">{{ c.adb|usd }}</td><td class="n">{{ c.finance_charge|usd }}</td><td class="n">{{ c.current_payment|usd }}</td><td class="n">{{ c.past_due|usd(true) }}</td><td class="n">{{ c.late_charge|usd(true) }}</td><td>{{ c.due_date|d }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% else %}<div class="card muted">This loan uses scheduled installments — see the Schedule tab. Switch to monthly average-daily-balance billing on the Terms tab.</div>{% endif %}
 
@@ -182,7 +190,7 @@
 <div class="card stat"><div class="label">Advanced to date</div><div class="value sm">{{ drawn|usd }}</div></div>
 <div class="card stat"><div class="label">Holdback remaining</div><div class="value sm">{{ holdback|usd if loan.commitment else '—' }}</div></div>
 <div class="card stat"><div class="label">Budget remaining</div><div class="value sm">{{ budget.remaining|usd }}</div></div></div>{% endif %}
-<h3>Construction budget</h3><div class="tablewrap"><table><tr><th>Line item</th><th class="n">Budget</th><th class="n">Disbursed</th><th class="n">Pending</th><th class="n">Remaining</th><th class="n">% drawn</th><th></th></tr>
+<h2 class="h3">Construction budget</h2><div class="tablewrap"><table><tr><th>Line item</th><th class="n">Budget</th><th class="n">Disbursed</th><th class="n">Pending</th><th class="n">Remaining</th><th class="n">% drawn</th><th><span class="sr">Actions</span></th></tr>
 {% for l in loan.budget_lines %}<tr><td>{{ l.category }}{% if l.description %} <span class="small muted">{{ l.description }}</span>{% endif %}</td><td class="n">{{ l.amount|usd }}</td><td class="n">{{ l.disbursed|usd }}</td><td class="n">{{ l.pending|usd(true) }}</td><td class="n">{{ (l.amount - l.disbursed - l.pending)|usd }}</td><td class="n">{{ ((l.disbursed / l.amount) if l.amount else 0)|pct(0) }}</td>
 <td>{% if not loan.frozen and not l.allocations %}<form method="post" action="/loans/{{ loan.id }}/budget/{{ l.id }}/delete"><button class="btn danger sm">×</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">No budget yet.</td></tr>{% endfor %}
@@ -194,28 +202,28 @@
 <div class="field"><label>Notes</label><input name="notes"></div><button class="btn sm">Submit request</button></form></details>{% endif %}
 <details class="box"><summary>Fund a draw without a budget request</summary><form method="post" action="/loans/{{ loan.id }}/draws/direct" style="margin-top:10px"><div class="row"><div class="field"><label>Amount</label><input name="amount" required></div><div class="field"><label>Date</label><input type="date" name="effective_date" value="{{ today }}"></div><div class="field"><label>Fee</label><input name="fee" value="0"></div></div>
 <div class="row"><div class="field"><label>Funded by</label><select name="funding"><option value="prorata">Current investors, pro rata</option><option value="investor">One investor</option><option value="house">House (our capital)</option></select></div><div class="field"><label>Investor (if one)</label><select name="investor_id"><option value="">—</option>{% for i in investors %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></div><div class="field"><label>Memo</label><input name="memo"></div></div><button class="btn sm">Fund draw</button></form></details>{% endif %}
-<h3>Draw requests</h3><div class="tablewrap"><table><tr><th>#</th><th>Requested</th><th class="n">Amount</th><th>Inspection</th><th>Status</th><th>Action</th></tr>
+<h2 class="h3">Draw requests</h2><div class="tablewrap"><table><tr><th>#</th><th>Requested</th><th class="n">Amount</th><th>Inspection</th><th>Status</th><th>Action</th></tr>
 {% for r in loan.draw_requests|reverse %}<tr><td>{{ r.number }}</td><td>{{ r.requested_date|d }}<div class="small muted">{{ r.created_by }}</div></td><td class="n">{{ r.amount|usd }}<div class="small muted">{% for a in r.allocations %}{{ a.line.category }} {{ a.amount|usd }}{{ ', ' if not loop.last }}{% endfor %}</div></td>
 <td class="small">{{ r.inspection_date|d }} {{ r.inspector }}{% if r.pct_complete is not none %} · {{ r.pct_complete|pct(0) }} complete{% endif %}<div class="muted">{{ r.notes }}</div></td>
-<td><span class="badge {{ 'ok' if r.status=='funded' else 'err' if r.status=='rejected' else 'warn' }}">{{ r.status }}</span>{% if r.funded_date %} <span class="small">{{ r.funded_date|d }}</span>{% endif %}</td>
+<td><span class="badge {{ 'ok' if r.status=='funded' else 'err' if r.status=='rejected' else 'warn' }}">{{ r.status|label }}</span>{% if r.funded_date %} <span class="small">{{ r.funded_date|d }}</span>{% endif %}</td>
 <td>{% if r.status in ('requested','approved') and not loan.frozen %}<form method="post" action="/loans/{{ loan.id }}/draws/{{ r.id }}/decide" class="row tight">
 {% if r.status=='requested' %}<button class="btn secondary sm" name="action" value="approve">Approve</button>{% endif %}
-<select name="funding" style="width:150px"><option value="prorata">Investors pro rata</option><option value="investor">One investor</option><option value="house">House</option></select><select name="investor_id" style="width:130px"><option value="">—</option>{% for i in investors %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select><input type="date" name="effective_date" value="{{ today }}" style="width:140px">
+<select name="funding" style="width:150px" aria-label="Funded by"><option value="prorata">Investors pro rata</option><option value="investor">One investor</option><option value="house">House</option></select><select name="investor_id" style="width:130px" aria-label="Investor"><option value="">—</option>{% for i in investors %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select><input type="date" name="effective_date" value="{{ today }}" style="width:140px" aria-label="Effective date">
 <button class="btn sm" name="action" value="fund">Fund</button><button class="btn danger sm" name="action" value="reject">Reject</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No draw requests.</td></tr>{% endfor %}</table></div>
 
 {% elif tab == 'collateral' %}
-<h3>Properties</h3><div class="tablewrap"><table><tr><th>Property</th><th>County / APN</th><th>Type</th><th class="n">Value</th><th>Appraised</th><th></th></tr>
-{% for p in loan.properties %}<tr><td>{{ p.address or p.description }}{% if p.primary %} <span class="badge blue">primary</span>{% endif %}{% if p.description and p.address %}<div class="small muted">{{ p.description }}</div>{% endif %}</td><td>{{ p.county }} {{ p.apn }}</td><td>{{ p.property_type }} {{ p.occupancy }}</td><td class="n">{{ p.value|usd(true) }}</td><td>{{ p.appraisal_date|d }}</td>
+<h2 class="h3">Properties</h2><div class="tablewrap"><table><tr><th>Property</th><th>County / APN</th><th>Type</th><th class="n">Value</th><th>Appraised</th><th><span class="sr">Actions</span></th></tr>
+{% for p in loan.properties %}<tr><td>{{ p.address or p.description }}{% if p.primary %} <span class="badge blue">Primary</span>{% endif %}{% if p.description and p.address %}<div class="small muted">{{ p.description }}</div>{% endif %}</td><td>{{ p.county }} {{ p.apn }}</td><td>{{ p.property_type }} {{ p.occupancy }}</td><td class="n">{{ p.value|usd(true) }}</td><td>{{ p.appraisal_date|d }}</td>
 <td>{% if not loan.frozen %}<form method="post" action="/loans/{{ loan.id }}/properties/{{ p.id }}/delete"><button class="btn danger sm">×</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No properties.</td></tr>{% endfor %}</table></div>
 {% if not loan.frozen %}<details class="box"><summary>Add property</summary><form method="post" action="/loans/{{ loan.id }}/properties" style="margin-top:10px">
 <div class="row"><div class="field"><label>Street</label><input name="street"></div><div class="field"><label>City</label><input name="city"></div><div class="field" style="max-width:240px"><label>State</label>{{ state_select('state', loan.borrower.state) }}</div><div class="field" style="max-width:110px"><label>ZIP</label><input name="zip"></div></div>
 <div class="row"><div class="field"><label>County</label><input name="county"></div><div class="field"><label>APN / block-lot</label><input name="apn"></div><div class="field"><label>Type</label><input name="property_type" placeholder="SFR, 2-4, mixed use…"></div><div class="field"><label>Occupancy</label><input name="occupancy"></div></div>
 <div class="row"><div class="field"><label>Value</label><input name="value"></div><div class="field"><label>Appraisal date</label><input type="date" name="appraisal_date"></div><div class="field"><label>Description</label><input name="description"></div></div><button class="btn sm">Add property</button></form></details>{% endif %}
-<h3>Insurance</h3><div class="tablewrap"><table><tr><th>Type</th><th>Carrier / policy</th><th>Agent</th><th class="n">Coverage</th><th>Expires</th><th>Status</th><th></th></tr>
-{% for p in loan.policies|sort(attribute='expiration', reverse=true) %}{% set exp = p.expiration %}<tr class="{{ 'muted' if not p.active }}"><td>{{ p.kind }}</td><td>{{ p.carrier }}<div class="small muted">{{ p.policy_number }}</div></td><td class="small">{{ p.agent_name }} {{ p.agent_phone }}<div>{{ p.agent_email }}</div></td><td class="n">{{ p.coverage|usd(true) }}</td>
-<td>{{ exp|d }}</td><td>{% if not p.active %}<span class="badge">inactive</span>{% elif exp and exp < today %}<span class="badge err">expired</span>{% elif exp and (exp - today).days <= 30 %}<span class="badge warn">expiring</span>{% else %}<span class="badge ok">in force</span>{% endif %}</td>
+<h2 class="h3">Insurance</h2><div class="tablewrap"><table><tr><th>Type</th><th>Carrier / policy</th><th>Agent</th><th class="n">Coverage</th><th>Expires</th><th>Status</th><th><span class="sr">Actions</span></th></tr>
+{% for p in loan.policies|sort(attribute='expiration', reverse=true) %}{% set exp = p.expiration %}<tr class="{{ 'muted' if not p.active }}"><td>{{ p.kind|label }}</td><td>{{ p.carrier }}<div class="small muted">{{ p.policy_number }}</div></td><td class="small">{{ p.agent_name }} {{ p.agent_phone }}<div>{{ p.agent_email }}</div></td><td class="n">{{ p.coverage|usd(true) }}</td>
+<td>{{ exp|d }}</td><td>{% if not p.active %}<span class="badge">Inactive</span>{% elif exp and exp < today %}<span class="badge err">Expired</span>{% elif exp and (exp - today).days <= 30 %}<span class="badge warn">Expiring</span>{% else %}<span class="badge ok">In force</span>{% endif %}</td>
 <td>{% if not loan.frozen %}<form method="post" action="/loans/{{ loan.id }}/insurance/{{ p.id }}/toggle"><button class="btn secondary sm">{{ 'Deactivate' if p.active else 'Activate' }}</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">No insurance on file.</td></tr>{% endfor %}</table></div>
 {% if not loan.frozen %}<details class="box"><summary>Add / renew policy</summary><form method="post" action="/loans/{{ loan.id }}/insurance" style="margin-top:10px">
@@ -234,7 +242,7 @@
 <div class="row"><div class="field"><label>Status</label><select name="status">{% for s in ['active','paid_off','charged_off','inactive','archived'] %}<option {{ 'selected' if s==loan.status }}>{{ s }}</option>{% endfor %}</select></div>
 <div class="field"><label>Loan type</label><input name="loan_type" value="{{ loan.loan_type }}"></div><div class="field"><label>Note rate (%)</label><input name="note_rate" value="{{ (loan.note_rate*100)|round(4) }}"></div>
 <div class="field"><label>Interest method</label><select name="interest_method">{% for m in ['30/360','actual/365','actual/360'] %}<option {{ 'selected' if m==loan.interest_method }}>{{ m }}</option>{% endfor %}</select></div></div>
-<h3 style="margin:18px 0 8px">Payments</h3>
+<h2 class="h3" style="margin:18px 0 8px">Payments</h2>
 <div class="row"><div class="field"><label for="payment_type">Payment type</label><select id="payment_type" name="payment_type">{% for k, v in payment_types.items() %}<option value="{{ k }}" {{ 'selected' if k == loan.payment_type }}>{{ v }}</option>{% endfor %}</select></div>
 <div class="field"><label for="term_months">Term (months)</label><input id="term_months" name="term_months" inputmode="numeric" value="{{ loan.term_months }}"></div>
 <div class="field" id="amort_field"><label for="amort_months">Amortization (months)</label><input id="amort_months" name="amort_months" inputmode="numeric" value="{{ loan.amort_months if loan.is_balloon else '' }}" data-ph="e.g. 360"></div>

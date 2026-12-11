@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block content %}
 <div class="head"><div><h1>{{ title }}</h1>{% if note %}<div class="sub">{{ note }}</div>{% endif %}</div>
-<div class="actions">{% if date_filter %}<form class="row" style="gap:6px"><input type="date" name="start" value="{{ date_filter[0] }}"><input type="date" name="end" value="{{ date_filter[1] }}"><button class="btn secondary">Go</button></form>{% endif %}
+<div class="actions">{% if date_filter %}<form class="row" style="gap:6px"><input type="date" name="start" aria-label="From" value="{{ date_filter[0] }}"><input type="date" name="end" aria-label="To" value="{{ date_filter[1] }}"><button class="btn secondary">Go</button></form>{% endif %}
 {% if csv_url %}<a class="btn secondary" href="{{ csv_url }}">Download CSV</a>{% endif %}<a class="btn secondary" href="/reports">All reports</a></div></div>
 <div class="tablewrap"><table><tr>{% for h in header %}<th class="{{ 'n' if loop.index0 in money_cols }}">{{ h }}</th>{% endfor %}</tr>
 {% for r in rows %}<tr class="{{ 'muted' if r[-1] == 'REVERSED' }}">{% for c in r %}<td class="{{ 'n' if loop.index0 in money_cols }}">{{ c|usd if loop.index0 in money_cols and c != '' else c }}</td>{% endfor %}</tr>
 {% else %}<tr><td colspan="{{ header|length }}" class="muted">No rows.</td></tr>{% endfor %}
 {% if totals %}<tr class="total">{% for h in header %}<td class="n">{{ totals[loop.index0]|usd if loop.index0 in totals else ('Total' if loop.first else '') }}</td>{% endfor %}</tr>{% endif %}
 </table></div>
-{% if links %}<h3>{{ links_title or 'Per-loan interest statements' }}</h3><p>{% for url, label in links %}<a target="_blank" href="{{ url }}">{{ label }}</a> &nbsp; {% endfor %}</p>{% endif %}
+{% if links %}<h2 class="h3">{{ links_title or 'Per-loan interest statements' }}</h2><p>{% for url, label in links %}<a target="_blank" href="{{ url }}">{{ label }}</a> &nbsp; {% endfor %}</p>{% endif %}
 {% endblock %}

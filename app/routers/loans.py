@@ -8,12 +8,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from ..db import get_db, money
-from ..deps import current_user, fdate, fdec, fint, flash, fpct, redirect, render
+from ..deps import current_user, fdate, fdec, fint, flash, fpct, redirect, render, send_back
 from ..models import (PAYMENT_TYPES, AchAuthorization, BillingCycle, Borrower, Document, DrawRequest, EscrowItem, FundingEvent,
                       InsurancePolicy, Investor, Loan, LoanNote, Participation, Property, Statement, Transaction)
 from ..security import encrypt
 from .. import config
-from ..services import documents, draws, loan_docs, nacha, servicing
+from ..services import documents, draws, listing, loan_docs, nacha, servicing
 from ..services.investors import investor_rate
 from ..services.boarding import board_loan
 from ..services.parties import norm_state
@@ -46,7 +46,8 @@ def _loan(db, loan_id) -> Loan:
 
 
 @router.get("")
-def loan_list(request: Request, status: str = "active", q: str = "", db=Depends(get_db), user=Depends(current_user)):
+def loan_list(request: Request, status: str = "active", q: str = "", sort: str = "loan", dir: str = "asc",
+              page: int = 1, per: int = 50, db=Depends(get_db), user=Depends(current_user)):
     query = db.query(Loan).join(Borrower).options(selectinload(Loan.properties), selectinload(Loan.borrower))
     if status != "all":
         query = query.filter(Loan.status == status)
@@ -56,10 +57,28 @@ def loan_list(request: Request, status: str = "active", q: str = "", db=Depends(
                                                      Property.zip.ilike(like))
         query = query.filter((Loan.loan_number.ilike(like)) | (Borrower.name.ilike(like)) |
                              (Loan.collateral.ilike(like)) | Loan.id.in_(at_property))
-    loans = query.order_by(Loan.loan_number).all()
+    loans = query.all()
     today = date.today()
-    return render(request, "loans/list.html", loans=loans, status=status, q=q,
-                  dq={l.id: servicing.days_delinquent(l, today) for l in loans})
+    dq = {}
+
+    def days_late(loan):
+        if loan.id not in dq:
+            dq[loan.id] = servicing.days_delinquent(loan, today) if loan.status == "active" else -1
+        return dq[loan.id]
+
+    def address(loan):
+        pr = next((p for p in loan.properties if p.primary), None) or (loan.properties[0] if loan.properties else None)
+        return pr.address if pr else (loan.collateral or "")
+    keys = {"loan": lambda l: l.loan_number, "borrower": lambda l: l.borrower.name, "property": address,
+            "type": lambda l: l.loan_type, "rate": lambda l: l.note_rate, "principal": lambda l: l.principal_balance,
+            "payment": lambda l: l.pi_payment + l.escrow_payment, "due": lambda l: l.next_due_date,
+            "maturity": lambda l: l.maturity_date, "status": days_late}
+    loans, sort, desc = listing.sort_rows(loans, sort, dir == "desc", keys, "loan")
+    pg = listing.page_of(loans, page, per)
+    for l in pg["rows"]:
+        days_late(l)
+    return render(request, "loans/list.html", pg=pg, loans=pg["rows"], status=status, q=q, dq=dq, sort=sort,
+                  desc=desc, total_principal=sum((l.principal_balance for l in loans), ZERO), address=address)
 
 
 @router.get("/new")
@@ -74,26 +93,46 @@ def new_loan(request: Request, borrower_id: int = 0, db=Depends(get_db), user=De
 async def create_loan(request: Request, db=Depends(get_db), user=Depends(current_user)):
     f = await request.form()
     try:
+        errors = {}
+        if not (f.get("loan_number") or "").strip():
+            errors["loan_number"] = "Enter a loan number."
+        elif db.query(Loan).filter(Loan.loan_number == f["loan_number"].strip()).first():
+            errors["loan_number"] = f"Loan {f['loan_number'].strip()} already exists."
         bid = fint(f.get("borrower_id"))
         if not bid:
-            from ..services.parties import apply_form
+            from ..services.parties import apply_form, problem_fields
             b = Borrower(name="")
             problems = apply_form(b, {k[2:]: v for k, v in f.items() if k.startswith("b_")})
-            if problems:
-                raise ValueError("New borrower: " + "; ".join(problems))
+            errors.update(problem_fields(problems, "b_"))
+        funding = fdate(f.get("funding_date"))
+        first = fdate(f.get("first_payment_date"))
+        if not funding:
+            errors["funding_date"] = "Enter the funding date."
+        if not first:
+            errors["first_payment_date"] = "Enter the first payment date."
+        for k, label in (("original_principal", "the original principal"), ("note_rate", "the note rate")):
+            try:
+                if fdec(f.get(k)) <= 0 and k == "original_principal":
+                    errors[k] = "Enter an amount greater than zero."
+            except Exception:  # noqa: BLE001
+                errors[k] = f"Enter {label} as a number."
+        if not fint(f.get("term_months")):
+            errors["term_months"] = "Enter the term in months."
+        if errors:
+            db.rollback()
+            return send_back(request, f, errors, "/loans/new")
+        if not bid:
             db.add(b)
             db.flush()
             bid = b.id
-        funding = fdate(f.get("funding_date"))
-        first = fdate(f.get("first_payment_date"))
-        if not funding or not first:
-            raise ValueError("Funding and first payment dates are required")
         existing = f.get("boarding") == "existing"
         ptype = f.get("payment_type") or {"interest_only": "io"}.get(f.get("amort_type"), "pi")
         term = fint(f.get("term_months"))
         amort = fint(f.get("amort_months")) or None
         if ptype == "balloon" and (not amort or amort <= term):
-            raise ValueError("For a balloon, the amortization must be longer than the term")
+            db.rollback()
+            return send_back(request, f, {"amort_months": "For a balloon, the amortization must be longer than the term."},
+                             "/loans/new")
         if ptype == "pi" and not f.get("payment_type") and amort and amort > term:
             ptype = "balloon"  # older forms: a longer amortization meant a balloon
         loan = board_loan(
@@ -124,12 +163,11 @@ async def create_loan(request: Request, db=Depends(get_db), user=Depends(current
         )
         audit(db, user.email, "loan.board", "loan", loan.id, loan.loan_number)
         db.commit()
-        flash(request, f"Loan {loan.loan_number} boarded")
+        flash(request, f"Loan {loan.loan_number} boarded.")
         return redirect(f"/loans/{loan.id}")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Could not create loan: {e}", "err")
-        return redirect("/loans/new")
+        return send_back(request, f, {"": f"The loan wasn't created: {e}"}, "/loans/new")
 
 
 @router.get("/{loan_id}")
@@ -223,13 +261,17 @@ async def edit_loan(request: Request, loan_id: int, db=Depends(get_db), user=Dep
     ptype = f.get("payment_type") or loan.payment_type
     term = fint(f.get("term_months"), loan.term_months) or loan.term_months
     amort = fint(f.get("amort_months"), loan.amort_months) or loan.amort_months
-    if ptype not in PAYMENT_TYPES or term < 1 or term > 600 or amort < 1 or amort > 600:
-        flash(request, "Check the payment type, term and amortization (1–600 months)", "err")
-        return redirect(f"/loans/{loan_id}?tab=terms")
+    back = f"/loans/{loan_id}?tab=terms"
+    if ptype not in PAYMENT_TYPES:
+        return send_back(request, f, {"payment_type": "Choose a payment type."}, back)
+    if not 1 <= term <= 600:
+        return send_back(request, f, {"term_months": "Enter a term from 1 to 600 months."}, back)
+    if ptype == "balloon" and not 1 <= amort <= 600:
+        return send_back(request, f, {"amort_months": "Enter an amortization from 1 to 600 months."}, back)
     if ptype == "balloon" and amort <= term:
-        flash(request, f"For a balloon, the amortization ({amort} months) must be longer than the term ({term} months)."
-                       " Choose \"P&I — fully amortizing\" if it pays off over the term.", "err")
-        return redirect(f"/loans/{loan_id}?tab=terms")
+        return send_back(request, f, {"amort_months": f"For a balloon, the amortization must be longer than the term "
+                                                      f"({term} months). Choose “P&I — fully amortizing” if it pays off "
+                                                      f"over the term."}, back)
     try:
         loan.status = f.get("status") or loan.status
         loan.loan_type = f.get("loan_type") or loan.loan_type
@@ -259,11 +301,71 @@ async def edit_loan(request: Request, loan_id: int, db=Depends(get_db), user=Dep
         after = {k: str(getattr(loan, k)) for k in before}
         audit(db, user.email, "loan.edit", "loan", loan.id, {k: (before[k], after[k]) for k in before if before[k] != after[k]})
         db.commit()
-        flash(request, "Loan terms updated (ledger re-applied with the new terms)")
+        flash(request, "Loan terms updated (ledger re-applied with the new terms).")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Update failed: {e}", "err")
+        flash(request, f"The terms weren't updated: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=terms")
+
+
+@router.post("/{loan_id}/payment/preview")
+async def preview_payment(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    """Show how a payment would be applied before posting it: the real posting logic, then rolled back."""
+    loan = _loan(db, loan_id)
+    f = await request.form()
+    back = f"/loans/{loan_id}"
+    try:
+        amt = money(fdec(f.get("amount")))
+    except Exception:  # noqa: BLE001
+        return send_back(request, f, {"amount": "Enter the amount received."}, back)
+    if amt <= 0:
+        return send_back(request, f, {"amount": "Enter an amount greater than zero."}, back)
+    eff = fdate(f.get("effective_date"), None)
+    if not eff:
+        return send_back(request, f, {"effective_date": "Enter the date the payment was received."}, back)
+    today = date.today()
+    due_before = servicing.amount_due(loan, servicing.statement_due_date(loan, eff))["total"] if loan.status == "active" else None
+    before = {"principal": loan.principal_balance, "next_due": loan.next_due_date, "status": loan.status}
+    dupes = (db.query(Transaction).filter(Transaction.loan_id == loan.id, Transaction.type == "payment",
+                                          Transaction.amount == amt, Transaction.effective_date == eff,
+                                          Transaction.reversed.is_(False)).count())
+    try:
+        t = servicing.post(db, loan, user.email, type="payment", amount=amt, effective_date=eff,
+                           method=f.get("method") or "check", reference=f.get("reference") or "",
+                           memo=f.get("memo") or "", is_payoff=f.get("is_payoff") == "1")
+        split = {"fees": t.late_fee + t.fees, "interest": t.interest, "principal": t.principal, "escrow": t.escrow,
+                 "suspense": t.suspense, "installments": t.installments, "due_date": t.due_date}
+        after = {"principal": loan.principal_balance, "next_due": loan.next_due_date, "status": loan.status}
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        return send_back(request, f, {"amount": f"This payment can't be posted: {e}"}, back)
+    finally:
+        db.rollback()  # nothing is saved until "Post payment"
+    warnings = []
+    if dupes:
+        warnings.append(f"A payment of ${amt:,.2f} dated {eff:%m/%d/%Y} is already posted on this loan. "
+                        "Make sure this isn't the same payment twice.")
+    if eff > today:
+        warnings.append(f"The effective date is in the future ({eff:%m/%d/%Y}).")
+    elif (today - eff).days > 30:
+        warnings.append(f"The effective date is {(today - eff).days} days ago. Later activity will be recalculated.")
+    if due_before is not None and f.get("is_payoff") != "1" and due_before > 0 and amt != due_before:
+        warnings.append(f"The amount due is ${due_before:,.2f}; this payment is "
+                        f"{'more' if amt > due_before else 'less'} by ${abs(amt - due_before):,.2f}.")
+    if split["suspense"] > 0:
+        warnings.append(f"${split['suspense']:,.2f} can't be applied yet and will be held as unapplied funds.")
+    fields = {k: v for k, v in f.items() if k in ("amount", "effective_date", "method", "reference", "memo",
+                                                   "is_payoff", "send_receipt")}
+    return render(request, "loans/payment_preview.html", loan=loan, amt=amt, eff=eff, split=split, before=before,
+                  after=after, warnings=warnings, fields=fields, method=f.get("method") or "check",
+                  is_payoff=f.get("is_payoff") == "1")
+
+
+@router.post("/{loan_id}/payment/edit")
+async def edit_payment(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    """Back from the preview to the payment form, with everything still filled in."""
+    f = await request.form()
+    return send_back(request, f, {}, f"/loans/{loan_id}")
 
 
 @router.post("/{loan_id}/payment")
@@ -273,7 +375,7 @@ async def post_payment(request: Request, loan_id: int, db=Depends(get_db), user=
     try:
         amt = fdec(f.get("amount"))
         if amt <= 0:
-            raise ValueError("Amount must be positive")
+            raise ValueError("Amount must be positive.")
         t = servicing.post(db, loan, user.email, type="payment", amount=money(amt),
                            effective_date=fdate(f.get("effective_date"), date.today()),
                            method=f.get("method") or "check", reference=f.get("reference") or "",
@@ -290,7 +392,7 @@ async def post_payment(request: Request, loan_id: int, db=Depends(get_db), user=
         flash(request, msg)
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Payment failed: {e}", "err")
+        flash(request, f"The payment wasn't posted: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=ledger")
 
 
@@ -301,16 +403,16 @@ async def post_txn(request: Request, loan_id: int, db=Depends(get_db), user=Depe
     typ = f.get("type")
     try:
         if typ not in ("fee", "waiver", "draw", "escrow_disbursement", "adjustment", "suspense_refund", "late_fee"):
-            raise ValueError("Unknown transaction type")
+            raise ValueError("Unknown transaction type.")
         kw = dict(type=typ, effective_date=fdate(f.get("effective_date"), date.today()), memo=f.get("memo") or "",
                   reference=f.get("reference") or "", amount=money(fdec(f.get("amount"))))
         if typ in ("fee", "draw", "escrow_disbursement", "suspense_refund", "late_fee") and kw["amount"] <= 0:
-            raise ValueError("Amount must be positive")
+            raise ValueError("Amount must be positive.")
         if typ == "waiver":
             kw["late_fee"] = money(fdec(f.get("waive_late")))
             kw["fees"] = money(fdec(f.get("waive_fees")))
             if kw["late_fee"] < 0 or kw["fees"] < 0 or (kw["late_fee"] + kw["fees"]) <= 0:
-                raise ValueError("Enter a positive amount to waive")
+                raise ValueError("Enter a positive amount to waive.")
             kw["amount"] = kw["late_fee"] + kw["fees"]
         if typ == "adjustment":
             for k in ("principal", "interest", "escrow", "suspense", "late_fee", "fees"):
@@ -320,10 +422,10 @@ async def post_txn(request: Request, loan_id: int, db=Depends(get_db), user=Depe
         t = servicing.post(db, loan, user.email, **kw)
         audit(db, user.email, f"txn.{typ}", "loan", loan.id, f"#{t.id} {kw['amount']}")
         db.commit()
-        flash(request, f"{typ.replace('_', ' ').title()} recorded")
+        flash(request, f"{typ.replace('_', ' ').title()} recorded.")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Failed: {e}", "err")
+        flash(request, f"That wasn't recorded: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=ledger")
 
 
@@ -333,7 +435,7 @@ async def reverse_txn(request: Request, loan_id: int, txn_id: int, db=Depends(ge
     f = await request.form()
     t = db.get(Transaction, txn_id)
     if not t or t.loan_id != loan.id or t.reversed or t.type == "reversal":
-        flash(request, "Cannot reverse that transaction", "err")
+        flash(request, "Cannot reverse that transaction.", "err")
         return redirect(f"/loans/{loan_id}?tab=ledger")
     servicing.reverse(db, loan, t, user.email, f.get("reason") or "reversed")
     if f.get("nsf_fee"):
@@ -343,7 +445,7 @@ async def reverse_txn(request: Request, loan_id: int, txn_id: int, db=Depends(ge
                            memo="Returned payment fee")
     audit(db, user.email, "txn.reverse", "transaction", t.id, f.get("reason"))
     db.commit()
-    flash(request, f"Transaction #{t.id} reversed")
+    flash(request, f"Transaction #{t.id} reversed.")
     return redirect(f"/loans/{loan_id}?tab=ledger")
 
 
@@ -352,7 +454,7 @@ def run_late_fees(request: Request, loan_id: int, db=Depends(get_db), user=Depen
     loan = _loan(db, loan_id)
     fees = servicing.assess_late_fees(db, loan, date.today(), user.email)
     db.commit()
-    flash(request, f"{len(fees)} late charge(s) assessed")
+    flash(request, f"{len(fees)} late charge{'s' if len(fees) != 1 else ''} assessed.")
     return redirect(f"/loans/{loan_id}?tab=ledger")
 
 
@@ -433,7 +535,7 @@ async def disburse_escrow(request: Request, loan_id: int, item_id: int, db=Depen
     f = await request.form()
     amt = money(fdec(f.get("amount"))) if f.get("amount") else it.amount
     if amt <= 0:
-        flash(request, "Disbursement amount must be positive", "err")
+        flash(request, "Disbursement amount must be positive.", "err")
         return redirect(f"/loans/{loan_id}?tab=escrow")
     d = fdate(f.get("effective_date"), date.today())
     servicing.post(db, loan, user.email, type="escrow_disbursement", amount=amt, effective_date=d,
@@ -455,10 +557,10 @@ async def add_ach(request: Request, loan_id: int, db=Depends(get_db), user=Depen
     routing = (f.get("routing") or "").strip()
     acct = (f.get("account") or "").strip().replace(" ", "")
     if not nacha.valid_routing(routing):
-        flash(request, "Routing number failed the ABA checksum", "err")
+        flash(request, "Routing number failed the ABA checksum.", "err")
         return redirect(f"/loans/{loan_id}?tab=ach")
     if not acct.isalnum() or not 4 <= len(acct) <= 17:
-        flash(request, "Account number must be 4–17 letters/digits", "err")
+        flash(request, "Account number must be 4–17 letters/digits.", "err")
         return redirect(f"/loans/{loan_id}?tab=ach")
     atype = f.get("account_type") if f.get("account_type") in ("checking", "savings") else "checking"
     sec = f.get("sec_code") if f.get("sec_code") in ("PPD", "CCD", "WEB") else "PPD"
@@ -471,7 +573,7 @@ async def add_ach(request: Request, loan_id: int, db=Depends(get_db), user=Depen
     db.add(a)
     audit(db, user.email, "ach.auth_add", "loan", loan.id, f"{routing} ****{acct[-4:]}")
     db.commit()
-    flash(request, "ACH authorization saved")
+    flash(request, "ACH authorization saved.")
     return redirect(f"/loans/{loan_id}?tab=ach")
 
 
@@ -516,12 +618,12 @@ async def add_participation(request: Request, loan_id: int, db=Depends(get_db), 
         inv_id = fint(f.get("investor_id"))
         rate = fpct(f.get("lender_rate")) if f.get("lender_rate") else None
         if any(p.investor_id == inv_id for p in loan.participations):
-            raise ValueError("That investor already participates — use funding or transfer instead")
+            raise ValueError("That investor already participates — use funding or transfer instead.")
         if f.get("mode") == "pct":
             pct = fpct(f.get("amount"))
             total = sum((p.pct or 0 for p in loan.participations), Decimal(0)) + pct
             if pct <= 0 or total > 1:
-                raise ValueError("Percentage must be > 0 and the total cannot exceed 100%")
+                raise ValueError("Percentage must be > 0 and the total cannot exceed 100%.")
             db.add(Participation(loan_id=loan.id, investor_id=inv_id, pct=pct, lender_rate=rate))
             db.flush()
             db.refresh(loan)
@@ -531,7 +633,7 @@ async def add_participation(request: Request, loan_id: int, db=Depends(get_db), 
             funded = sum((p.balance for p in loan.participations), Decimal(0))
             if amt <= 0 or funded + amt > loan.principal_balance:
                 raise ValueError(f"Dollar amount must be > 0 and total funding cannot exceed the "
-                                 f"${loan.principal_balance:,.2f} principal balance")
+                                 f"${loan.principal_balance:,.2f} principal balance.")
             draws.add_funding(db, loan, inv_id, amt, fdate(f.get("effective_date"), date.today()), user.email,
                               kind="fund", memo=f.get("memo") or "Buy-in", lender_rate=rate)
         db.flush()
@@ -543,7 +645,7 @@ async def add_participation(request: Request, loan_id: int, db=Depends(get_db), 
         flash(request, "Participation added. It applies to payments posted from now on.")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Could not add participation: {e}", "err")
+        flash(request, f"The participation wasn't added: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=investors")
 
 
@@ -555,10 +657,10 @@ async def transfer_participation(request: Request, loan_id: int, db=Depends(get_
         draws.transfer(db, loan, fint(f.get("from_id")), fint(f.get("to_id")), fdec(f.get("amount")),
                        fdate(f.get("effective_date"), date.today()), user.email, f.get("memo") or "")
         db.commit()
-        flash(request, "Transfer recorded")
+        flash(request, "Transfer recorded.")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Transfer failed: {e}", "err")
+        flash(request, f"The transfer wasn't recorded: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=investors")
 
 
@@ -575,7 +677,7 @@ async def participation_funding(request: Request, loan_id: int, pid: int, db=Dep
         if f.get("direction") == "return":
             amt = -amt
         if p.balance + amt < 0:
-            raise ValueError("Cannot return more than the investor's funded balance")
+            raise ValueError("Cannot return more than the investor's funded balance.")
         if f.get("lender_rate"):
             p.lender_rate = fpct(f.get("lender_rate"))
         eff = fdate(f.get("effective_date"), date.today())
@@ -593,7 +695,7 @@ async def participation_funding(request: Request, loan_id: int, pid: int, db=Dep
         flash(request, msg)
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Failed: {e}", "err")
+        flash(request, f"The participation wasn't changed: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=investors")
 
 
@@ -606,7 +708,7 @@ def del_participation(request: Request, loan_id: int, pid: int, db=Depends(get_d
             Distribution.loan_id == loan_id, Distribution.investor_id == p.investor_id
         ).first()
         if has_dists:
-            flash(request, "Cannot remove a participation with distribution history — return capital or transfer instead", "err")
+            flash(request, "Cannot remove a participation with distribution history — return capital or transfer instead.", "err")
             return redirect(f"/loans/{loan_id}?tab=investors")
         loan = p.loan
         db.delete(p)
@@ -635,7 +737,7 @@ async def make_statement(request: Request, loan_id: int, db=Depends(get_db), use
         flash(request, msg)
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Statement failed: {e}", "err")
+        flash(request, f"The statement wasn't created: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=statements")
 
 
@@ -687,7 +789,7 @@ async def add_budget(request: Request, loan_id: int, db=Depends(get_db), user=De
         db.commit()
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Failed: {e}", "err")
+        flash(request, f"The budget line wasn't added: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=draws")
 
 
@@ -697,7 +799,7 @@ def del_budget(request: Request, loan_id: int, line_id: int, db=Depends(get_db),
     line = db.get(BudgetLine, line_id)
     if line and line.loan_id == loan_id:
         if line.allocations:
-            flash(request, "This line has draws against it and cannot be deleted", "err")
+            flash(request, "This line has draws against it and cannot be deleted.", "err")
         else:
             db.delete(line)
             db.commit()
@@ -715,10 +817,10 @@ async def request_draw(request: Request, loan_id: int, db=Depends(get_db), user=
                                    user.email, inspection_date=fdate(f.get("inspection_date")),
                                    inspector=f.get("inspector") or "", pct_complete=pct, fee=fdec(f.get("fee")))
         db.commit()
-        flash(request, f"Draw #{req.number} for ${req.amount:,.2f} requested")
+        flash(request, f"Draw #{req.number} for ${req.amount:,.2f} requested.")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Draw request failed: {e}", "err")
+        flash(request, f"The draw request wasn't created: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=draws")
 
 
@@ -730,7 +832,7 @@ async def decide_draw(request: Request, loan_id: int, rid: int, db=Depends(get_d
     action = f.get("action")
     try:
         if not req or req.loan_id != loan.id:
-            raise ValueError("Draw not found")
+            raise ValueError("Draw not found.")
         if action == "approve" and req.status == "requested":
             req.status, req.decided_by = "approved", user.email
         elif action == "reject" and req.status in ("requested", "approved"):
@@ -740,13 +842,13 @@ async def decide_draw(request: Request, loan_id: int, rid: int, db=Depends(get_d
                        funding=f.get("funding") or "prorata", investor_id=fint(f.get("investor_id")) or None,
                        fee=req.fee, request=req)
         else:
-            raise ValueError(f"Cannot {action} a {req.status} draw")
+            raise ValueError(f"Cannot {action} a {req.status} draw.")
         audit(db, user.email, f"draw.{action}", "loan", loan.id, f"#{req.number}")
         db.commit()
         flash(request, f"Draw #{req.number} {dict(approve='approved', reject='rejected', fund='funded')[action]}")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Failed: {e}", "err")
+        flash(request, f"The draw wasn't updated: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=draws")
 
 
@@ -759,10 +861,10 @@ async def direct_draw(request: Request, loan_id: int, db=Depends(get_db), user=D
                    funding=f.get("funding") or "prorata", investor_id=fint(f.get("investor_id")) or None,
                    memo=f.get("memo") or "", fee=fdec(f.get("fee")))
         db.commit()
-        flash(request, "Draw funded")
+        flash(request, "Draw funded.")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Draw failed: {e}", "err")
+        flash(request, f"The draw wasn't funded: {e}", "err")
     return redirect(f"/loans/{loan_id}?tab=draws")
 
 
@@ -812,7 +914,7 @@ async def add_policy(request: Request, loan_id: int, db=Depends(get_db), user=De
         db.add(pol)
     audit(db, user.email, "insurance.save", "loan", loan.id, pol.policy_number)
     db.commit()
-    flash(request, "Policy saved")
+    flash(request, "Policy saved.")
     return redirect(f"/loans/{loan_id}?tab=collateral")
 
 
@@ -842,10 +944,10 @@ async def upload_docs(request: Request, loan_id: int, db=Depends(get_db), user=D
     files = [u for u in f.getlist("files") + f.getlist("file") if getattr(u, "filename", "")]
     back = f"/loans/{loan.id}?tab=documents"
     if not files:
-        flash(request, "Choose one or more files to upload", "err")
+        flash(request, "Choose one or more files to upload.", "err")
         return redirect(back)
     if len(files) > loan_docs.MAX_FILES:
-        flash(request, f"Upload up to {loan_docs.MAX_FILES} files at a time", "err")
+        flash(request, f"Upload up to {loan_docs.MAX_FILES} files at a time.", "err")
         return redirect(back)
     chosen = f.get("category") or "auto"
     auto = chosen not in loan_docs.LABELS
@@ -891,7 +993,9 @@ async def upload_docs(request: Request, loan_id: int, db=Depends(get_db), user=D
         flash(request, f"Uploaded {len(saved)} file{'s' if len(saved) != 1 else ''}{where}"
                        + (f", shared with {shared}" if shared else "") + (f" — {note}" if note else ""))
     if too_big:
-        flash(request, f"Skipped (over {loan_docs.MAX_BYTES // 1024 // 1024} MB): {', '.join(too_big)}", "err")
+        flash(request, f"{len(too_big)} file{'s were' if len(too_big) != 1 else ' was'} skipped because "
+                       f"{'they are' if len(too_big) != 1 else 'it is'} over {loan_docs.MAX_BYTES // 1024 // 1024} MB.",
+              "err", details=too_big)
     return redirect(back)
 
 

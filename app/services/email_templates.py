@@ -100,7 +100,7 @@ SYSTEM: dict[str, dict] = {
     "statement": dict(
         name="Loan statement", audience="borrower", setting="",
         when="With each borrower statement emailed from Statements (PDF attached), and the monthly automatic run.",
-        subject="{{ company_name }} — Loan {{ loan_number }} statement {{ statement_date|d }}",
+        subject="{{ company_name }} — loan {{ loan_number }} statement {{ statement_date|d }}",
         body="Hello {{ first_name }},\n\nYour loan statement for loan {{ loan_number }} dated {{ statement_date|d }} is attached.\n\n"
              "Amount due: {{ amount_due|usd }}\nDue date:   {{ due_date|d }}\nPrincipal balance: {{ principal_balance|usd }}\n\n"
              "{% if portal_link %}You can also view statements and pay online at {{ portal_link }}\n{% endif %}\n" + SIGN,
@@ -191,7 +191,7 @@ SYSTEM: dict[str, dict] = {
              "{% endif %}\n{% endif %}\nIf you did not make this change, call us right away at {{ company_phone }}.\n\n"
              "{{ company_name }}\n",
         fields=[("account_last4", "Last 4 of the account"), ("account_type", "checking / savings"),
-                ("loan_numbers", "Loan number(s)"), ("autopay", "True if automatic payments were set up / stopped"),
+                ("loan_numbers", "Loan numbers"), ("autopay", "True if automatic payments were set up / stopped"),
                 ("draft_day", "Day of month for autopay"), ("removed", "True if the account was removed")],
         sample=dict(account_last4="4421", account_type="checking", loan_numbers="HL-2401", autopay=True, draft_day=1,
                     removed=False)),

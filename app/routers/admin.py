@@ -41,7 +41,7 @@ async def save_company(request: Request, sdb=Depends(get_sysdb), user=Depends(su
     cid = int(f.get("id") or 0)
     name = (f.get("name") or "").strip()
     if not name:
-        flash(request, "Company name is required", "err")
+        flash(request, "Company name is required.", "err")
         return redirect("/admin/companies")
     if cid:
         comp = sdb.get(Company, cid)
@@ -53,14 +53,14 @@ async def save_company(request: Request, sdb=Depends(get_sysdb), user=Depends(su
         if not comp.active and request.session.get("company") == comp.slug:
             request.session.pop("company", None)
         sdb.commit()
-        flash(request, f"{name} saved")
+        flash(request, f"{name} saved.")
         return redirect("/admin/companies")
     comp = create_company(sdb, name)
     if not sdb.query(Membership).filter_by(user_id=user.id, company_id=comp.id).first():
         sdb.add(Membership(user_id=user.id, company_id=comp.id, role="admin"))
     sdb.commit()
     request.session["company"] = comp.slug
-    flash(request, f"Company {name} created — you're now working in it")
+    flash(request, f"Company {name} created — you're now working in it.")
     if f.get("then") == "import":
         return redirect("/settings/import")
     return redirect("/settings")
@@ -80,7 +80,7 @@ async def save_user(request: Request, sdb=Depends(get_sysdb), user=Depends(super
     u = sdb.get(User, uid) if uid else sdb.query(User).filter(User.email == email).first()
     if u is None:
         if not email or not f.get("password"):
-            flash(request, "Email and password are required for a new user", "err")
+            flash(request, "Email and password are required for a new user.", "err")
             return redirect("/admin/users")
         u = User(email=email, password_hash=hash_password(f["password"]))
         sdb.add(u)
@@ -103,7 +103,7 @@ async def save_user(request: Request, sdb=Depends(get_sysdb), user=Depends(super
         elif m:
             sdb.delete(m)
     sdb.commit()
-    flash(request, f"{u.email} saved")
+    flash(request, f"{u.email} saved.")
     return redirect("/admin/users")
 
 

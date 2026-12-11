@@ -3,23 +3,23 @@
 <div class="actions"><a class="btn secondary" href="/notifications">Notifications</a></div></div>
 <div class="tabs">{% for k, label in tabs.items() %}<a href="?tab={{ k }}" class="{{ 'on' if tab == k }}">{{ label }}</a>{% endfor %}</div>
 {% if tab == 'auto' %}
-<p class="small muted">These go out automatically when something happens. Edit the wording here; turn them on or off and set their timing in <a href="/settings">Settings</a>. If an edited template ever has an error, the built-in wording is sent instead.</p>
+<p class="small muted">These go out automatically when something happens. Edit the wording here; turn them on or off and set their timing in <a href="/settings?section=automation">Settings → Automation &amp; portals</a>. If an edited template ever has an error, the built-in wording is sent instead.</p>
 {% for aud in ('borrower', 'investor') %}<h2>To {{ aud }}s</h2>
-<div class="tablewrap"><table><tr><th style="width:24%">Email</th><th>Sent when</th><th>Subject</th><th>Status</th><th></th></tr>
+<div class="tablewrap"><table><tr><th style="width:24%">Email</th><th>Sent when</th><th>Subject</th><th>Status</th><th><span class="sr">Actions</span></th></tr>
 {% for r in auto if r.t.audience == aud %}<tr><td><b><a href="/notifications/templates/auto/{{ r.t.key }}">{{ r.t.name }}</a></b></td>
 <td class="small">{{ r.d.when }}{% if r.t.key == 'deposit_notice' %} <span class="muted">(now: {{ {'upload': 'when the file is marked uploaded', 'generate': 'when the file is generated', 'manual': 'only when you click Send'}[deposit_when or 'upload'] }})</span>{% endif %}</td>
 <td class="small"><code>{{ r.t.subject }}</code></td>
-<td style="white-space:nowrap">{% if r.off %}<span class="badge">off in Settings</span>{% else %}<span class="badge ok">on</span>{% endif %} {% if r.customized %}<span class="badge blue">edited</span>{% endif %}</td>
+<td style="white-space:nowrap">{% if r.off %}<span class="badge">Off in Settings</span>{% else %}<span class="badge ok">On</span>{% endif %} {% if r.customized %}<span class="badge blue">Edited</span>{% endif %}</td>
 <td><a class="btn secondary sm" href="/notifications/templates/auto/{{ r.t.key }}">Edit</a></td></tr>{% endfor %}</table></div>{% endfor %}
 {% else %}
 <div class="head" style="margin-top:8px"><p class="small muted" style="margin:0">Reusable messages for anything — announcements, reminders, closures, one-off letters. Send one to a single person, a filtered group, or everyone.</p>
 <div class="actions"><a class="btn" href="/notifications/templates/custom/new?audience=borrower">New borrower template</a><a class="btn" href="/notifications/templates/custom/new?audience=investor">New investor template</a></div></div>
 {% for aud in ('borrower', 'investor') %}<h2>For {{ aud }}s</h2>
-<div class="tablewrap"><table><tr><th style="width:28%">Name</th><th>Subject</th><th>Last edited</th><th></th></tr>
+<div class="tablewrap"><table><tr><th style="width:28%">Name</th><th>Subject</th><th>Last edited</th><th><span class="sr">Actions</span></th></tr>
 {% for x in custom if x.audience == aud %}<tr><td><b><a href="/notifications/templates/custom/{{ x.id }}">{{ x.name }}</a></b></td><td class="small"><code>{{ x.subject }}</code></td><td class="small">{{ x.updated_at|d }}</td>
 <td class="actions" style="white-space:nowrap"><a class="btn sm" href="/notifications/new?audience={{ aud }}&template={{ x.id }}">Send…</a><a class="btn secondary sm" href="/notifications/templates/custom/{{ x.id }}">Edit</a>
 <form method="post" action="/notifications/templates/custom/{{ x.id }}/copy" class="inline"><button class="btn secondary sm">Copy</button></form>
-<form method="post" action="/notifications/templates/custom/{{ x.id }}/delete" class="inline" onsubmit='return confirm({{ ("Delete the template " ~ x.name ~ "?")|tojson }})'><button class="btn danger sm">Delete</button></form></td></tr>
+<form method="post" action="/notifications/templates/custom/{{ x.id }}/delete" class="inline" data-confirm="Delete the template “{{ x.name }}”? This can't be undone." data-confirm-ok="Delete template" data-danger><button class="btn danger sm">Delete</button></form></td></tr>
 {% else %}<tr><td colspan="4" class="muted">No {{ aud }} templates yet.</td></tr>{% endfor %}</table></div>{% endfor %}
 {% endif %}
 {% endblock %}

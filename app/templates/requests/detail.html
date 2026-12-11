@@ -4,7 +4,7 @@
 <span class="badge {{ 'warn' if r.status == 'new' else 'blue' if r.status == 'in_progress' else 'ok' if r.status == 'completed' else '' }}">{{ statuses[r.status] }}</span>{% if r.handled_by %} · {{ r.handled_by }} {{ r.handled_at|d('%m/%d/%Y') }}{% endif %}</div></div>
 <a class="btn secondary" href="/requests">All requests</a></div>
 <div class="grid g2"><div>
-<div class="card"><h3 style="margin-top:0">What was asked</h3><table class="info">
+<div class="card"><h2 class="h3" style="margin-top:0">What was asked</h2><table class="info">
 {% if r.borrower %}<tr><td>Borrower</td><td><a href="/borrowers/{{ r.borrower_id }}">{{ r.borrower.name }}</a> · {{ r.borrower.email or 'no email' }} · {{ r.borrower.phone }}</td></tr>{% endif %}
 {% if r.investor %}<tr><td>Investor</td><td><a href="/investors/{{ r.investor_id }}">{{ r.investor.name }}</a> · {{ r.investor.email or 'no email' }} · {{ r.investor.phone }}</td></tr>{% endif %}
 <tr><td>Loan</td><td>{% if r.loan %}<a href="/loans/{{ r.loan_id }}">{{ r.loan.loan_number }}</a> {{ r.loan.collateral }}{% else %}All positions{% endif %}</td></tr>
@@ -16,14 +16,14 @@
 {% if r.result_amount is not none %}<tr><td>Result</td><td><b>{{ r.result_amount|usd }}</b> {{ 'payoff quoted' if r.kind == 'payoff' else 'returned' }}{% if r.document_path %} · <a href="/requests/{{ r.id }}/document" target="_blank">payoff letter PDF</a>{% endif %}</td></tr>{% endif %}
 {% if r.response %}<tr><td>{{ 'Decline reason' if r.status == 'declined' else 'Message sent' }}</td><td style="white-space:pre-wrap">{{ r.response }}</td></tr>{% endif %}
 </table></div>
-<div class="card"><form method="post" action="/requests/{{ r.id }}/update"><label>Staff notes (not shown to the {{ 'borrower' if r.borrower else 'investor' }})</label><textarea name="staff_notes" style="min-height:70px">{{ r.staff_notes }}</textarea>
+<div class="card"><form method="post" action="/requests/{{ r.id }}/update"><label for="staff_notes">Staff notes (not shown to the {{ 'borrower' if r.borrower else 'investor' }})</label><textarea id="staff_notes" name="staff_notes" style="min-height:70px">{{ r.staff_notes }}</textarea>
 <div class="actions" style="margin-top:8px"><button class="btn secondary sm" name="action" value="note">Save notes</button>
 {% if r.status == 'new' %}<button class="btn secondary sm" name="action" value="in_progress">Mark in progress</button>{% endif %}
-{% if r.is_open %}<button class="btn secondary sm" name="action" value="complete" onclick="return confirm('Close this request without sending anything from LoanServ?')">Mark done (handled elsewhere)</button>{% else %}<button class="btn secondary sm" name="action" value="reopen">Reopen</button>{% endif %}</div>
+{% if r.is_open %}<button class="btn secondary sm" name="action" value="complete" data-confirm="Close this request without sending anything from LoanServ?" data-confirm-ok="Close request">Mark done (handled elsewhere)</button>{% else %}<button class="btn secondary sm" name="action" value="reopen">Reopen</button>{% endif %}</div>
 {% if r.is_open %}<details style="margin-top:10px"><summary class="small" style="cursor:pointer">Decline…</summary><textarea name="reason" placeholder="Reason — this is emailed to the {{ 'borrower' if r.borrower else 'investor' }}" style="margin-top:6px"></textarea><button class="btn danger sm" name="action" value="decline" style="margin-top:6px">Decline and notify</button></details>{% endif %}
 </form></div></div>
 <div>
-{% if r.kind == 'payoff' and r.loan %}<div class="card"><h3 style="margin-top:0">Payoff statement</h3>
+{% if r.kind == 'payoff' and r.loan %}<div class="card"><h2 class="h3" style="margin-top:0">Payoff statement</h2>
 <form method="get" class="row tight" style="align-items:flex-end"><div class="field" style="margin:0"><label>Good through</label><input type="date" name="on" value="{{ good }}"></div><button class="btn secondary sm">Recalculate</button></form>
 <table class="info" style="margin-top:10px">{% for k, label in [('principal','Principal'),('interest','Interest'),('late_fees','Late charges'),('fees','Other fees'),('prepayment_penalty','Prepayment premium'),('escrow_credit','Less escrow'),('suspense_credit','Less unapplied funds')] %}{% if q['items'][k] %}<tr><td>{{ label }}</td><td class="n">{{ q['items'][k]|usd }}</td></tr>{% endif %}{% endfor %}
 {% for c in pc.charges %}<tr><td>{{ c.description }}</td><td class="n">{{ c.amount|usd }}</td></tr>{% endfor %}
@@ -33,18 +33,18 @@
 <details style="margin:6px 0 10px"><summary class="small" style="cursor:pointer">Add a charge just for this payoff (attorney fee, wire fee…)</summary>
 {% for n in range(1, 4) %}<div class="row" style="margin-top:4px"><div class="field"><input name="x_desc{{ n }}" placeholder="Description"></div><div class="field" style="max-width:140px"><input name="x_amt{{ n }}" placeholder="$"></div></div>{% endfor %}
 <div class="small muted">Standard charges for every payoff are set in Settings → Payoff statements.</div></details>
-<label>Message to include in the email (optional)</label><textarea name="message" style="min-height:60px"></textarea>
+<label for="req_message">Message to include in the email (optional)</label><textarea id="req_message" name="message" style="min-height:60px"></textarea>
 {% if r.contact_email %}<label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="send_contact" value="1" checked> Also send to {{ r.contact_name or r.contact_email }} ({{ r.contact_email }})</label>{% endif %}
-<div style="margin-top:8px"><button class="btn" onclick="return confirm('Email the payoff statement for {{ good|d }}?')">Send payoff statement</button></div></form>{% endif %}</div>{% endif %}
-{% if r.kind == 'capital_return' %}<div class="card"><h3 style="margin-top:0">Return the funds</h3>
+<div style="margin-top:8px"><button class="btn" data-confirm="Email the payoff statement, good through {{ good|d }}, to the borrower?" data-confirm-ok="Send statement">Send payoff statement</button></div></form>{% endif %}</div>{% endif %}
+{% if r.kind == 'capital_return' %}<div class="card"><h2 class="h3" style="margin-top:0">Return the funds</h2>
 {% if r.is_open %}{% if positions %}<form method="post" action="/requests/{{ r.id }}/return">
 <div class="tablewrap"><table><tr><th>Loan</th><th class="n">Funded</th><th class="n">Return</th></tr>
-{% for p in positions %}<tr><td><a href="/loans/{{ p.loan_id }}?tab=investors">{{ p.loan.loan_number }}</a> <span class="small muted">{{ p.loan.collateral }}</span>{% if p.is_locked(today) %} <span class="badge warn" title="Not pre-filled. You can still return these funds early.">locked until {{ p.locked_until|d }}</span>{% endif %}</td><td class="n">{{ p.balance|usd }}</td><td class="n"><input name="amt_{{ p.id }}" value="{{ '%.2f'|format(suggest.get(p.id, 0)) if suggest.get(p.id) else '' }}" style="width:130px;text-align:right"></td></tr>{% endfor %}</table></div>
+{% for p in positions %}<tr><td><a href="/loans/{{ p.loan_id }}?tab=investors">{{ p.loan.loan_number }}</a> <span class="small muted">{{ p.loan.collateral }}</span>{% if p.is_locked(today) %} <span class="badge warn" title="Not pre-filled. You can still return these funds early.">Locked until {{ p.locked_until|d }}</span>{% endif %}</td><td class="n">{{ p.balance|usd }}</td><td class="n"><input name="amt_{{ p.id }}" value="{{ '%.2f'|format(suggest.get(p.id, 0)) if suggest.get(p.id) else '' }}" style="width:130px;text-align:right"></td></tr>{% endfor %}</table></div>
 <div class="row"><div class="field"><label>Pay by</label><select name="pay_by"><option value="ach" {{ 'selected' if r.method == 'ach' }}>ACH — next credit file{{ '' if r.investor.account_last4 else ' (no bank!)' }}</option><option value="check" {{ 'selected' if r.method == 'check' }}>Check</option><option value="wire" {{ 'selected' if r.method == 'wire' }}>Wire</option><option value="record">Record only</option></select></div>
 <div class="field"><label>Effective date</label><input type="date" name="eff" value="{{ eff }}"></div><div class="field"><label>Check # / wire ref</label><input name="reference"></div></div>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="notify" value="1" checked> Email the investor a payment notice (ACH: a deposit notice goes out with the credit file)</label>
 <p class="small muted">Each position is reduced by the amount entered and the investor's share of future payments drops with it.</p>
-<button class="btn" onclick="return confirm('Return these funds to {{ r.investor.name }}?')">Return funds</button></form>
+<button class="btn" data-confirm="Return these funds to {{ r.investor.name }}?" data-confirm-ok="Return funds">Return funds</button></form>
 {% else %}<p class="muted">{{ r.investor.name }} has no funded positions{% if r.loan %} in {{ r.loan.loan_number }}{% endif %} left to return.</p>{% endif %}
 {% else %}<p class="muted">This request is closed.</p>{% endif %}</div>{% endif %}
 </div></div>

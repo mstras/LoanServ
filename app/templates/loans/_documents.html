@@ -51,7 +51,7 @@
 <label><input type="checkbox" name="share_investors" value="1" {{ 'checked' if d.share_investors }}> Investors in this loan</label>
 <label class="notifybox" hidden><input type="checkbox" name="notify" value="1" checked> Email anyone newly shared with</label></fieldset>
 <button class="btn sm">Save</button></form>
-<form method="post" action="/loans/documents/{{ d.id }}/delete" data-msg="Delete {{ d.file_name }}? The file is removed and this can't be undone." onsubmit="return confirm(this.dataset.msg)" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><button class="btn secondary sm danger">Delete document</button></form>
+<form method="post" action="/loans/documents/{{ d.id }}/delete" data-confirm="Delete {{ d.file_name }}? The file is removed, and this can't be undone." data-confirm-ok="Delete document" data-danger style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><button class="btn secondary sm danger">Delete document</button></form>
 </div></details>{% endif %}
 </div></div>
 {% else %}

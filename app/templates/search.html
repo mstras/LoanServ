@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}Search{% endblock %}{% block content %}
+<h1>Search</h1>
+<form method="get" action="/search" class="row" role="search" style="max-width:640px;margin:8px 0 18px"><input name="q" value="{{ q }}" placeholder="Loan number, name, email, phone or address" aria-label="Search" autofocus><div style="flex:0 0 auto"><button class="btn">Search</button></div></form>
+{% if q %}{% set total = loans|length + borrowers|length + investors|length %}
+{% if not total %}<p class="muted">Nothing matches “{{ q }}”. Try part of a name, a loan number, or a street or ZIP.</p>{% endif %}
+{% if loans %}<h2>Loans</h2><div class="tablewrap cardwrap"><table class="cards"><tr><th>Loan</th><th>Borrower</th><th>Property</th><th>Status</th><th class="n">Principal</th></tr>
+{% for l in loans %}{% set pr = (l.properties|selectattr('primary')|first) or (l.properties|first) %}<tr><td class="cardhead" data-label="Loan"><a href="/loans/{{ l.id }}">{{ l.loan_number }}</a></td><td data-label="Borrower">{{ l.borrower.name }}</td><td class="small" data-label="Property">{{ pr.address if pr else l.collateral }}</td><td data-label="Status">{{ l.status.replace('_', ' ')|capitalize }}</td><td class="n" data-label="Principal">{{ l.principal_balance|usd }}</td></tr>{% endfor %}
+</table></div>{% if more.loans %}<p class="small muted">Showing the first 25 loans. <a href="/loans?status=all&amp;q={{ q|urlencode }}">See all matching loans</a>.</p>{% endif %}{% endif %}
+{% if borrowers %}<h2>Borrowers</h2><div class="tablewrap cardwrap"><table class="cards"><tr><th>Name</th><th>Email</th><th>Phone</th><th>Loans</th></tr>
+{% for b in borrowers %}<tr><td class="cardhead" data-label="Name"><a href="/borrowers/{{ b.id }}">{{ b.name }}</a></td><td data-label="Email">{{ b.email }}</td><td data-label="Phone">{{ b.phone or b.mobile_phone }}</td><td data-label="Loans">{% for l in b.loans %}<a href="/loans/{{ l.id }}">{{ l.loan_number }}</a> {% endfor %}</td></tr>{% endfor %}
+</table></div>{% if more.borrowers %}<p class="small muted">Showing the first 25 borrowers. <a href="/borrowers?q={{ q|urlencode }}">See all matching borrowers</a>.</p>{% endif %}{% endif %}
+{% if investors %}<h2>Investors</h2><div class="tablewrap cardwrap"><table class="cards"><tr><th>Name</th><th>Email</th></tr>
+{% for i in investors %}<tr><td class="cardhead" data-label="Name"><a href="/investors/{{ i.id }}">{{ i.name }}</a></td><td data-label="Email">{{ i.email }}</td></tr>{% endfor %}
+</table></div>{% if more.investors %}<p class="small muted">Showing the first 25 investors. <a href="/investors?q={{ q|urlencode }}">See all matching investors</a>.</p>{% endif %}{% endif %}
+{% endif %}
+{% endblock %}

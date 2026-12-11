@@ -5,13 +5,13 @@
 <div class="field" style="flex:0"><button class="btn secondary">Refresh</button></div></form>
 <form method="post" action="/ach/debit"><input type="hidden" name="eff" value="{{ eff }}">
 <h2>Recurring drafts</h2>
-<div class="tablewrap"><table><tr><th></th><th>Loan</th><th>Borrower</th><th>Account</th><th>SEC</th><th>Next due</th><th class="n">Amount</th><th></th></tr>
+<div class="tablewrap"><table><tr><th><span class="sr">Actions</span></th><th>Loan</th><th>Borrower</th><th>Account</th><th>SEC</th><th>Next due</th><th class="n">Amount</th><th><span class="sr">Actions</span></th></tr>
 {% for r in preview %}<tr><td><input type="checkbox" name="sel_{{ r.auth.id }}" value="1" {{ 'checked' if r.selected }}></td><td><a href="/loans/{{ r.loan.id }}">{{ r.loan.loan_number }}</a></td><td>{{ r.loan.borrower.name }}</td>
 <td>{{ r.auth.account_type }} ••••{{ r.auth.account_last4 }}</td><td>{{ r.auth.sec_code }}</td><td>{{ r.loan.next_due_date|d }}</td><td class="n"><input name="amt_{{ r.auth.id }}" value="{{ r.amount }}" style="width:110px;text-align:right"></td>
-<td>{% if r.duplicate %}<span class="badge warn">already drafted this month</span>{% elif r.amount <= 0 %}<span class="badge">nothing due</span>{% endif %}</td></tr>
+<td>{% if r.duplicate %}<span class="badge warn">Already drafted this month</span>{% elif r.amount <= 0 %}<span class="badge">Nothing due</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="8" class="muted">No recurring authorizations draft on day {{ eff.day }}.</td></tr>{% endfor %}</table></div>
 <h2>Queued one-time payments (borrower portal)</h2>
-<div class="tablewrap"><table><tr><th></th><th>Loan</th><th>Account</th><th>Requested for</th><th>Submitted</th><th class="n">Amount</th><th></th></tr>
+<div class="tablewrap"><table><tr><th><span class="sr">Actions</span></th><th>Loan</th><th>Account</th><th>Requested for</th><th>Submitted</th><th class="n">Amount</th><th><span class="sr">Actions</span></th></tr>
 {% for e in queued %}<tr><td><input type="checkbox" name="q_{{ e.id }}" value="1" {{ 'checked' if not e.requested_date or e.requested_date <= eff }}></td><td><a href="/loans/{{ e.loan_id }}">{{ e.loan.loan_number }}</a> {{ e.loan.borrower.name }}</td>
 <td>{{ e.name }} ••••{{ e.account_last4 }} <span class="badge">{{ e.sec_code }}</span></td><td>{{ e.requested_date|d }}</td><td class="small">{{ e.created_at|d('%m/%d %H:%M') }}</td><td class="n">{{ e.amount|usd }}</td>
 <td><button class="btn danger sm" formaction="/ach/entries/{{ e.id }}/cancel" formmethod="post">Cancel</button></td></tr>
@@ -19,7 +19,7 @@
 <button class="btn">Generate NACHA debit file</button></form>
 <h2>Files</h2>
 <div class="tablewrap"><table><tr><th>Created</th><th>Kind</th><th>Effective</th><th class="n">Entries</th><th class="n">Total</th><th>Status</th><th>File</th></tr>
-{% for b in batches %}<tr><td><a href="/ach/batches/{{ b.id }}">{{ b.created_at|d('%m/%d/%Y %H:%M') }}</a></td><td>{{ b.kind }}</td><td>{{ b.effective_date|d }}</td><td class="n">{{ b.entry_count }}</td><td class="n">{{ b.total|usd }}</td>
-<td><span class="badge {{ 'ok' if b.status=='settled' else 'err' if b.status=='void' else 'warn' }}">{{ b.status }}</span></td><td><a href="/ach/batches/{{ b.id }}/download">{{ b.file_name }}</a></td></tr>
+{% for b in batches %}<tr><td><a href="/ach/batches/{{ b.id }}">{{ b.created_at|d('%m/%d/%Y %H:%M') }}</a></td><td>{{ b.kind|label }}</td><td>{{ b.effective_date|d }}</td><td class="n">{{ b.entry_count }}</td><td class="n">{{ b.total|usd }}</td>
+<td><span class="badge {{ 'ok' if b.status=='settled' else 'err' if b.status=='void' else 'warn' }}">{{ b.status|label }}</span></td><td><a href="/ach/batches/{{ b.id }}/download">{{ b.file_name }}</a></td></tr>
 {% else %}<tr><td colspan="7" class="muted">No files yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}

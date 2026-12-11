@@ -91,6 +91,16 @@ def guess(p):
             p.party_type, p.entity_name = "entity", p.name
 
 
+PROBLEM_FIELDS = {"Enter the entity's legal name": "entity_name", "Enter a first and last name": "last_name",
+                  "That email address doesn't look right": "email", "ZIP should be 5 digits or ZIP+4": "zip",
+                  "Choose a state from the list": "state"}
+
+
+def problem_fields(problems: list[str], prefix: str = "") -> dict:
+    """Problems from apply_form, keyed by the form field they belong to."""
+    return {prefix + PROBLEM_FIELDS.get(p, ""): p if p.endswith(".") else p + "." for p in problems}
+
+
 def apply_form(p, f) -> list[str]:
     """Copy the name/contact/address fields from a submitted form onto a borrower or investor; returns problems."""
     g = lambda k: (f.get(k) or "").strip()  # noqa: E731

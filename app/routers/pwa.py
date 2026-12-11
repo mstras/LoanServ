@@ -53,7 +53,19 @@ def _manifest(**kw) -> Response:
 @router.get("/manifest.webmanifest")
 def staff_manifest():
     return _manifest(id="/", name="LoanServ", short_name="LoanServ", start_url="/", scope="/",
-                     description="Loan servicing")
+                     description="Loan servicing", shortcuts=SHORTCUTS)
+
+
+_SC_ICON = [{"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]
+# Shown when you press and hold (or right-click) the installed app's icon.
+SHORTCUTS = [
+    {"name": "Search", "short_name": "Search", "url": "/search", "description": "Find a loan, borrower or investor"},
+    {"name": "Loans", "short_name": "Loans", "url": "/loans", "description": "All loans"},
+    {"name": "Requests", "short_name": "Requests", "url": "/requests", "description": "Borrower and investor requests"},
+    {"name": "New loan", "short_name": "New loan", "url": "/loans/new", "description": "Set up a new loan"},
+]
+for _sc in SHORTCUTS:
+    _sc["icons"] = _SC_ICON
 
 
 def _company(slug: str | None) -> Company | None:
@@ -88,7 +100,7 @@ def _portal_manifest(prefix: str, slug: str | None):
 
 SW = """// LoanServ service worker. Pages and data are never stored: only the stylesheet and icons, plus an offline page.
 const CACHE = "loanserv-%(version)s";
-const SHELL = ["/offline", "/static/style.css", "/static/icons/mark.svg", "/static/icons/icon-192.png"];
+const SHELL = ["/offline", "/static/style.css", "/static/app.js", "/static/icons/mark.svg", "/static/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

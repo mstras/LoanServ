@@ -81,20 +81,20 @@ async def pay(request: Request, loan_id: int, db=Depends(get_db), b=Depends(port
     f = await request.form()
     try:
         if loan.status != "active" or loan.frozen:
-            raise ValueError("This loan is not accepting online payments")
+            raise ValueError("This loan is not accepting online payments.")
         amt = money(fdec(f.get("amount")))
         if amt <= 0 or amt > 1_000_000:
-            raise ValueError("Enter a valid amount")
+            raise ValueError("Enter a valid amount.")
         req_date = fdate(f.get("date"), date.today())
         if req_date < date.today() or req_date > date.today() + timedelta(days=60):
-            raise ValueError("Choose a date between today and 60 days out")
+            raise ValueError("Choose a date between today and 60 days out.")
         if f.get("agree") != "1":
-            raise ValueError("You must authorize the debit")
+            raise ValueError("You must authorize the debit.")
         auth_id = int(f.get("auth_id") or 0)
         if auth_id:
             a = db.get(AchAuthorization, auth_id)
             if not a or a.loan_id != loan.id or not a.active:
-                raise ValueError("Bank account not found")
+                raise ValueError("Bank account not found.")
         else:
             routing, acct = bank.clean(f.get("routing"), f.get("account"), f.get("account2"))
             atype = f.get("account_type") or "checking"
@@ -123,13 +123,13 @@ async def pay(request: Request, loan_id: int, db=Depends(get_db), b=Depends(port
 async def change_password(request: Request, db=Depends(get_db), b=Depends(portal_borrower)):
     f = await request.form()
     if not check_password(f.get("current") or "", b.portal_password_hash):
-        flash(request, "Current password is incorrect", "err")
+        flash(request, "Current password is incorrect.", "err")
     elif len(f.get("new") or "") < 10:
-        flash(request, "New password must be at least 10 characters", "err")
+        flash(request, "New password must be at least 10 characters.", "err")
     else:
         b.portal_password_hash = hash_password(f["new"])
         db.commit()
-        flash(request, "Password changed")
+        flash(request, "Password changed.")
     return redirect("/portal")
 
 
@@ -169,7 +169,7 @@ async def add_bank(request: Request, db=Depends(get_db), b=Depends(portal_borrow
         loans = [l for l in loans if l.status == "active" and not l.frozen]
         autopay = f.get("autopay") == "1" and s.get("portal_autopay") == "1"
         if f.get("agree") != "1":
-            raise ValueError("Please check the authorization box")
+            raise ValueError("Please check the authorization box.")
         bank.add_borrower_account(db, b, loans, name=f.get("account_name") or b.name, routing=routing, account=acct,
                                   account_type=f.get("account_type") or "checking", autopay=autopay,
                                   draft_day=int(f.get("draft_day") or 1),
@@ -191,7 +191,7 @@ def remove_bank(request: Request, aid: int, db=Depends(get_db), b=Depends(portal
     bank.remove_borrower_account(db, b, a)
     db.commit()
     flash(request, f"Account ending {a.account_last4} removed from loan {a.loan.loan_number}"
-          + (f". {pending} payment(s) already scheduled from it will still be drafted — call us to cancel them."
+          + (f". {pending} payment{'s' if pending != 1 else ''} already scheduled from it will still be drafted — call us to cancel {'them' if pending != 1 else 'it'}."
              if pending else ""))
     return redirect("/portal#bank")
 
@@ -203,7 +203,7 @@ async def payoff_request(request: Request, db=Depends(get_db), b=Depends(portal_
         loan = _own_loan(db, b, int(f.get("loan_id") or 0))
         good = fdate(f.get("good_through"))
         if not good:
-            raise ValueError("Choose the date you expect to pay off")
+            raise ValueError("Choose the date you expect to pay off.")
         rq.create_payoff(db, b, loan, good, f.get("reason") or "", contact_name=(f.get("contact_name") or "").strip(),
                          contact_email=(f.get("contact_email") or "").strip(),
                          contact_phone=(f.get("contact_phone") or "").strip(), notes=(f.get("notes") or "").strip(),
@@ -225,7 +225,7 @@ def cancel_request(request: Request, rid: int, db=Depends(get_db), b=Depends(por
     try:
         rq.cancel(db, r, f"portal:{b.email}")
         db.commit()
-        flash(request, "Request cancelled")
+        flash(request, "Request canceled.")
     except ValueError as e:
         db.rollback()
         flash(request, str(e), "err")

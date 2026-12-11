@@ -23,7 +23,7 @@ Self-hosted loan servicing for private lenders: payments, monthly daily-balance 
 | **Investor statements** — batch run, saved and emailed PDFs<br>![Investor statements](docs/screenshots/investor-statements.png) | **Investor statement PDF** — opening/closing position, earnings, payouts, activity<br>![Investor statement](docs/screenshots/investor-statement.png) |
 | **Loan list**<br>![Loans](docs/screenshots/loans.png) | **Settings** — logo, company details, automation<br>![Settings](docs/screenshots/settings.png) |
 | **Import from The Mortgage Office** (Settings tab)<br>![TMO import](docs/screenshots/import.png) | **Companies** — separate company files, switch from the sidebar<br>![Companies](docs/screenshots/companies.png) |
-| **Users & access** — one login, a role per company<br>![Users](docs/screenshots/users.png) | **Borrowers** — portal status, bulk invites, names to review<br>![Borrowers](docs/screenshots/borrowers.png) |
+| **Users & access** — one sign-in, a role per company<br>![Users](docs/screenshots/users.png) | **Borrowers** — portal status, bulk invites, names to review<br>![Borrowers](docs/screenshots/borrowers.png) |
 | **Borrower record** — individual or business, contact person, state dropdowns, portal access<br>![Borrower](docs/screenshots/borrower-form.png) | **Portal sign-in** — forgot password, optional emailed sign-in codes<br>![Portal sign-in](docs/screenshots/portal-signin.png) |
 | **Backups** — back up now, schedule, download, upload and restore<br>![Backups](docs/screenshots/backups.png) | **Loan documents** — upload several at once, sorted by type, shared to portals<br>![Loan documents](docs/screenshots/loan-documents.png) |
 
@@ -33,6 +33,7 @@ All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/d
 
 | Area | What it does |
 |---|---|
+| **Everyday use** | Search across loans, borrowers and investors (press <kbd>/</kbd>). Lists page and sort by any column, and show as cards on phones. Payments are previewed before they're posted. Form errors appear next to the field, with your entries kept. Light, dark or automatic theme. Works as an installed app on phones, tablets and desktops, with app shortcuts. |
 | **Loan documents** | A Documents tab on every loan: drag in several files at once, sorted by type (note, deed of trust, title, appraisal, insurance, closing statement, draws and more — detected from the file name or chosen), view PDFs and images in the browser, rename, retype or delete. Share chosen documents with the borrower and/or the loan's investors in their portals (optionally emailing them that it's ready), and save payoff statements straight to the loan. Included in backups. |
 | **Loans** | Board new originations or existing loans mid-life (current balance, next due, interest paid-to, escrow, suspense). Supports amortizing, interest-only and balloon loans; 30/360, Actual/365 and Actual/360 interest; construction/LOC draws; prepayment penalties. |
 | **Payments** | Automatic allocation: installments due (interest → principal → escrow) → late charges → fees. Extra funds go to principal or to suspense, and partial payments go to suspense. Payoffs accrue per-diem interest and apply escrow. Backdated payments and reversals are exact (see *Ledger engine*). |

@@ -111,7 +111,7 @@ def test_balloon_needs_a_longer_amortization(env):
     assert "must be longer than the term" in r.text
     assert _loan(key, slug, lid).payment_type == "pi"
     r = staff.post(f"/loans/{lid}/edit", data=_form(loan, payment_type="nonsense"))
-    assert "Check the payment type" in r.text
+    assert "Choose a payment type." in r.text and "Please fix the highlighted field." in r.text
 
 
 def test_new_term_moves_maturity(env):

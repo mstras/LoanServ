@@ -37,11 +37,11 @@
 </dl></div>
 <h2>Escrow items due (45 days)</h2>
 <div class="tablewrap"><table><tr><th>Due</th><th>Loan</th><th>Payee</th><th class="n">Amount</th></tr>
-{% for i in escrow_due %}<tr><td>{{ i.next_due|d }}</td><td><a href="/loans/{{ i.loan_id }}?tab=escrow">{{ i.loan.loan_number }}</a></td><td>{{ i.kind }} — {{ i.payee }}</td><td class="n">{{ i.amount|usd }}</td></tr>
+{% for i in escrow_due %}<tr><td>{{ i.next_due|d }}</td><td><a href="/loans/{{ i.loan_id }}?tab=escrow">{{ i.loan.loan_number }}</a></td><td>{{ i.kind|label }} — {{ i.payee }}</td><td class="n">{{ i.amount|usd }}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</table></div>
 <h2>Recent payments</h2>
 <div class="tablewrap"><table><tr><th>Date</th><th>Loan</th><th>Method</th><th class="n">Amount</th></tr>
-{% for t in recent %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td><a href="/loans/{{ t.loan_id }}?tab=ledger">{{ t.loan.loan_number }}</a></td><td>{{ t.method }}</td><td class="n">{{ t.amount|usd }}</td></tr>
+{% for t in recent %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td><a href="/loans/{{ t.loan_id }}?tab=ledger">{{ t.loan.loan_number }}</a></td><td>{{ t.method|label }}</td><td class="n">{{ t.amount|usd }}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">No payments yet.</td></tr>{% endfor %}</table></div>
 </div></div>
 {% endblock %}

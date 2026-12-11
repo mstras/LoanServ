@@ -46,11 +46,11 @@ def _alert_staff(db, r: ServiceRequest):
 def create_payoff(db, b, loan: Loan, good_through: date, reason: str, contact_name="", contact_email="",
                   contact_phone="", notes="", ip="") -> ServiceRequest:
     if loan.borrower_id != b.id or loan.status != "active":
-        raise ValueError("That loan isn't active")
+        raise ValueError("That loan isn't active.")
     if good_through < date.today():
-        raise ValueError("Choose a payoff date today or later")
+        raise ValueError("Choose a payoff date today or later.")
     if any(r.is_open for r in db.query(ServiceRequest).filter_by(kind="payoff", loan_id=loan.id)):
-        raise ValueError("A payoff request for this loan is already open — we'll be in touch shortly")
+        raise ValueError("A payoff request for this loan is already open — we'll be in touch shortly.")
     r = ServiceRequest(kind="payoff", borrower_id=b.id, loan_id=loan.id, requested_date=good_through,
                        reason=reason[:100], contact_name=contact_name[:200], contact_email=contact_email.strip()[:200],
                        contact_phone=contact_phone[:50], notes=notes[:2000], submitted_from=ip[:100])
@@ -69,7 +69,7 @@ def complete_payoff(db, r: ServiceRequest, good_through: date, actor: str, send_
                     message: str = "", extra: list[dict] | None = None) -> int:
     """Generate the payoff statement, email it to the borrower (and the closing agent), and close the request."""
     if not r.is_open:
-        raise ValueError("This request is already closed")
+        raise ValueError("This request is already closed.")
     from .documents import payoff_context, payoff_letter_pdf
     loan, b = r.loan, r.borrower
     pctx = payoff_context(db, loan, good_through, extra)
@@ -115,7 +115,7 @@ def create_capital_return(db, inv: Investor, loan: Loan | None, amount: Decimal 
                              f"{locked[0].locked_until:%m/%d/%Y}")
         ps = [p for p in ps if p.loan_id == loan.id]
         if not ps:
-            raise ValueError("You don't have a funded position in that loan")
+            raise ValueError("You don't have a funded position in that loan.")
     if not ps:
         nxt = locked_positions(inv)
         raise ValueError("None of your positions can be requested yet" +
@@ -123,13 +123,13 @@ def create_capital_return(db, inv: Investor, loan: Loan | None, amount: Decimal 
     avail = sum(p.balance for p in ps)
     if amount is not None:
         if amount <= 0:
-            raise ValueError("Enter an amount greater than zero")
+            raise ValueError("Enter an amount greater than zero.")
         if amount > avail:
             raise ValueError(f"That's more than the ${avail:,.2f} available to request"
                              + (" (some positions are still in their lock-up period)" if locked_positions(inv) else ""))
     method = method if method in ("ach", "check", "wire") else "ach"
     if method == "ach" and not (inv.routing and inv.account_enc):
-        raise ValueError("Add a deposit account first, or choose check or wire")
+        raise ValueError("Add a deposit account first, or choose check or wire.")
     r = ServiceRequest(kind="capital_return", investor_id=inv.id, loan_id=loan.id if loan else None, amount=amount,
                        method=method, requested_date=requested_date, notes=notes[:2000], submitted_from=ip[:100])
     db.add(r)
@@ -149,7 +149,7 @@ def complete_capital_return(db, r: ServiceRequest, amounts: dict[int, Decimal], 
                             reference: str = "", notify: bool = True) -> list[str]:
     """Return capital on each participation id -> amount, then close the request."""
     if not r.is_open:
-        raise ValueError("This request is already closed")
+        raise ValueError("This request is already closed.")
     from .capital import return_capital
     msgs, total = [], Decimal("0")
     for pid, amt in amounts.items():
@@ -157,12 +157,12 @@ def complete_capital_return(db, r: ServiceRequest, amounts: dict[int, Decimal], 
             continue
         p = db.get(Participation, pid)
         if not p or p.investor_id != r.investor_id:
-            raise ValueError("That position doesn't belong to this investor")
+            raise ValueError("That position doesn't belong to this investor.")
         msgs.append(f"{p.loan.loan_number}: " + return_capital(db, p.loan, p, amt, eff, pay_by, actor, reference=reference,
                                                                notify=notify, memo=f"Return of capital (request #{r.id})"))
         total += amt
     if not total:
-        raise ValueError("Enter an amount to return on at least one loan")
+        raise ValueError("Enter an amount to return on at least one loan.")
     r.status, r.result_amount, r.handled_by, r.handled_at = "completed", total, actor, now()
     r.method = pay_by
     audit(db, actor, "request.capital_returned", "investor", r.investor_id, f"${total:,.2f} {pay_by}")
@@ -182,7 +182,7 @@ def decline(db, r: ServiceRequest, reason: str, actor: str):
 
 def cancel(db, r: ServiceRequest, actor: str):
     if not r.is_open:
-        raise ValueError("This request can no longer be cancelled")
+        raise ValueError("This request can no longer be canceled.")
     r.status, r.handled_by, r.handled_at = "cancelled", actor, now()
     audit(db, actor, "request.cancelled", "request", r.id)
 

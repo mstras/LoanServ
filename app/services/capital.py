@@ -14,14 +14,14 @@ def return_capital(db, loan: Loan, p: Participation, amount: Decimal, eff: date,
     wire, or record only. Returns a short description of what happened."""
     from . import notifications
     if amount <= 0:
-        raise ValueError("Enter an amount to return")
+        raise ValueError("Enter an amount to return.")
     if p.pct is not None:
-        raise ValueError("Percentage participations can't return capital — change the share instead")
+        raise ValueError("Percentage participations can't return capital — change the share instead.")
     if amount > p.balance:
-        raise ValueError(f"Cannot return more than {p.investor.name}'s funded balance (${p.balance:,.2f})")
+        raise ValueError(f"Cannot return more than {p.investor.name}'s funded balance (${p.balance:,.2f}).")
     if pay_by == "ach":
         if not (p.investor.routing and p.investor.account_enc):
-            raise ValueError(f"{p.investor.name} has no bank account on file for ACH")
+            raise ValueError(f"{p.investor.name} has no bank account on file for ACH.")
         draws.add_funding(db, loan, p.investor_id, -amount, eff, actor, kind="paydown",
                           memo=memo or "Return of capital (ACH)", record_trust=False)
         notifications.queue_capital_return(db, loan, p.investor, amount, eff)

@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
-<h1>Settings — {{ company.name }}</h1>
-{% include "settings/_tabs.html" %}
+<h1>Settings</h1><div class="sub">These settings apply to {{ company.name }} only.</div>
+<div class="settings-layout">{% include "settings/_tabs.html" %}<div class="settings-body">
 {% if job.status == 'running' %}<meta http-equiv="refresh" content="2">{% endif %}
 <h2 style="margin-top:0">{{ 'Backup' if job.kind == 'backup' else 'Restore' }} <span class="badge {{ 'ok' if job.status == 'done' else 'err' if job.status == 'failed' else 'warn' }}">{{ {'running': 'running…', 'done': 'finished', 'failed': 'failed'}[job.status] }}</span></h2>
 {% if job.log %}<pre class="nacha" style="white-space:pre-wrap">{{ job.log|join('\n') }}</pre>{% endif %}
@@ -13,4 +13,5 @@
 {% if r.count_mismatch %}<div class="flash warn">Some record counts differ from the backup's manifest: {% for t, v in r.count_mismatch.items() %}{{ t }} ({{ v[0] }} expected, {{ v[1] }} restored){{ ', ' if not loop.last }}{% endfor %}.</div>{% endif %}
 {% endif %}
 <div class="actions">{% if job.status == 'done' and r and r.new_company %}<form method="post" action="/switch-company" style="display:inline"><input type="hidden" name="slug" value="{{ r.new_company.slug }}"><button class="btn">Open {{ r.new_company.name }}</button></form>{% elif job.status == 'done' and job.kind == 'restore' %}<a class="btn" href="/">Go to the dashboard</a>{% endif %}<a class="btn secondary" href="/settings/backups">Back to backups</a></div>
+</div></div>
 {% endblock %}

@@ -19,11 +19,11 @@ def clean(routing: str, account: str, account2: str | None = None) -> tuple[str,
     routing = (routing or "").strip()
     account = (account or "").strip().replace(" ", "").replace("-", "")
     if not nacha.valid_routing(routing):
-        raise ValueError("That routing number is not valid — it's the 9-digit number at the bottom left of a check")
+        raise ValueError("That routing number is not valid — it's the 9-digit number at the bottom left of a check.")
     if not account.isalnum() or not 4 <= len(account) <= 17:
-        raise ValueError("Enter an account number of 4 to 17 digits")
+        raise ValueError("Enter an account number of 4 to 17 digits.")
     if account2 is not None and account != (account2 or "").strip().replace(" ", "").replace("-", ""):
-        raise ValueError("The two account numbers don't match")
+        raise ValueError("The two account numbers don't match.")
     return routing, account
 
 
@@ -51,7 +51,7 @@ def investor_portal_change(db, inv: Investor, routing: str, account: str, accoun
     """Returns 'applied' or 'pending'."""
     mode = get_settings(db).get("investor_bank_changes") or "review"
     if mode == "off":
-        raise ValueError("Bank changes can't be made online — please contact us")
+        raise ValueError("Bank changes can't be made online — please contact us.")
     actor = f"investor portal:{inv.email}"
     if mode == "immediate":
         set_investor_bank(db, inv, routing, account, account_type, actor)
@@ -74,7 +74,7 @@ def investor_portal_change(db, inv: Investor, routing: str, account: str, accoun
 
 def approve_pending(db, inv: Investor, actor: str):
     if not inv.pending_account_enc:
-        raise ValueError("No pending bank change")
+        raise ValueError("No pending bank change.")
     set_investor_bank(db, inv, inv.pending_routing, decrypt(inv.pending_account_enc), inv.pending_type, actor)
 
 
@@ -88,7 +88,7 @@ def add_borrower_account(db, b: Borrower, loans: list[Loan], *, name: str, routi
                          account_type: str, autopay: bool, draft_day: int, ip: str) -> list[AchAuthorization]:
     """Save a borrower's bank account on each chosen loan; with autopay it replaces any existing automatic draft."""
     if not loans:
-        raise ValueError("Choose at least one loan")
+        raise ValueError("Choose at least one loan.")
     out = []
     for loan in loans:
         if autopay:
@@ -111,7 +111,7 @@ def add_borrower_account(db, b: Borrower, loans: list[Loan], *, name: str, routi
         "loan_numbers": nums, "autopay": autopay, "draft_day": draft_day, "removed": False})
     if autopay:
         _alert_staff(db, f"Autopay set up online: {b.name}",
-                     f"{b.name} set up automatic payments for loan(s) {nums} from ••••{account[-4:]} on day "
+                     f"{b.name} set up automatic payments for loan{'s' if ',' in nums else ''} {nums} from ••••{account[-4:]} on day "
                      f"{draft_day} (from {ip}).\n")
     return out
 

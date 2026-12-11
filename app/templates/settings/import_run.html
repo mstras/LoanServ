@@ -1,8 +1,9 @@
 {% extends "base.html" %}{% block content %}
-<h1 style="margin-bottom:0">Settings — {{ company.name }}</h1>
-{% include "settings/_tabs.html" %}
+<h1>Settings</h1><div class="sub">These settings apply to {{ company.name }} only.</div>
+<div class="settings-layout">{% include "settings/_tabs.html" %}<div class="settings-body">
 {% if run.status == 'running' %}<meta http-equiv="refresh" content="3">{% endif %}
-<h2 style="margin-top:0">TMO import — {{ run.file_name }}</h2><div class="sub">Started {{ run.started_at|d('%m/%d/%Y %H:%M') }} by {{ run.started_by }} · <span class="badge {{ 'ok' if run.status=='done' else 'err' if run.status=='error' else 'warn' }}">{{ run.status }}</span>{% if run.status == 'running' %} (refreshing…){% endif %}</div>
+<h2 style="margin-top:0">TMO import — {{ run.file_name }}</h2><div class="sub">Started {{ run.started_at|d('%m/%d/%Y %H:%M') }} by {{ run.started_by }} · <span class="badge {{ 'ok' if run.status=='done' else 'err' if run.status=='error' else 'warn' }}">{{ run.status|label }}</span>{% if run.status == 'running' %} (refreshing…){% endif %}</div>
 <pre class="nacha" style="white-space:pre-wrap">{{ log }}</pre>
 <div class="actions">{% if run.status == 'done' %}<a class="btn" href="/loans?status=archived">View archived loans</a><a class="btn secondary" href="/loans?status=paid_off">Paid-off loans</a>{% endif %}<a class="btn secondary" href="/settings/import">Back</a></div>
+</div></div>
 {% endblock %}

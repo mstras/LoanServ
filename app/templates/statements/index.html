@@ -1,12 +1,12 @@
 {% extends "base.html" %}{% block content %}
 <h1>Billing statements</h1><div class="sub">Generate PDF statements for every active loan and email them to borrowers. Statements also appear in the borrower portal.</div>
 {% if not smtp %}<div class="flash warn">SMTP is not configured — statements will be generated but not emailed. Set SMTP_* environment variables.</div>{% endif %}
-<form method="post" action="/statements/run" class="card row" onsubmit="return confirm('Generate statements for {{ active }} active loans?')">
+<form method="post" action="/statements/run" class="card row" data-confirm="Generate statements for {{ active }} active loan{{ 's' if active != 1 }}?" data-confirm-ok="Generate statements">
 <div class="field"><label>Statement date</label><input type="date" name="statement_date" value="{{ today }}"></div>
 <div class="field"><label>&nbsp;</label><label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="email" value="1" checked> Email borrowers who opted in</label></div>
 <div class="field" style="flex:0"><button class="btn">Run for {{ active }} active loans</button></div></form>
 {% if batches %}<form method="get" action="/statements/print.pdf" target="_blank" class="card" style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
-<div style="flex:1 1 100%"><h3 style="margin:0">Print statements</h3><div class="small muted">All statements from one run in a single PDF, sorted by borrower — for mailing paper copies.</div></div>
+<div style="flex:1 1 100%"><h2 class="h3" style="margin:0">Print statements</h2><div class="small muted">All statements from one run in a single PDF, sorted by borrower — for mailing paper copies.</div></div>
 <div class="field" style="margin:0"><label for="pr_on">Statement date</label><select id="pr_on" name="on">{% for b in batches %}<option value="{{ b.date.isoformat() }}">{{ b.date|d }} — {{ b.count }} statement{{ 's' if b.count != 1 }}{% if b.not_emailed %}, {{ b.not_emailed }} not emailed{% endif %}</option>{% endfor %}</select></div>
 <div class="field" style="margin:0"><label for="pr_only">Include</label><select id="pr_only" name="only"><option value="paper">Only those not emailed</option><option value="all">All statements</option></select></div>
 <label style="display:inline-flex;gap:6px;align-items:center;font-weight:500;color:var(--ink);padding-bottom:10px"><input type="checkbox" name="duplex" value="1"> Printing double-sided</label>
@@ -15,6 +15,6 @@
 <div class="tablewrap"><table><tr><th>Created</th><th>Loan</th><th>Borrower</th><th>Statement date</th><th>Due</th><th class="n">Amount due</th><th>Email</th></tr>
 {% for st in recent %}<tr><td class="small">{{ st.created_at|d('%m/%d %H:%M') }}</td><td><a href="/loans/{{ st.loan_id }}?tab=statements">{{ st.loan.loan_number }}</a></td><td>{{ st.loan.borrower.name }}</td>
 <td><a target="_blank" href="/loans/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td>
-<td>{% if st.emailed_at %}<span class="badge ok">sent</span>{% elif st.email_error %}<span class="badge err" title="{{ st.email_error }}">{{ st.email_error[:40] }}</span>{% endif %}</td></tr>
+<td>{% if st.emailed_at %}<span class="badge ok">Sent</span>{% elif st.email_error %}<span class="badge err" title="{{ st.email_error }}">{{ st.email_error[:40] }}</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">No statements yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}

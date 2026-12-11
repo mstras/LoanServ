@@ -1,3 +1,5 @@
+import json
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -96,8 +98,66 @@ def portal_investor(request: Request, db=Depends(get_db)):
     return i
 
 
-def flash(request: Request, msg: str, kind: str = "ok"):
-    request.session.setdefault("flash", []).append([kind, msg])
+class FieldError(ValueError):
+    """A problem with one form field: shown next to that field."""
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
+_SENSITIVE = re.compile(r"pass|account|routing|\btin|tin_|ssn|token|secret|card|code", re.I)
+
+
+def send_back(request: Request, form, errors: dict, to: str, summary: str | None = None):
+    """Return to a form with its typed values and a message under each field that needs fixing.
+
+    Passwords, bank account and routing numbers, tax IDs and codes are never kept (the session is a signed cookie,
+    not an encrypted one), so those are typed again."""
+    values: dict[str, list[str]] = {}
+    for k, v in form.multi_items():
+        if isinstance(v, str) and not _SENSITIVE.search(k) and len(v) <= 2000:
+            values.setdefault(k, []).append(v)
+    state = {"values": values, "errors": {k: str(v) for k, v in errors.items()}}
+    if len(json.dumps(state)) > 2500:  # keep the cookie small: the messages matter more than the values
+        state["values"] = {}
+    request.session["form_state"] = state
+    n = len([k for k in errors if k])
+    if errors or summary:
+        flash(request, summary or ("Please fix the highlighted field." if n == 1 else
+                                   "Please fix the highlighted fields." if n else str(next(iter(errors.values())))),
+              "err")
+    return redirect(to)
+
+
+def flash(request: Request, msg: str, kind: str = "ok", details: list[str] | None = None):
+    """A message for the next page. `details` go in a folded list under it."""
+    msg = str(msg).strip()
+    if msg:  # sentence case and a closing period, also for messages that end with an error passed in
+        msg = msg[0].upper() + msg[1:]
+        if not msg.endswith((".", "?", "!", "…")):
+            msg += "."
+    item = [kind, msg]
+    if details:
+        item.append([str(d) for d in details[:50]])
+    request.session.setdefault("flash", []).append(item)
+
+
+def group_problems(problems: list[str], limit: int = 5) -> list[str]:
+    """'HL-1: SMTP not configured', 'HL-2: SMTP not configured' → 'SMTP not configured: HL-1, HL-2'."""
+    groups: dict[str, list[str]] = {}
+    for p in problems:
+        who, sep, why = str(p).partition(": ")
+        key, who = (why, who) if sep else (str(p), "")
+        groups.setdefault(key, []).append(who)
+    out = []
+    for why, whos in groups.items():
+        whos = [w for w in whos if w]
+        if not whos:
+            out.append(why)
+            continue
+        shown = ", ".join(whos[:limit]) + (f" and {len(whos) - limit} more" if len(whos) > limit else "")
+        out.append(f"{why[:1].upper()}{why[1:]}: {shown}")
+    return out
 
 
 def _open_requests(request: Request) -> int:
@@ -164,6 +224,7 @@ def _set_display_tz(request: Request):
 
 def render(request: Request, name: str, **ctx):
     msgs = request.session.pop("flash", [])
+    ctx.setdefault("form_state", request.session.pop("form_state", None))
     ctx.setdefault("open_requests", _open_requests(request))
     ctx.setdefault("brand", _branding(request))
     ctx.setdefault("pwa_manifest", _pwa_manifest(request))
@@ -201,7 +262,7 @@ def fdec(v, default="0") -> Decimal:
     try:
         return Decimal(v or default)
     except InvalidOperation:
-        raise ValueError(f"'{v}' is not a number")
+        raise ValueError(f"'{v}' is not a number.")
 
 
 def fpct(v, default="0") -> Decimal:

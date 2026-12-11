@@ -19,8 +19,17 @@ CHECKBOXES = {"auto_statements", "payment_reminders", "late_notices", "payment_r
               "investor_portal_enabled", "auto_investor_statements", "portal_bank_accounts", "portal_autopay", "portal_2fa", "investor_2fa"}
 
 
+SECTIONS = ("company", "payoff", "payments", "automation", "investors", "email", "people")
+SECTION_OF = {"logo": "company", "company": "company", "payoff": "payoff", "nacha": "payments",
+              "automation": "automation", "investors": "investors", "users": "people", "email": "email"}
+
+
+def _back(section: str):
+    return redirect(f"/settings?section={SECTION_OF.get(section, section) if section else 'company'}")
+
+
 @router.get("")
-def settings_page(request: Request, db=Depends(get_db), user=Depends(admin_only)):
+def settings_page(request: Request, section: str = "company", db=Depends(get_db), user=Depends(admin_only)):
     sdb = SystemSession()
     try:
         comp = request.state.company
@@ -35,7 +44,8 @@ def settings_page(request: Request, db=Depends(get_db), user=Depends(admin_only)
     late = late_share_schedule(db)
     from ..models import Loan
     sample = db.query(Loan).filter(Loan.status == "active", Loan.frozen.is_(False)).order_by(Loan.id).first()
-    return render(request, "settings/index.html", s=get_settings(db), members=members, roles=ROLES,
+    section = SECTION_OF.get(section, section) if section in SECTION_OF or section in SECTIONS else "company"
+    return render(request, "settings/index.html", s=get_settings(db), members=members, roles=ROLES, section=section,
                   late_schedule=late, late_now=late_share_on(late, _date.today()) * 100,
                   sample_loan_id=sample.id if sample else None,
                   smtp=smtp_configured(), smtp_from=config.SMTP_FROM, smtp_host=config.SMTP_HOST)
@@ -56,11 +66,11 @@ async def save_settings(request: Request, db=Depends(get_db), user=Depends(admin
         set_setting(db, "nacha_offset_account_enc", encrypt(f["nacha_offset_account"].strip()))
     dest = (f.get("nacha_immediate_destination") or "").strip()
     if dest and not nacha.valid_routing(dest):
-        flash(request, "Warning: ODFI routing number fails the ABA checksum", "warn")
+        flash(request, "Warning: ODFI routing number fails the ABA checksum.", "warn")
     audit(db, user.email, "settings.save", detail=section)
     db.commit()
-    flash(request, "Settings saved")
-    return redirect(f"/settings#{section or ''}")
+    flash(request, "Settings saved.")
+    return _back(section)
 
 
 @router.post("/late-share")
@@ -76,19 +86,19 @@ async def late_share(request: Request, db=Depends(get_db), user=Depends(admin_on
         if not 0 <= pct <= 100:
             raise ValueError
     except (InvalidOperation, ValueError):
-        flash(request, "Enter a percentage from 0 to 100", "err")
-        return redirect("/settings#investors")
+        from ..deps import send_back
+        return send_back(request, f, {"pct": "Enter a percentage from 0 to 100."}, "/settings?section=investors")
     since = fdate(f.get("since"), date.today())
     sched = [(d, fr) for d, fr in late_share_schedule(db) if d < since] + [(since, pct / 100)]
     if late_share_on(sched[:-1], since) == pct / 100:
-        flash(request, "No change")
-        return redirect("/settings#investors")
+        flash(request, "No change.")
+        return _back("investors")
     set_setting(db, "investor_late_charge_share", ";".join(f"{d.isoformat()}:{(fr * 100).normalize():f}" for d, fr in sched))
     audit(db, user.email, "settings.late_charge_share", detail=f"{pct}% from {since}")
     db.commit()
     flash(request, f"Investors receive {pct.normalize():f}% of late charges collected on payments dated {since:%m/%d/%Y} "
                    "or later. Distributions already calculated before that date are unchanged.")
-    return redirect("/settings#investors")
+    return _back("investors")
 
 
 @router.post("/logo")
@@ -109,11 +119,11 @@ async def save_logo(request: Request, db=Depends(get_db), user=Depends(admin_onl
         set_setting(db, "logo_version", branding.version())
         audit(db, user.email, "settings.logo", detail=slug)
         db.commit()
-        flash(request, "Logo saved")
+        flash(request, "Logo saved.")
     except ValueError as e:
         db.rollback()
         flash(request, str(e), "err")
-    return redirect("/settings#logo")
+    return _back("logo")
 
 
 @router.post("/users")
@@ -128,8 +138,8 @@ async def save_member(request: Request, user=Depends(admin_only)):
         u = sdb.query(User).filter(User.email == email).first()
         if u is None:
             if not f.get("password"):
-                flash(request, "New users need a password", "err")
-                return redirect("/settings#users")
+                flash(request, "New users need a password.", "err")
+                return _back("users")
             u = User(email=email, name=f.get("name") or "", password_hash=hash_password(f["password"]))
             sdb.add(u)
             sdb.flush()
@@ -146,15 +156,15 @@ async def save_member(request: Request, user=Depends(admin_only)):
     finally:
         sdb.close()
     flash(request, f"{email} can now access {comp.name} as {role}")
-    return redirect("/settings#users")
+    return _back("users")
 
 
 @router.post("/users/{uid}/remove")
 def remove_member(request: Request, uid: int, user=Depends(admin_only)):
     comp = request.state.company
     if uid == user.id:
-        flash(request, "You can't remove yourself", "err")
-        return redirect("/settings#users")
+        flash(request, "You can't remove yourself.", "err")
+        return _back("users")
     sdb = SystemSession()
     try:
         m = sdb.query(Membership).filter_by(user_id=uid, company_id=comp.id).first()
@@ -163,8 +173,8 @@ def remove_member(request: Request, uid: int, user=Depends(admin_only)):
             sdb.commit()
     finally:
         sdb.close()
-    flash(request, "Access removed")
-    return redirect("/settings#users")
+    flash(request, "Access removed.")
+    return _back("users")
 
 
 @router.post("/run-daily")
@@ -172,8 +182,8 @@ def run_daily_now(request: Request, db=Depends(get_db), user=Depends(admin_only)
     res = run_daily(db, date.today())
     db.commit()
     flash(request, f"Daily job ran: {res['late_fees']} late charges, {res['late_notices']} notices, "
-                   f"{res['reminders']} reminders")
-    return redirect("/settings#automation")
+                   f"{res['reminders']} reminders.")
+    return _back("automation")
 
 
 # ---------------------------------------------------------------- TMO import
@@ -217,17 +227,17 @@ async def start_import(request: Request, db=Depends(get_db), user=Depends(admin_
                 if written > MAX_IMPORT_BYTES:
                     out.close()
                     dest.unlink(missing_ok=True)
-                    flash(request, "Import file exceeds the 500 MB upload limit", "err")
+                    flash(request, "Import file exceeds the 500 MB upload limit.", "err")
                     return redirect("/settings/import")
                 out.write(chunk)
     else:
         name = Path(f.get("existing") or "").name
         dest = import_dir / name
         if not name or not dest.exists():
-            flash(request, "Upload a .TMO file or pick one from the imports folder", "err")
+            flash(request, "Upload a .TMO file or pick one from the imports folder.", "err")
             return redirect("/settings/import")
     if db.query(ImportRun).filter(ImportRun.status == "running").first():
-        flash(request, "An import is already running", "err")
+        flash(request, "An import is already running.", "err")
         return redirect("/settings/import")
     run = ImportRun(file_name=name, started_by=user.email, log="Starting…")
     db.add(run)

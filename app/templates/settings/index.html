@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block content %}
-<h1>Settings — {{ company.name }}</h1><div class="sub">These settings apply to this company only.</div>
-{% include "settings/_tabs.html" %}
+<h1>Settings</h1><div class="sub">These settings apply to {{ company.name }} only.</div>
+<div class="settings-layout">{% include "settings/_tabs.html" %}<div class="settings-body">
 {% macro cb(key, label) %}<label style="font-weight:400;color:var(--ink);margin-bottom:6px"><input type="checkbox" name="{{ key }}" value="1" {{ 'checked' if s[key]=='1' }}> {{ label }}</label>{% endmacro %}
-<div class="card" id="logo"><h3 style="margin-top:0">Logo</h3>
+{% if section == "company" %}<div class="card" id="logo"><h2 class="h3" style="margin-top:0">Logo</h2>
 <p class="small muted" style="margin-top:-6px">Shown in the sidebar, the borrower and investor portals, sign-in pages, and at the top of statements, payoff letters, investor statements and tax forms. PNG, JPG, WebP or SVG, up to 2 MB. A wide logo with a transparent background works best.</p>
 <div class="logo-preview" style="margin-bottom:12px"><div style="background:#fff">{% if brand.logo %}<img src="{{ brand.logo }}" alt="logo">{% else %}<span class="muted small">No logo — the company name is shown</span>{% endif %}</div>
 <div style="background:#152536">{% if brand.logo_dark %}<img src="{{ brand.logo_dark }}" alt="logo for dark backgrounds">{% elif brand.logo %}<span style="background:#fff;border-radius:8px;padding:8px 10px;display:inline-flex"><img src="{{ brand.logo }}" alt="logo" style="max-height:44px"></span>{% else %}<span class="small" style="color:#8696aa">Sidebar shows “LoanServ”</span>{% endif %}</div></div>
@@ -11,7 +11,8 @@
 <div class="field"><label>Optional: version for the dark sidebar (white / light-colored logo)</label><input type="file" name="logo-dark" accept="image/png,image/jpeg,image/webp,image/svg+xml">{% if brand.logo_dark %}<label style="font-weight:400;color:var(--ink);margin-top:4px"><input type="checkbox" name="remove_logo-dark" value="1"> Remove</label>{% endif %}<div class="small muted">Without it, the sidebar shows your logo on a white tile.</div></div></div>
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="logo_show_name" value="1" {{ 'checked' if s.logo_show_name == '1' }}> Also show the company name next to the logo (for icon-only logos)</label>
 <div style="margin-top:10px"><button class="btn">Save logo</button></div></form></div>
-<div class="card" id="company"><h3 style="margin-top:0">Company (appears on statements and letters)</h3>
+{% endif %}
+{% if section == "company" %}<div class="card" id="company"><h2 class="h3" style="margin-top:0">Company (appears on statements and letters)</h2>
 <form method="post" action="/settings"><input type="hidden" name="section" value="company">
 <div class="row"><div class="field"><label>Company name</label><input name="company_name" value="{{ s.company_name }}"></div><div class="field"><label>Phone</label><input name="company_phone" value="{{ s.company_phone }}"></div><div class="field"><label>Email</label><input name="company_email" value="{{ s.company_email }}"></div></div>
 <div class="row"><div class="field"><label>Company address (multi-line)</label><textarea name="company_address">{{ s.company_address }}</textarea></div><div class="field"><label>Remit payments to (if different)</label><textarea name="remit_address">{{ s.remit_address }}</textarea></div></div>
@@ -20,18 +21,20 @@
 <div class="row"><div class="field"><label>Returned payment (NSF) fee $</label><input name="nsf_fee" value="{{ s.nsf_fee }}"></div><div></div><div></div></div>
 <button class="btn">Save</button></form></div>
 
-<div class="card" id="payoff"><h3 style="margin-top:0">Payoff statements</h3>
+{% endif %}
+{% if section == "payoff" %}<div class="card" id="payoff"><h2 class="h3" style="margin-top:0">Payoff statements</h2>
 <p class="small muted" style="margin-top:-6px">Used for payoff statements from a loan's Payoff quote and from borrower payoff requests.{% if sample_loan_id %} <a href="/loans/{{ sample_loan_id }}/payoff.pdf" target="_blank">Preview with one of your loans</a> (save first){% endif %}</p>
 <form method="post" action="/settings"><input type="hidden" name="section" value="payoff">
 <div class="row"><div class="field"><label>Title</label><input name="payoff_title" value="{{ s.payoff_title }}"></div>
 <div class="field" style="max-width:220px"><label>Expires after (days past the payoff date)</label><input name="payoff_valid_days" value="{{ s.payoff_valid_days }}" inputmode="numeric"></div>
 <div class="field"><label>Make funds payable to (blank = company name)</label><input name="payoff_payable_to" value="{{ s.payoff_payable_to }}"></div></div>
 <div class="row"><div class="field"><label>Charges added to every payoff — one per line: <code>Description | amount</code></label><textarea name="payoff_charges" placeholder="Payoff statement fee | 50.00&#10;Recording fee — release of mortgage | 130.00" style="min-height:80px">{{ s.payoff_charges }}</textarea><div class="small muted">Staff can add one-off charges when sending a payoff from the Requests page.</div></div>
-<div class="field"><label>Signed by (blank = “Loan Servicing Department”)</label><input name="payoff_signer" value="{{ s.payoff_signer }}"><label style="margin-top:8px">Wire instructions (optional — printed with a reminder to confirm by phone)</label><textarea name="payoff_wire_instructions" style="min-height:60px">{{ s.payoff_wire_instructions }}</textarea></div></div>
+<div class="field"><label>Signed by (blank = “Loan Servicing Department”)</label><input name="payoff_signer" value="{{ s.payoff_signer }}"><label for="payoff_wire" style="margin-top:8px">Wire instructions (optional — printed with a reminder to confirm by phone)</label><textarea id="payoff_wire" name="payoff_wire_instructions" style="min-height:60px">{{ s.payoff_wire_instructions }}</textarea></div></div>
 <div class="field"><label>Conditions — one per line, numbered on the statement. You can use {{ '{{' }} payable_to {{ '}}' }}, {{ '{{' }} company_phone {{ '}}' }}, {{ '{{' }} company_name {{ '}}' }} and {{ '{{' }} expires|d {{ '}}' }}</label><textarea name="payoff_terms" style="min-height:130px;font-size:12.5px">{{ s.payoff_terms }}</textarea></div>
 <div class="field"><label>Disclosures page (optional — e.g. state notices; printed as the last page)</label><textarea name="payoff_disclosures" style="min-height:70px">{{ s.payoff_disclosures }}</textarea></div>
 <button class="btn">Save</button></form></div>
-<div class="card" id="nacha"><h3 style="margin-top:0">NACHA / ACH origination</h3>
+{% endif %}
+{% if section == "payments" %}<div class="card" id="nacha"><h2 class="h3" style="margin-top:0">NACHA / ACH origination</h2>
 <p class="small muted">Get these values from your bank's ACH origination setup sheet. Immediate destination is usually your bank's routing number; immediate origin and company ID are often "1" + your EIN.</p>
 <form method="post" action="/settings"><input type="hidden" name="section" value="nacha"><input type="hidden" name="section_keys" value="nacha_balanced nacha_crlf">
 <div class="row"><div class="field"><label>Immediate destination (ODFI routing)</label><input name="nacha_immediate_destination" value="{{ s.nacha_immediate_destination }}" maxlength="9"></div><div class="field"><label>Destination name (bank)</label><input name="nacha_destination_name" value="{{ s.nacha_destination_name }}" maxlength="23"></div>
@@ -44,7 +47,8 @@
 {{ cb('nacha_crlf', 'Use Windows (CRLF) line endings') }}
 <button class="btn">Save</button></form></div>
 
-<div class="card" id="automation"><h3 style="margin-top:0">Automation &amp; borrower portal</h3>
+{% endif %}
+{% if section == "automation" %}<div class="card" id="automation"><h2 class="h3" style="margin-top:0">Automation &amp; borrower portal</h2>
 <form method="post" action="/settings"><input type="hidden" name="section" value="automation"><input type="hidden" name="section_keys" value="auto_statements payment_reminders late_notices payment_receipts portal_enabled portal_ach_enabled portal_bank_accounts portal_autopay portal_2fa investor_2fa insurance_notices investor_portal_enabled auto_investor_statements">
 {{ cb('auto_statements', 'Automatically generate and email statements each month') }}
 <div class="row" style="max-width:500px"><div class="field"><label>on day of month</label><input name="auto_statement_day" value="{{ s.auto_statement_day }}"></div></div>
@@ -70,19 +74,24 @@
 <button class="btn">Save</button></form>
 <form method="post" action="/settings/run-daily" style="margin-top:12px"><button class="btn secondary sm">Run nightly job now</button> <span class="small muted">Issues monthly daily-balance bills, assesses late charges, sends notices, reminders and insurance renewals.</span></form></div>
 
-<div class="card" id="investors"><h3 style="margin-top:0">Late charges and investors</h3>
+{% endif %}
+{% if section == "investors" %}<div class="card" id="investors"><h2 class="h3" style="margin-top:0">Late charges and investors</h2>
 <p class="small muted" style="margin-top:-6px">By default you keep all late charges. If your participation agreements pass some through, set the share here. It's split among a loan's investors by their share of the loan, shows as "Late charges &amp; other" on distributions and statements, and counts as 1099-INT income.</p>
 <p>Now: investors receive <b>{{ '%g'|format(late_now|float) }}%</b> of late charges collected.{% if late_schedule %} <span class="small muted">History: {% for d, fr in late_schedule %}{{ '%g'|format((fr * 100)|float) }}% from {{ d|d }}{{ '; ' if not loop.last }}{% endfor %}</span>{% endif %}</p>
 <form method="post" action="/settings/late-share" class="row" style="max-width:620px;align-items:flex-end"><div class="field"><label>New share (%)</label><input name="pct" inputmode="decimal" placeholder="e.g. 50" required></div>
 <div class="field"><label>For payments dated on or after</label><input type="date" name="since" value="{{ today() }}"></div><div class="field" style="flex:0"><button class="btn secondary">Save</button></div></form>
 <p class="small muted" style="margin-bottom:0">Payments before that date keep what they were already paid. To pass through late charges on older payments too, pick an earlier date — the difference is added to investors' next distributions.</p></div>
-<div class="card"><h3 style="margin-top:0">Email (SMTP)</h3>{% if smtp %}<p>Sending as <b>{{ smtp_from }}</b> via {{ smtp_host }}.</p>{% else %}<p class="flash warn">Not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM in the container environment.</p>{% endif %}</div>
+{% endif %}
+{% if section == "email" %}<div class="card"><h2 class="h3" style="margin-top:0">Email (SMTP)</h2>{% if smtp %}<p>Sending as <b>{{ smtp_from }}</b> via {{ smtp_host }}.</p>{% else %}<p class="flash warn">Not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM in the container environment.</p>{% endif %}</div>
 
-<div class="card" id="users"><h3 style="margin-top:0">People with access to {{ company.name }}</h3>
-<div class="tablewrap"><table><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr>{% for u, r in members %}<tr class="{{ 'muted' if not u.active }}"><td>{{ u.email }}{% if u.super %} <span class="badge blue">super admin</span>{% endif %}</td><td>{{ u.name }}</td><td>{{ 'read-only' if r=='readonly' else r }}</td>
-<td>{% if u.id != user.id %}<form method="post" action="/settings/users/{{ u.id }}/remove" onsubmit="return confirm('Remove {{ u.email }} from {{ company.name }}?')"><button class="btn danger sm">Remove</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% endif %}
+{% if section == "people" %}<div class="card" id="users"><h2 class="h3" style="margin-top:0">People with access to {{ company.name }}</h2>
+<div class="tablewrap"><table><tr><th>Email</th><th>Name</th><th>Role</th><th><span class="sr">Actions</span></th></tr>{% for u, r in members %}<tr class="{{ 'muted' if not u.active }}"><td>{{ u.email }}{% if u.super %} <span class="badge blue">Super admin</span>{% endif %}</td><td>{{ u.name }}</td><td>{{ 'read-only' if r=='readonly' else r }}</td>
+<td>{% if u.id != user.id %}<form method="post" action="/settings/users/{{ u.id }}/remove" data-confirm="Remove {{ u.email }} from {{ company.name }}? They'll lose access to this company." data-confirm-ok="Remove" data-danger><button class="btn danger sm">Remove</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
 <form method="post" action="/settings/users" class="row" style="margin-top:12px"><div class="field"><label>Email (new or existing user)</label><input name="email" type="email" required></div><div class="field"><label>Name</label><input name="name"></div>
-<div class="field"><label>Role in {{ company.name }}</label><select name="role"><option value="staff">staff</option><option value="admin">admin</option><option value="readonly">read-only</option></select></div><div class="field"><label>Password (new users)</label><input name="password" type="password" autocomplete="new-password"></div>
+<div class="field"><label>Role in {{ company.name }}</label><select name="role"><option value="staff">Staff</option><option value="admin">Admin</option><option value="readonly">Read-only</option></select></div><div class="field"><label>Password (new users)</label><input name="password" type="password" autocomplete="new-password"></div>
 <div class="field" style="flex:0"><button class="btn">Add / update</button></div></form>
 {% if user.is_superadmin %}<p class="small muted">Manage users across all companies on <a href="/admin/users">Users &amp; access</a>.</p>{% endif %}</div>
+{% endif %}
+</div></div>
 {% endblock %}

@@ -73,6 +73,19 @@ def filesize(n) -> str:
     return f"{n:,.1f} GB"
 
 
+def label(v) -> str:
+    """A stored code shown as words: 'paid_off' → 'Paid off'. Leaves the rest of the text alone."""
+    t = str(v or "").replace("_", " ").strip()
+    if t == "cancelled":
+        t = "canceled"
+    t = " ".join(_UPPER.get(w.lower(), w) for w in t.split(" "))
+    return t[:1].upper() + t[1:]
+
+
+_UPPER = {"ach": "ACH", "nacha": "NACHA", "ppd": "PPD", "ccd": "CCD", "pdf": "PDF", "io": "IO", "tmo": "TMO"}
+
+
+env.filters["label"] = label
 env.filters["filesize"] = filesize
 env.filters["pct"] = pct
 env.filters["d"] = fdate
@@ -83,6 +96,9 @@ from . import __version__  # noqa: E402
 env.globals["version"] = __version__
 from .services import updates as _updates  # noqa: E402
 env.globals["update_available"] = _updates.available
+from .services import listing as _listing  # noqa: E402
+env.globals["url_with"] = _listing.url_with
+env.globals["page_numbers"] = _listing.page_numbers
 from .services.parties import ENTITY_TYPES, SUFFIXES, US_STATES  # noqa: E402
 env.globals.update(US_STATES=US_STATES, ENTITY_TYPES=ENTITY_TYPES, SUFFIXES=SUFFIXES)
 

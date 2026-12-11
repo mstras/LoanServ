@@ -29,12 +29,12 @@ def sniff(data: bytes) -> str:
     head = data[:1024].lstrip().lower()
     if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in data[:4096].lower()):
         return "svg"
-    raise ValueError("Upload a PNG, JPG, WebP or SVG image")
+    raise ValueError("Upload a PNG, JPG, WebP or SVG image.")
 
 
 def _folder(slug: str) -> Path:
     if not SLUG.match(slug or ""):
-        raise ValueError("bad company")
+        raise ValueError("bad company.")
     return config.STORAGE_DIR / slug / "branding"
 
 
@@ -54,14 +54,14 @@ def find(slug: str, variant: str = "logo") -> Path | None:
 
 def save(slug: str, variant: str, data: bytes) -> str:
     if variant not in VARIANTS:
-        raise ValueError("Unknown logo type")
+        raise ValueError("Unknown logo type.")
     if not data:
-        raise ValueError("Choose an image file")
+        raise ValueError("Choose an image file.")
     if len(data) > MAX_BYTES:
-        raise ValueError("Logos must be 2 MB or smaller")
+        raise ValueError("Logos must be 2 MB or smaller.")
     ext = sniff(data)
     if ext == "svg" and re.search(rb"<script|\bon[a-z]+\s*=|javascript:", data, re.I):
-        raise ValueError("That SVG contains scripts — export it again as a plain SVG or PNG")
+        raise ValueError("That SVG contains scripts — export it again as a plain SVG or PNG.")
     folder = _folder(slug)
     folder.mkdir(parents=True, exist_ok=True)
     remove(slug, variant)

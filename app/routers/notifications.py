@@ -72,7 +72,7 @@ async def preview(request: Request, db=Depends(get_db), user=Depends(current_use
         nt.check(subject)
         nt.check(body)
         if not subject.strip() or not body.strip():
-            raise ValueError("Subject and message are required")
+            raise ValueError("Subject and message are required.")
         recips, desc = _audience(db, f)
         attachment = ""
         up = f.get("attachment")
@@ -88,7 +88,7 @@ async def preview(request: Request, db=Depends(get_db), user=Depends(current_use
                     if written > MAX_ATTACHMENT_BYTES:
                         out.close()
                         dest.unlink(missing_ok=True)
-                        raise ValueError("Attachment must be 25 MB or smaller")
+                        raise ValueError("Attachment must be 25 MB or smaller.")
                     out.write(chunk)
             attachment = str(dest)
         elif f.get("attachment_path"):
@@ -117,7 +117,7 @@ async def send(request: Request, db=Depends(get_db), user=Depends(current_user))
     recips, desc = _audience(db, f)
     recips = [r for r in recips if (r.get("borrower") or r.get("investor")).id in keep]
     if not recips:
-        flash(request, "No recipients selected", "err")
+        flash(request, "No recipients selected.", "err")
         return redirect(f"/notifications/new?audience={audience}")
     attachment = f.get("attachment_path") or ""
     if attachment and config.company_storage().resolve() not in Path(attachment).resolve().parents:
@@ -134,7 +134,7 @@ async def send(request: Request, db=Depends(get_db), user=Depends(current_user))
         db.add(NotificationTemplate(name=f.get("template_name")[:200], audience=audience,
                                     subject=f.get("subject") or "", body=f.get("body") or ""))
     nt.start(db, n)
-    flash(request, f"Sending to {len(recips)} {audience}s")
+    flash(request, f"Sending to {len(recips)} {audience}s.")
     return redirect(f"/notifications/{n.id}")
 
 
@@ -226,7 +226,7 @@ async def save_template(request: Request, db=Depends(get_db), user=Depends(curre
         t.subject, t.body = d["subject"], d["body"]
         audit(db, user.email, "template.reset", "template", t.id, t.key)
         db.commit()
-        flash(request, f"\"{t.name}\" restored to the built-in wording")
+        flash(request, f"\"{t.name}\" restored to the built-in wording.")
         return redirect(f"/notifications/templates/auto/{t.key}")
     try:
         et.check(subject)
@@ -257,7 +257,7 @@ async def save_template(request: Request, db=Depends(get_db), user=Depends(curre
     db.flush()
     audit(db, user.email, "template.save", "template", t.id, t.key or t.name)
     db.commit()
-    flash(request, f"\"{t.name}\" saved")
+    flash(request, f"\"{t.name}\" saved.")
     return redirect(f"/notifications/templates?tab={'auto' if t.system else 'custom'}")
 
 
@@ -268,7 +268,7 @@ def delete_template(request: Request, tid: int, db=Depends(get_db), user=Depends
         audit(db, user.email, "template.delete", "template", t.id, t.name)
         db.delete(t)
         db.commit()
-        flash(request, f"\"{t.name}\" deleted")
+        flash(request, f"\"{t.name}\" deleted.")
     return redirect("/notifications/templates?tab=custom")
 
 
@@ -299,5 +299,5 @@ def retry(request: Request, nid: int, db=Depends(get_db), user=Depends(current_u
         raise HTTPException(404)
     n.status = "sending"
     nt.start(db, n)
-    flash(request, "Retrying failed deliveries")
+    flash(request, "Retrying failed deliveries.")
     return redirect(f"/notifications/{nid}")

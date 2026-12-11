@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Review payment · Loan {{ loan.loan_number }}{% endblock %}{% block content %}
+<div class="head"><div><h1>Review payment</h1><div class="sub" style="margin-bottom:0">Loan <a href="/loans/{{ loan.id }}">{{ loan.loan_number }}</a> · {{ loan.borrower.name }}</div></div></div>
+{% for w in warnings %}<div class="flash warn">{{ w }}</div>{% endfor %}
+<div class="grid g2">
+<div class="card"><h2 class="h3" style="margin-top:0">{{ amt|usd }} received {{ eff|d }}</h2>
+<p class="small muted" style="margin-top:0">{{ {'check': 'Check', 'ach': 'ACH', 'wire': 'Wire', 'cash': 'Cash', 'portal': 'Portal', 'other': 'Other'}.get(method, method|capitalize) }}{% if fields.reference %} · {{ fields.reference }}{% endif %}{% if is_payoff %} · <b>Payoff</b>{% endif %}</p>
+<table class="info">
+{% if split.fees %}<tr><td>Late charges and fees</td><td class="n">{{ split.fees|usd }}</td></tr>{% endif %}
+<tr><td>Interest</td><td class="n">{{ split.interest|usd }}</td></tr>
+<tr><td>Principal</td><td class="n">{{ split.principal|usd }}</td></tr>
+{% if split.escrow %}<tr><td>Escrow</td><td class="n">{{ split.escrow|usd }}</td></tr>{% endif %}
+{% if split.suspense %}<tr><td>{{ 'Held as unapplied funds' if split.suspense > 0 else 'From unapplied funds' }}</td><td class="n">{{ split.suspense|usd }}</td></tr>{% endif %}
+<tr class="tot"><td><b>Total</b></td><td class="n"><b>{{ amt|usd }}</b></td></tr>
+</table>
+{% if split.installments %}<p class="small muted" style="margin-bottom:0">Pays {{ split.installments }} installment{{ 's' if split.installments != 1 }}{% if split.due_date %}, starting with the one due {{ split.due_date|d }}{% endif %}.</p>{% endif %}
+</div>
+<div class="card"><h2 class="h3" style="margin-top:0">After posting</h2>
+<dl class="kv">
+<dt>Principal balance</dt><dd>{{ before.principal|usd }} → <b>{{ after.principal|usd }}</b></dd>
+<dt>Next due</dt><dd>{{ before.next_due|d }} → <b>{{ after.next_due|d }}</b></dd>
+{% if after.status != before.status %}<dt>Status</dt><dd><b>{{ after.status.replace('_', ' ')|capitalize }}</b></dd>{% endif %}
+</dl></div></div>
+<div class="actions">
+<form method="post" action="/loans/{{ loan.id }}/payment">{% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button class="btn">Post payment</button></form>
+<form method="post" action="/loans/{{ loan.id }}/payment/edit">{% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<button class="btn secondary">Change</button></form>
+<a class="btn secondary" href="/loans/{{ loan.id }}">Cancel</a>
+</div>
+<p class="small muted">Nothing is saved until you choose <b>Post payment</b>.</p>
+{% endblock %}

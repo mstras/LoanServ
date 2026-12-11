@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <div class="head"><div><h1>{% if t.system %}{{ t.name }}{% elif t.id %}Edit “{{ t.name }}”{% else %}New {{ view.audience }} template{% endif %}</h1>
-<div class="sub">{% if t.system %}Automatic email to {{ t.audience }}s · {{ d.when }}{% else %}Custom template — send it from <a href="/notifications">Notifications</a>, or from a {{ view.audience }}'s page{% endif %}</div></div>
+<div class="sub">{% if t.system %}Automatic email to {{ t.audience }}s · {{ d.when }}{% else %}Custom template — send it from <a href="/notifications">Notifications</a>, or from a {{ view.audience }}'s page.{% endif %}</div></div>
 <div class="actions"><a class="btn secondary" href="/notifications/templates?tab={{ 'auto' if t.system else 'custom' }}">All templates</a></div></div>
 {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
 <form method="post" action="/notifications/templates/save"><input type="hidden" name="key" value="{{ t.key if t.system else '' }}"><input type="hidden" name="id" value="{{ t.id or '' }}">
@@ -12,15 +12,15 @@
 <div class="field"><label>Message</label><textarea name="body" required style="min-height:380px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">{{ body }}</textarea></div>
 <div class="actions"><button class="btn" name="action" value="save">Save</button><button class="btn secondary" name="action" value="preview">Preview changes</button>
 {% if user_email %}<button class="btn secondary" name="action" value="test" title="Sends the sample below to {{ user_email }}">Send me a test</button>{% endif %}
-{% if t.system and customized %}<button class="btn secondary" name="action" value="reset" formnovalidate onclick="return confirm('Replace your wording with the built-in default?')">Restore default</button>{% endif %}
+{% if t.system and customized %}<button class="btn secondary" name="action" value="reset" formnovalidate data-confirm="Replace your wording with the built-in default? Your changes will be lost." data-confirm-ok="Use the default" data-danger>Restore default</button>{% endif %}
 {% if not t.system and t.id %}<a class="btn secondary" href="/notifications/new?audience={{ t.audience }}&template={{ t.id }}">Send…</a>{% endif %}</div>
-{% if t.system %}<p class="small muted" style="margin-bottom:0">{% if customized %}<span class="badge blue">edited</span> This differs from the built-in wording.{% else %}Built-in wording.{% endif %} Unsaved changes are not used until you save.</p>{% endif %}
+{% if t.system %}<p class="small muted" style="margin-bottom:0">{% if customized %}<span class="badge blue">Edited</span> This differs from the built-in wording.{% else %}Built-in wording.{% endif %} Unsaved changes are not used until you save.</p>{% endif %}
 </div>
-<div class="card"><h3 style="margin-top:0">Merge fields</h3>
+<div class="card"><h2 class="h3" style="margin-top:0">Merge fields</h2>
 <p class="small">Click a field to insert it. Money: <code>{{ '{{' }} amount|usd {{ '}}' }}</code> · dates: <code>{{ '{{' }} due_date|d {{ '}}' }}</code> · rates: <code>{{ '{{' }} rate|pct {{ '}}' }}</code> · optional text: <code>{{ '{%' }} if portal_link {{ '%}' }}…{{ '{%' }} endif {{ '%}' }}</code></p>
 <table class="small">{% for f, desc in fields %}<tr><td style="white-space:nowrap"><a href="#" onclick="ins('{{ f }}');return false"><code>{{ f }}</code></a></td><td class="muted">{{ desc }}</td></tr>{% endfor %}</table></div>
 </div>
-<div><div class="card" style="position:sticky;top:12px"><h3 style="margin-top:0">Preview <span class="small muted" style="font-weight:400">— sample data{% if sample %} for {{ sample.to }}{% endif %}</span></h3>
+<div><div class="card" style="position:sticky;top:12px"><h2 class="h3" style="margin-top:0">Preview <span class="small muted" style="font-weight:400">— sample data{% if sample %} for {{ sample.to }}{% endif %}</span></h2>
 {% if sample %}<div class="small muted">Subject</div><div style="font-weight:600;margin-bottom:12px">{{ sample.subject }}</div>
 <div style="white-space:pre-wrap;border-top:1px solid var(--line);padding-top:12px">{{ sample.body }}</div>
 {% if t.key in ('statement', 'investor_statement') %}<div class="small muted" style="margin-top:10px">📎 statement PDF attached</div>{% endif %}

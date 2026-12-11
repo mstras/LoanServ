@@ -86,7 +86,7 @@ async def add_entry(request: Request, aid: int, db=Depends(get_db), user=Depends
     db.add(e)
     audit(db, user.email, "trust.entry", "trust_account", aid, f"{amt} {e.payee}")
     db.commit()
-    flash(request, "Entry recorded")
+    flash(request, "Entry recorded.")
     return redirect(f"/trust?account={aid}")
 
 

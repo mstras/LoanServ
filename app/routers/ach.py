@@ -45,7 +45,7 @@ async def make_debit(request: Request, db=Depends(get_db), user=Depends(current_
         return redirect(f"/ach/batches/{batch.id}")
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        flash(request, f"Could not build file: {e}", "err")
+        flash(request, f"The NACHA file wasn't built: {e}", "err")
         return redirect(f"/ach?eff={eff}")
 
 
@@ -82,7 +82,7 @@ async def batch_status(request: Request, bid: int, db=Depends(get_db), user=Depe
             db.commit()
             n = notifications.send_deposit_notices(db, b, user.email)
             if n:
-                flash(request, f"Marked uploaded — deposit notices are being sent to {len(n.recipients)} investors")
+                flash(request, f"Marked uploaded — deposit notices are being sent to {len(n.recipients)} investors.")
     elif action == "notify" and b.kind == "credit" and b.status != "void":
         from ..services import notifications
         n = notifications.send_deposit_notices(db, b, user.email)
@@ -101,7 +101,7 @@ async def batch_status(request: Request, bid: int, db=Depends(get_db), user=Depe
                 for d in db.query(Distribution).filter(Distribution.ach_entry_id == e.id):
                     d.paid, d.paid_date, d.ach_entry_id = False, None, None
         b.status = "void"
-        flash(request, "Batch voided — do not upload this file")
+        flash(request, "Batch voided — do not upload this file.")
     audit(db, user.email, f"ach.batch_{action}", "ach_batch", bid)
     db.commit()
     return redirect(f"/ach/batches/{bid}")

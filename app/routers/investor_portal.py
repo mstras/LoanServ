@@ -116,13 +116,13 @@ def tax_form(year: int, db=Depends(get_db), inv=Depends(portal_investor)):
 async def change_password(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
     f = await request.form()
     if not check_password(f.get("current") or "", inv.portal_password_hash):
-        flash(request, "Current password is incorrect", "err")
+        flash(request, "Current password is incorrect.", "err")
     elif len(f.get("new") or "") < 10:
-        flash(request, "New password must be at least 10 characters", "err")
+        flash(request, "New password must be at least 10 characters.", "err")
     else:
         inv.portal_password_hash = hash_password(f["new"])
         db.commit()
-        flash(request, "Password changed")
+        flash(request, "Password changed.")
     return redirect("/investor")
 
 
@@ -145,10 +145,10 @@ async def change_bank(request: Request, db=Depends(get_db), inv=Depends(portal_i
     f = await request.form()
     try:
         if not check_password(f.get("password") or "", inv.portal_password_hash):
-            raise ValueError("Your portal password is incorrect")
+            raise ValueError("Your portal password is incorrect.")
         routing, acct = bank.clean(f.get("routing"), f.get("account"), f.get("account2"))
         if f.get("agree") != "1":
-            raise ValueError("Please check the authorization box")
+            raise ValueError("Please check the authorization box.")
         status = bank.investor_portal_change(db, inv, routing, acct, f.get("account_type") or "checking",
                                              request.client.host if request.client else "")
         db.commit()
@@ -165,7 +165,7 @@ async def change_bank(request: Request, db=Depends(get_db), inv=Depends(portal_i
 def cancel_bank(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
     bank.reject_pending(db, inv, f"investor portal:{inv.email}")
     db.commit()
-    flash(request, "Bank change request cancelled")
+    flash(request, "Bank change request canceled.")
     return redirect("/investor#bank")
 
 
@@ -196,7 +196,7 @@ def cancel_request(request: Request, rid: int, db=Depends(get_db), inv=Depends(p
     try:
         rq.cancel(db, r, f"investor portal:{inv.email}")
         db.commit()
-        flash(request, "Request cancelled")
+        flash(request, "Request canceled.")
     except ValueError as e:
         db.rollback()
         flash(request, str(e), "err")

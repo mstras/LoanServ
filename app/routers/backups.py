@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 
 from .. import config
 from ..db import get_db
-from ..deps import admin_only, flash, redirect, render
+from ..deps import admin_only, flash, redirect, render, send_back
 from ..services import backup_crypto as bc
 from ..services import backups as bk
 from ..security import encrypt
@@ -77,7 +77,7 @@ def _job(request: Request, kind: str, target, *args, **kw) -> str:
 async def create_backup(request: Request, db=Depends(get_db), user=Depends(admin_only)):
     comp = _comp(request)
     if bk.busy(comp.slug):
-        flash(request, "A backup or restore is already running for this company", "err")
+        flash(request, "A backup or restore is already running for this company.", "err")
         return redirect("/settings/backups")
     f = await request.form()
     note = (f.get("note") or "").strip()
@@ -133,7 +133,7 @@ async def upload(request: Request, db=Depends(get_db), user=Depends(admin_only))
     f = await request.form()
     up = f.get("file")
     if up is None or not getattr(up, "filename", ""):
-        flash(request, "Choose a backup file to upload", "err")
+        flash(request, "Choose a backup file to upload.", "err")
         return redirect("/settings/backups")
     tmp = Path(tempfile.mkstemp(suffix=".upload", dir=bk.backup_dir(comp.slug), prefix=".upload-")[1])
     written = 0
@@ -152,7 +152,7 @@ async def upload(request: Request, db=Depends(get_db), user=Depends(admin_only))
         return redirect("/settings/backups")
     audit(db, user.email, "backup.upload", detail=dest.name)
     db.commit()
-    flash(request, f"Uploaded {dest.name} — use Restore to bring it in")
+    flash(request, f"Uploaded {dest.name} — use Restore to bring it in.")
     return redirect("/settings/backups")
 
 
@@ -192,17 +192,17 @@ async def restore(request: Request, name: str, db=Depends(get_db), user=Depends(
             raise HTTPException(403)
         new_name = re.sub(r"\s+", " ", (f.get("new_name") or "").strip())[:120]
         if not new_name:
-            flash(request, "Name the new company", "err")
+            flash(request, "Name the new company.", "err")
             return redirect(f"/settings/backups/{name}/restore")
         jid = _job(request, "restore", bk.restore_new, p, new_name, user.id, user.email, password=password)
         return redirect(f"/settings/backups/jobs/{jid}")
     if mode != "replace":
         raise HTTPException(400)
     if (f.get("confirm") or "").strip().lower() != comp.name.strip().lower():
-        flash(request, f"Type the company name, {comp.name}, to confirm", "err")
+        flash(request, f"Type the company name, {comp.name}, to confirm.", "err")
         return redirect(f"/settings/backups/{name}/restore")
     if bk.busy(comp.slug):
-        flash(request, "A backup or restore is already running for this company", "err")
+        flash(request, "A backup or restore is already running for this company.", "err")
         return redirect("/settings/backups")
     jid = _job(request, "restore", bk.restore_over, p, comp.db_key, comp.slug, comp.name, user.email,
                password=password, safety_password=company_pw)
@@ -221,11 +221,9 @@ async def set_password(request: Request, db=Depends(get_db), user=Depends(admin_
         return redirect("/settings/backups")
     pw, again = f.get("password") or "", f.get("confirm") or ""
     if len(pw) < bc.MIN_PASSWORD:
-        flash(request, f"Use at least {bc.MIN_PASSWORD} characters", "err")
-        return redirect("/settings/backups")
+        return send_back(request, f, {"password": f"Use at least {bc.MIN_PASSWORD} characters."}, "/settings/backups")
     if pw != again:
-        flash(request, "The two passwords don't match", "err")
-        return redirect("/settings/backups")
+        return send_back(request, f, {"confirm": "The two passwords don't match."}, "/settings/backups")
     had = bool(get_settings(db).get("backup_password_enc"))
     set_setting(db, "backup_password_enc", encrypt(pw))
     audit(db, user.email, "backup.password", detail="changed" if had else "set")

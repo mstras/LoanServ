@@ -1,9 +1,11 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Sign in — LoanServ</title>
-<link rel="stylesheet" href="/static/style.css">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><script>(function(){try{var t=localStorage.getItem("ls-theme")||"auto";if(t==="auto")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t}catch(e){}})()</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Sign in — LoanServ</title>
+<link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script>
 {% include "_head.html" %}</head><body>
-<div class="center card">{% if brand and brand.logo %}<img src="{{ brand.logo }}" alt="{{ brand.name }}" style="max-height:64px;max-width:260px;display:block;margin:0 0 12px">{% else %}<h1 class="loginmark"><img src="/static/icons/mark.svg" alt="" width="40" height="40"><span>Loan<span style="color:var(--brand2)">Serv</span></span></h1>{% endif %}<p class="sub">Staff sign in</p>
+<main class="center card">{% if brand and brand.logo %}<img src="{{ brand.logo }}" alt="{{ brand.name }}" style="max-height:64px;max-width:260px;display:block;margin:0 0 12px">{% else %}<h1 class="loginmark"><img src="/static/icons/mark.svg" alt="" width="40" height="40"><span>Loan<span style="color:var(--brand2)">Serv</span></span></h1>{% endif %}<p class="sub">Staff sign in</p>
 {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
 <form method="post" action="/login"><input type="hidden" name="next" value="{{ next }}">
 <div class="field"><label>Email</label><input name="email" type="email" autofocus required></div>
 <div class="field"><label>Password</label><input name="password" type="password" required></div>
-<button class="btn" style="width:100%">Sign in</button></form></div></body></html>
+<button class="btn" style="width:100%">Sign in</button></form></main>{% if form_state %}<script type="application/json" id="form-state">{{ form_state|tojson }}</script>{% endif %}
+</body></html>

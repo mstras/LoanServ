@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 from ..db import get_db
-from ..deps import current_user, fdate, flash, redirect, render
+from ..deps import group_problems, current_user, fdate, flash, redirect, render
 from ..models import Loan, Statement
 from ..services import documents
 from ..services.common import audit, smtp_configured
@@ -27,10 +27,11 @@ async def run(request: Request, db=Depends(get_db), user=Depends(current_user)):
     res = documents.run_statements(db, d, email=f.get("email") == "1")
     audit(db, user.email, "statement.run", detail=res)
     db.commit()
-    msg = f"{res['generated']} statements generated, {res['emailed']} emailed"
-    if res["errors"]:
-        msg += ". Problems: " + "; ".join(res["errors"][:5])
-    flash(request, msg, "warn" if res["errors"] else "ok")
+    n, sent, probs = res["generated"], res["emailed"], res["errors"]
+    msg = f"{n} statement{'s' if n != 1 else ''} generated; {sent if sent else 'none'} emailed."
+    if probs:
+        msg += f" {len(probs)} couldn't be emailed — see the details."
+    flash(request, msg, "warn" if probs else "ok", details=group_problems(probs))
     return redirect("/statements")
 
 
@@ -40,7 +41,7 @@ def print_all(request: Request, on: str = "", only: str = "all", duplex: int = 0
     """Every statement of one date as a single PDF, for printing and mailing."""
     d = fdate(on, None)
     if not d:
-        flash(request, "Choose a statement date", "err")
+        flash(request, "Choose a statement date.", "err")
         return redirect("/statements")
     pdf, n, missing = documents.combined_statements(db, d, only_not_emailed=only == "paper", duplex=bool(duplex))
     if not n:

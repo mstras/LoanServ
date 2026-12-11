@@ -64,7 +64,7 @@ def test_estimated_bill_and_accrued_interest(env):
     expected = (Decimal("500000") * Decimal("0.10") * days / 360).quantize(Decimal("0.01"))
     assert est["estimated"] and est["total"] == expected
     page = staff.get(f"/loans/{lid}").text
-    assert f"{expected:,}" in page and "estimate" in page and "(est.)" in page
+    assert f"{expected:,}" in page and "Estimate" in page and "(est.)" in page
     accrued = (Decimal("500000") * Decimal("0.10") * (today - funded).days / 360).quantize(Decimal("0.01"))
     assert "Interest accrued to date" in page and f"${accrued:,}" in page
     # the payment box isn't pre-filled with an estimate
@@ -85,7 +85,7 @@ def test_property_column_and_search(env):
     staff, slug, key, tag = env
     lid, _ = _adb_loan(key, slug, tag, date.today().replace(day=1))
     page = staff.get("/loans").text
-    assert "<th>Property</th>" in page and "14 Birch Ln, Springfield, NJ 07081" in page
+    assert ">Property<" in page and "sort=property" in page and "14 Birch Ln, Springfield, NJ 07081" in page
     assert f"A-{tag}" in staff.get("/loans?q=Birch").text
     assert f"A-{tag}" not in staff.get("/loans?q=Nowhere Street").text
 

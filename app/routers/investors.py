@@ -6,10 +6,11 @@ from fastapi.responses import Response
 
 from .. import config
 from ..db import get_db
-from ..deps import current_user, fdate, flash, redirect, render, safe_redirect_url
+from ..deps import group_problems, current_user, fdate, flash, redirect, render, safe_redirect_url, send_back
 from ..models import Distribution, Investor
 from ..security import encrypt
 from ..services import ach, bank
+from ..services import listing
 from ..services.common import audit, get_settings
 
 router = APIRouter(prefix="/investors")
@@ -17,7 +18,8 @@ ZERO = Decimal("0.00")
 
 
 @router.get("")
-def investor_list(request: Request, show: str = "", db=Depends(get_db), user=Depends(current_user)):
+def investor_list(request: Request, show: str = "", q: str = "", sort: str = "name", dir: str = "asc", page: int = 1,
+                  per: int = 50, db=Depends(get_db), user=Depends(current_user)):
     from sqlalchemy import func
     from ..services import portal_auth as pa
     from ..services.parties import needs_review
@@ -38,7 +40,15 @@ def investor_list(request: Request, show: str = "", db=Depends(get_db), user=Dep
         rows = [r for r in rows if needs_review(r["i"])]
     elif show in ("none", "invited", "active"):
         rows = [r for r in rows if r["status"] == show or (show == "none" and r["status"] == "expired")]
-    return render(request, "investors/list.html", rows=rows, show=show, review=review)
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if ql in (r["i"].name or "").lower() or ql in (r["i"].email or "").lower()]
+    keys = {"name": lambda r: r["i"].name, "email": lambda r: r["i"].email, "loans": lambda r: r["loans"],
+            "funded": lambda r: r["share"], "owed": lambda r: r["owed"], "portal": lambda r: r["status"]}
+    rows, sort, desc = listing.sort_rows(rows, sort, dir == "desc", keys, "name")
+    pg = listing.page_of(rows, page, per)
+    return render(request, "investors/list.html", rows=pg["rows"], pg=pg, show=show, review=review, q=q, sort=sort,
+                  desc=desc)
 
 
 @router.post("/invite")
@@ -50,7 +60,7 @@ async def bulk_invite(request: Request, db=Depends(get_db), user=Depends(current
     n, count = pa.bulk_invite(db, pa.INVESTOR, people, user.email)
     db.commit()
     if not n:
-        flash(request, "Nobody to invite — the people you picked have no email address or already have access", "warn")
+        flash(request, "Nobody to invite — the people you picked have no email address or already have access.", "warn")
         return redirect("/investors?show=none")
     flash(request, f"Sending {count} portal invite{'s' if count != 1 else ''}")
     return redirect(f"/notifications/{n.id}")
@@ -83,18 +93,19 @@ async def run_statements(request: Request, db=Depends(get_db), user=Depends(curr
     f = await request.form()
     s, e = fdate(f.get("start")), fdate(f.get("end"))
     if not s or not e or e < s:
-        flash(request, "Choose a valid period", "err")
+        flash(request, "Choose a valid period.", "err")
         return redirect("/investors/statements")
     ids = {int(k[4:]) for k in f.keys() if k.startswith("inv_")}
     res = ist.run_batch(db, s, e, send=f.get("email") == "1", actor=user.email, investor_ids=ids or None)
     audit(db, user.email, "investor_statements.run", detail=f"{s}..{e} {res}")
     db.commit()
-    msg = f"{res['generated']} statements generated, {res['emailed']} emailed"
+    n, sent, probs = res["generated"], res["emailed"], res["errors"]
+    msg = f"{n} statement{'s' if n != 1 else ''} generated; {sent if sent else 'none'} emailed."
     if res["skipped_email"]:
-        msg += f", {res['skipped_email']} not emailed (no email address or opted out)"
-    if res["errors"]:
-        msg += ". Problems: " + "; ".join(res["errors"][:5])
-    flash(request, msg, "warn" if res["errors"] else "ok")
+        msg += f" {res['skipped_email']} not emailed (no email address, or they opted out)."
+    if probs:
+        msg += f" {len(probs)} had problems — see the details."
+    flash(request, msg, "warn" if probs else "ok", details=group_problems(probs))
     return redirect(f"/investors/statements?start={s}&end={e}")
 
 
@@ -164,9 +175,9 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
     from ..services.parties import apply_form
     problems = apply_form(i, f)
     if problems:
+        from ..services.parties import problem_fields
         db.rollback()
-        flash(request, "Not saved: " + "; ".join(problems), "err")
-        return redirect(f"/investors/{iid}" if iid else "/investors/new")
+        return send_back(request, f, problem_fields(problems), f"/investors/{iid}" if iid else "/investors/new")
     i.notes = (f.get("notes") or "").strip()
     i.send_1099 = f.get("send_1099") == "1"
     from ..services.schedule import FREQUENCIES
@@ -192,7 +203,7 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
             routing, acct = bank.clean(routing or i.routing, acct)
             bank.set_investor_bank(db, i, routing, acct, atype, user.email)
         except ValueError as e:
-            flash(request, f"Bank info not saved: {e}", "err")
+            flash(request, f"The bank details weren't saved: {e}", "err")
     elif atype != i.account_type and i.account_enc:
         i.account_type = atype
     audit(db, user.email, "investor.save", "investor", i.id, i.name)
@@ -208,10 +219,10 @@ async def bank_pending(request: Request, iid: int, db=Depends(get_db), user=Depe
     f = await request.form()
     if f.get("action") == "approve":
         bank.approve_pending(db, i, user.email)
-        flash(request, f"New deposit account ••••{i.account_last4} approved")
+        flash(request, f"New deposit account ••••{i.account_last4} approved.")
     else:
         bank.reject_pending(db, i, user.email)
-        flash(request, "Bank change rejected — the current account stays in place", "warn")
+        flash(request, "Bank change rejected — the current account stays in place.", "warn")
     db.commit()
     return redirect(f"/investors/{iid}")
 
@@ -223,8 +234,8 @@ async def mark_paid(request: Request, iid: int, db=Depends(get_db), user=Depends
     dists = ach.mark_distributions_paid(db, iid, paid_date, user.email, f.get("reference") or "",
                                         as_of=fdate(f.get("as_of"), date.today()), everything=f.get("early") == "1")
     db.commit()
-    msg = f"{len(dists)} distribution(s) totalling ${sum(d.net for d in dists):,.2f} marked paid" if dists else \
-        "Nothing was due to mark paid"
+    msg = f"{len(dists)} distribution{'s' if len(dists) != 1 else ''} totaling ${sum(d.net for d in dists):,.2f} marked paid." if dists else \
+        "Nothing was due to mark paid."
     if f.get("notify") == "1" and dists:
         from ..services import notifications
         notifications.send_payment_notice(db, db.get(Investor, iid), dists, [], paid_date,
@@ -273,7 +284,7 @@ async def investor_portal_access(request: Request, iid: int, db=Depends(get_db),
     from ..services import portal_auth as pa
     if action in ("invite", "reset"):
         if not i.email:
-            flash(request, "Add an email address first", "err")
+            flash(request, "Add an email address first.", "err")
             return redirect(f"/investors/{i.id}")
         if action == "invite":
             ok, err, link = pa.send_invite(db, pa.INVESTOR, i)
@@ -291,7 +302,7 @@ async def investor_portal_access(request: Request, iid: int, db=Depends(get_db),
     elif action == "disable":
         i.portal_password_hash = i.portal_invite_token = ""
         i.portal_token_expires = None
-        flash(request, "Portal access removed — they're signed out right away")
+        flash(request, "Portal access removed — they're signed out right away.")
     audit(db, user.email, f"investor.portal_{action}", "investor", iid)
     db.commit()
     return redirect(f"/investors/{iid}")

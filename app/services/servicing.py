@@ -676,7 +676,7 @@ def _trust(db, loan: Loan, t: Transaction, sign: int, memo: str):
 
 def post(db, loan: Loan, actor: str, **kw) -> Transaction:
     if loan.frozen:
-        raise ValueError("This loan is an archived import and is read-only")
+        raise ValueError("This loan is an archived import and is read-only.")
     t = Transaction(loan_id=loan.id, created_by=actor, **kw)
     db.add(t)
     db.flush()
@@ -688,9 +688,9 @@ def post(db, loan: Loan, actor: str, **kw) -> Transaction:
 
 def reverse(db, loan: Loan, t: Transaction, actor: str, reason: str) -> Transaction:
     if loan.frozen:
-        raise ValueError("This loan is an archived import and is read-only")
+        raise ValueError("This loan is an archived import and is read-only.")
     if t.loan_id != loan.id or t.reversed or t.historical or t.type == "reversal":
-        raise ValueError("This transaction cannot be reversed")
+        raise ValueError("This transaction cannot be reversed.")
     t.reversed = True
     r = Transaction(loan_id=loan.id, type="reversal", effective_date=date.today(), amount=t.amount,
                     reversal_of_id=t.id, memo=f"Reversal of #{t.id}: {reason}", created_by=actor)

@@ -68,10 +68,10 @@ async def send_payoff(request: Request, rid: int, db=Depends(get_db), user=Depen
     f = await request.form()
     try:
         if not r.is_open:
-            raise ValueError("This request is already closed")
+            raise ValueError("This request is already closed.")
         good = fdate(f.get("good_through"))
         if not good or good < date.today():
-            raise ValueError("Choose a good-through date today or later")
+            raise ValueError("Choose a good-through date today or later.")
         if not r.loan.frozen:
             servicing.rebuild(db, r.loan)
         extra = []
@@ -97,14 +97,14 @@ async def send_return(request: Request, rid: int, db=Depends(get_db), user=Depen
     f = await request.form()
     try:
         if not r.is_open:
-            raise ValueError("This request is already closed")
+            raise ValueError("This request is already closed.")
         amounts = {int(k[4:]): fdec(v) for k, v in f.items() if k.startswith("amt_") and (v or "").strip()}
         msgs = rq.complete_capital_return(db, r, {k: v for k, v in amounts.items() if v > Decimal(0)},
                                           fdate(f.get("eff"), date.today()), f.get("pay_by") or "ach", user.email,
                                           reference=f.get("reference") or "", notify=f.get("notify") == "1")
         r.staff_notes = (f.get("staff_notes") or r.staff_notes or "").strip()
         db.commit()
-        flash(request, " · ".join(msgs))
+        flash(request, msgs[0] if msgs else "Done.", details=msgs[1:])
     except Exception as e:  # noqa: BLE001
         db.rollback()
         flash(request, str(e), "err")
@@ -122,7 +122,7 @@ async def update(request: Request, rid: int, db=Depends(get_db), user=Depends(cu
             r.status = "in_progress"
         elif action == "decline":
             if not (f.get("reason") or "").strip():
-                raise ValueError("Enter a reason — it's sent to the requester")
+                raise ValueError("Enter a reason — it's sent to the requester.")
             rq.decline(db, r, f.get("reason").strip(), user.email)
         elif action == "complete":  # handled outside LoanServ
             r.status, r.handled_by = "completed", user.email
@@ -130,10 +130,10 @@ async def update(request: Request, rid: int, db=Depends(get_db), user=Depends(cu
             r.handled_at = now()
         elif action == "reopen" and not r.is_open:
             if r.status == "completed" and r.kind == "capital_return" and r.result_amount:
-                raise ValueError("Completed capital return requests cannot be reopened")
+                raise ValueError("Completed capital return requests cannot be reopened.")
             r.status = "in_progress"
         db.commit()
-        flash(request, "Request updated")
+        flash(request, "Request updated.")
     except Exception as e:  # noqa: BLE001
         db.rollback()
         flash(request, str(e), "err")

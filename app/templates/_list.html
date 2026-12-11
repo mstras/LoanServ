@@ -1,0 +1,16 @@
+{# Sortable column header and pager for long lists. Needs `request`, `sort`, `desc`. #}
+{% macro th(label, key, cls='') -%}
+{%- set on = sort == key -%}
+<th class="{{ cls }}" {% if on %}aria-sort="{{ 'descending' if desc else 'ascending' }}"{% endif %}><a class="sortlink{{ ' on' if on }}" href="{{ url_with(request, sort=key, dir=('asc' if on and desc else ('desc' if on else None)), page=None) }}">{{ label }}<span class="arrow" aria-hidden="true">{{ ('▼' if desc else '▲') if on else '↕' }}</span></a></th>
+{%- endmacro %}
+{% macro pager(p, noun='items') -%}
+{% if p.total %}<nav class="pager" aria-label="Pages">
+<span class="small muted">{{ '{:,}'.format(p.first) }}–{{ '{:,}'.format(p.last) }} of {{ '{:,}'.format(p.total) }} {{ noun }}</span>
+{% if p.pages > 1 %}<span class="pages">
+{% if p.page > 1 %}<a href="{{ url_with(request, page=p.page - 1) }}" rel="prev">‹ Previous</a>{% endif %}
+{% for n in page_numbers(p.page, p.pages) %}{% if n is none %}<span class="gap">…</span>{% elif n == p.page %}<span class="cur" aria-current="page">{{ n }}</span>{% else %}<a href="{{ url_with(request, page=n) }}">{{ n }}</a>{% endif %}{% endfor %}
+{% if p.page < p.pages %}<a href="{{ url_with(request, page=p.page + 1) }}" rel="next">Next ›</a>{% endif %}
+</span>{% endif %}
+<form method="get" class="perpage">{% for k, v in request.query_params.items() if k not in ('per', 'page') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<label for="per_{{ noun }}" class="small muted">Show</label><select id="per_{{ noun }}" name="per" onchange="this.form.submit()">{% for n in [25, 50, 100, 200] %}<option value="{{ n }}" {{ 'selected' if n == p.per }}>{{ n }}</option>{% endfor %}</select></form>
+</nav>{% endif %}
+{%- endmacro %}

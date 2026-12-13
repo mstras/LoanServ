@@ -21,11 +21,20 @@ def check_password(pw: str, hashed: str) -> bool:
         return False
 
 
-def _fernet() -> Fernet:
+def _fernet_key() -> str:
     key = config.ENCRYPTION_KEY
     if not key:
         key = base64.urlsafe_b64encode(hashlib.sha256(("enc:" + config.SECRET_KEY).encode()).digest()).decode()
-    return Fernet(key.encode())
+    return key
+
+
+def _fernet() -> Fernet:
+    return Fernet(_fernet_key().encode())
+
+
+def key_fingerprint() -> str:
+    """Short, stable ID of the encryption key: SHA-256 of the raw 32-byte Fernet key (signing + encryption halves)."""
+    return hashlib.sha256(base64.urlsafe_b64decode(_fernet_key().encode())).hexdigest()[:16]
 
 
 def encrypt(value: str) -> str:

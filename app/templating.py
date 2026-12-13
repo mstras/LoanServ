@@ -131,20 +131,21 @@ def _pdf_url_fetcher(allowed_dir: Path | None):
     """Restrict WeasyPrint to local branding files for the current company; block all network and other file URIs."""
     from urllib.parse import unquote, urlparse
     from urllib.request import url2pathname
-    from weasyprint import default_url_fetcher
+    from weasyprint.urls import URLFetcher
 
     root = allowed_dir.resolve() if allowed_dir else None
 
-    def fetch(url: str, *args, **kwargs):
-        parsed = urlparse(url or "")
-        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or root is None:
-            raise ValueError(f"Blocked URL in PDF rendering: {parsed.scheme or 'relative'}")
-        target = Path(url2pathname(unquote(parsed.path))).resolve()
-        if not target.is_file() or root not in target.parents:
-            raise ValueError("Blocked local file access in PDF rendering")
-        return default_url_fetcher(target.as_uri(), *args, **kwargs)
+    class _BrandingOnlyFetcher(URLFetcher):
+        def fetch(self, url, headers=None):
+            parsed = urlparse(url or "")
+            if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or root is None:
+                raise ValueError(f"Blocked URL in PDF rendering: {parsed.scheme or 'relative'}")
+            target = Path(url2pathname(unquote(parsed.path))).resolve()
+            if not target.is_file() or root not in target.parents:
+                raise ValueError("Blocked local file access in PDF rendering")
+            return super().fetch(target.as_uri(), headers)
 
-    return fetch
+    return _BrandingOnlyFetcher(allowed_protocols=["file"])
 
 
 def render_pdf(name: str, **ctx) -> bytes:

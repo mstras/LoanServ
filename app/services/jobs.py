@@ -53,12 +53,13 @@ def run_daily(db, today: date | None = None, *, commit_each: bool = False) -> di
                 b = loan.borrower
                 if fees and s.get("late_notices") == "1" and b.email:
                     total = servicing.amount_due(loan, servicing.statement_due_date(loan, today))["total"]
-                    ok, _ = et.send_system(db, "late_notice", b.email, {
+                    ok, err = et.send_system(db, "late_notice", b.email, {
                         **party_ctx(b), "loan_number": loan.loan_number, "due_date": loan.next_due_date,
                         "late_charge": sum(f.amount for f in fees), "amount_due": total,
                         "days_late": servicing.days_delinquent(loan, today), "portal_link": _portal(s)}, loan_id=loan.id)
-                    if ok:
-                        out["late_notices"] += 1
+                    if not ok:
+                        log.warning("late notice for loan %s was not sent: %s", loan.loan_number, err)
+                    out["late_notices"] += 1
                 if s.get("payment_reminders") == "1" and b.email:
                     days = _safe_int(s.get("reminder_days"), 5, lo=0, hi=90)
                     if loan.next_due_date == today + timedelta(days=days) and not _reminded_today(db, loan.id, today, s):
@@ -66,11 +67,12 @@ def run_daily(db, today: date | None = None, *, commit_each: bool = False) -> di
                                       db.query(AchAuthorization).filter(AchAuthorization.loan_id == loan.id))
                         amt = servicing.amount_due(loan, loan.next_due_date)["total"]
                         if amt > 0:
-                            ok, _ = et.send_system(db, "payment_reminder", b.email, {
+                            ok, err = et.send_system(db, "payment_reminder", b.email, {
                                 **party_ctx(b), "loan_number": loan.loan_number, "amount_due": amt,
                                 "due_date": loan.next_due_date, "autopay": autopay, "portal_link": _portal(s)}, loan_id=loan.id)
-                            if ok:
-                                out["reminders"] += 1
+                            if not ok:
+                                log.warning("payment reminder for loan %s was not sent: %s", loan.loan_number, err)
+                            out["reminders"] += 1
                 if commit_each:
                     db.commit()
                 elif ctx is not None:

@@ -46,7 +46,7 @@ def test_c3_adb_post_maturity_bills_do_not_duplicate_balloon_principal(fdb):
 def test_c4_curtailment_does_not_mark_paid_off_with_unbilled_adb_interest_or_penalty(fdb):
     # ADB mid-month curtailment leaves adb_accum > 0 and must stay active until final interest is settled
     adb_loan = _mk_loan(fdb, loan_number="ADB-C4", billing_method="adb", amort_type="interest_only",
-                        interest_method="actual/360", prepay_penalty_pct="0.02", prepay_penalty_months=6)
+                        interest_method="actual/360", prepay_penalty_pct=D("0.02"), prepay_penalty_months=6)
     servicing.post(fdb, adb_loan, "t", type="payment", amount=D("100000"), effective_date=date(2026, 1, 20))
     assert adb_loan.status == "active"
     assert adb_loan.adb_accum > 0

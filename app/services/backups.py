@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import calendar
 import contextlib
-import hashlib
 import json
 import logging
 import os
@@ -68,8 +67,10 @@ def storage_root(slug: str) -> Path:
 
 
 def key_fingerprint() -> str:
-    from ..security import _fernet
-    return hashlib.sha256(_fernet()._signing_key + _fernet()._encryption_key).hexdigest()[:16]
+    # Same value as before (sha256 of signing key + encryption key), without Fernet's private attributes,
+    # which cryptography 45+ no longer exposes.
+    from ..security import key_fingerprint as _fp
+    return _fp()
 
 
 def _lock(slug: str) -> threading.Lock:

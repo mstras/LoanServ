@@ -187,8 +187,8 @@ def add_missing_columns(eng, metadata):
     """Additive schema upgrades: add columns that exist in the models but not yet in the database
     (create_all only creates missing tables). Removing or changing columns still needs a real migration."""
     from sqlalchemy import inspect
-    insp = inspect(eng)
     with eng.begin() as conn:
+        insp = inspect(conn)  # inspect on the same connection: a second checkout would BEGIN inside this transaction
         for table in metadata.sorted_tables:
             if not insp.has_table(table.name):
                 continue

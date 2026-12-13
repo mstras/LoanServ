@@ -74,15 +74,20 @@ def sync_distributions(db, loan: Loan):
               .all())
     pays = (db.query(Transaction).filter(Transaction.loan_id == loan.id, Transaction.type == "payment",
                                          Transaction.historical.is_(False)).all())
-    timeline = [(e.effective_date, 0, e.id, "e", e) for e in events if e.transaction_id not in reversed_ids]
-    timeline += [(t.effective_date, 1, t.id, "t", t) for t in pays]
-    timeline.sort(key=lambda x: x[:3])
+    # FundingEvents linked to a transaction (e.g., draws) sort by transaction_id alongside same-day payments;
+    # standalone funding events (e.g., initial buy-ins) sort before same-day payments.
+    timeline = [
+        (e.effective_date, 1 if e.transaction_id else 0, e.transaction_id or e.id, 0, e.id, "e", e)
+        for e in events if e.transaction_id not in reversed_ids
+    ]
+    timeline += [(t.effective_date, 1, t.id, 1, t.id, "t", t) for t in pays]
+    timeline.sort(key=lambda x: x[:5])
 
     schedule = late_share_schedule(db)
     bal = {p.id: (p.board_amount or ZERO) for p in parts}
     by_inv = {p.investor_id: p for p in parts}
     desired = {}
-    for _, _, _, kind, obj in timeline:
+    for _, _, _, _, _, kind, obj in timeline:
         if kind == "e":
             p = by_inv.get(obj.investor_id)
             if p is not None and p.pct is None:
@@ -92,15 +97,42 @@ def sync_distributions(db, loan: Loan):
         if t.reversed:
             continue
         before = t.principal_after + t.principal
+        raw_shares: list[tuple[Participation, Decimal]] = []
         for p in parts:
             if p.pct is not None:
-                share = p.pct
+                share = max(p.pct, Decimal(0))
             else:
                 share = (bal[p.id] / before) if before > 0 else ZERO
                 share = min(max(share, Decimal(0)), Decimal(1))
-            if share <= 0:
-                continue
-            prin, gross, fee, other = _split(loan, p, t, share, late_share_on(schedule, t.effective_date))
+            if share > 0:
+                raw_shares.append((p, share))
+        total_share = sum((s for _, s in raw_shares), Decimal(0))
+        scale = (Decimal(1) / total_share) if total_share > Decimal(1) else Decimal(1)
+        late_frac = late_share_on(schedule, t.effective_date)
+
+        # Reconcile principal rounding pennies when 100% dollar-funded so sum(p.balance) tracks loan.principal_balance.
+        dollar_only = raw_shares and all(p.pct is None for p, _ in raw_shares)
+        full_dollar = dollar_only and before > 0 and sum((bal[p.id] for p, _ in raw_shares), ZERO) == before
+        prin_override: dict[int, Decimal] = {}
+        if full_dollar and t.principal > 0:
+            exact = [(p, t.principal * (s * scale)) for p, s in raw_shares]
+            floors = {p.id: (val * 100).to_integral_value(rounding="ROUND_FLOOR") / Decimal(100) for p, val in exact}
+            rem_cents = int(round((t.principal - sum(floors.values(), ZERO)) * 100))
+            ranked = sorted(exact, key=lambda x: (x[1] - floors[x[0].id]), reverse=True)
+            for p, _ in ranked:
+                if rem_cents <= 0:
+                    break
+                floors[p.id] += Decimal("0.01")
+                rem_cents -= 1
+            prin_override = floors
+
+        for p, share in raw_shares:
+            eff_share = share * scale
+            prin, gross, fee, other = _split(loan, p, t, eff_share, late_frac)
+            if p.id in prin_override:
+                prin = prin_override[p.id]
+            if p.pct is None and prin > bal[p.id]:
+                prin = max(bal[p.id], ZERO)
             desired[(t.id, p.investor_id)] = (prin, gross, fee, other)
             if p.pct is None:
                 bal[p.id] -= prin

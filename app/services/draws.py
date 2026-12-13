@@ -81,7 +81,7 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
             raise DrawError("This investor holds a percentage participation; convert it to dollar funding first")
     t = servicing.post(db, loan, actor, type="draw", amount=amount, effective_date=eff,
                        memo=memo or (f"Draw #{request.number}" if request else "Draw"),
-                       investor_id=investor_id if funding == "investor" else None)
+                       investor_id=investor_id if funding == "investor" else None, rebuild_after=False)
     shares: list[tuple[Participation, Decimal]] = []
     dollar_parts = [p for p in loan.participations if p.pct is None]
     if funding == "investor" and investor_id:
@@ -92,14 +92,19 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
             db.flush()
             db.refresh(loan)
         shares = [(p, amount)]
-    elif funding == "prorata" and dollar_parts:
-        total = sum((p.balance for p in dollar_parts), ZERO)
+    elif funding == "prorata":
+        active_parts = [p for p in dollar_parts if p.balance > 0]
+        total = sum((p.balance for p in active_parts), ZERO)
         if total > 0:
-            remaining = amount
-            for i, p in enumerate(dollar_parts):
-                part = remaining if i == len(dollar_parts) - 1 else money(amount * p.balance / total)
-                remaining -= part
-                shares.append((p, part))
+            exact = [(p, amount * p.balance / total) for p in active_parts]
+            floors = {p.id: (val * 100).to_integral_value(rounding="ROUND_FLOOR") / Decimal(100) for p, val in exact}
+            rem_cents = int(round((amount - sum(floors.values(), ZERO)) * 100))
+            for p, _ in sorted(exact, key=lambda x: (x[1] - floors[x[0].id]), reverse=True):
+                if rem_cents <= 0:
+                    break
+                floors[p.id] += Decimal("0.01")
+                rem_cents -= 1
+            shares = [(p, floors[p.id]) for p in active_parts if floors[p.id] > 0]
     for p, amt in shares:
         if amt:
             db.add(FundingEvent(loan_id=loan.id, investor_id=p.investor_id, transaction_id=t.id, effective_date=eff,
@@ -109,7 +114,7 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
                          transaction_id=t.id, actor=actor)
     if fee and fee > 0:
         servicing.post(db, loan, actor, type="fee", amount=money(fee), effective_date=eff,
-                       memo=f"Draw fee{f' (#{request.number})' if request else ''}")
+                       memo=f"Draw fee{f' (#{request.number})' if request else ''}", rebuild_after=False)
     db.flush()
     servicing.rebuild(db, loan)
     if request is not None:

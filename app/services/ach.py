@@ -173,6 +173,13 @@ def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
             d.paid = False
             d.paid_date = None
             d.ach_entry_id = None
+        if e.source == "capital" and e.loan_id and e.investor_id:
+            loan = db.get(Loan, e.loan_id)
+            if loan and not loan.frozen:
+                from . import draws
+                draws.add_funding(db, loan, e.investor_id, e.amount, date.today(), actor, kind="fund",
+                                  memo=f"ACH capital return {code} reversed — batch {e.batch_id}",
+                                  record_trust=False)
         if was_paid:
             trust.record(db, e.amount, date.today(), reference=e.trace_number, payee=e.name,
                          memo=f"ACH credit return {code} ({RETURN_CODES.get(code, 'returned')}) — batch {e.batch_id}",
@@ -272,16 +279,18 @@ def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_i
 def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, reference: str = "",
                             as_of: date | None = None, everything: bool = False) -> list:
     """Mark an investor's due distributions paid by check/wire (all unpaid ones with everything=True)."""
-    total = ZERO
-    paid = []
     rows = [r for r in pending_distributions(db, as_of, pay_early=(investor_id,) if everything else ())
             if r["investor"].id == investor_id]
-    for d in (rows[0]["dists"] if rows else []):
+    dists = rows[0]["dists"] if rows else []
+    total = sum((d.net for d in dists), ZERO)
+    if not dists or total <= 0:
+        raise ValueError("No positive distributions are due for this investor.")
+    paid = []
+    for d in dists:
         paid.append(d)
         d.paid = True
         d.paid_date = paid_date
         d.reference = reference or d.reference
-        total += d.net
     inv = db.get(Investor, investor_id)
     trust.record(db, -total, paid_date, reference=reference, payee=inv.name if inv else "",
                  memo="Investor distribution (check/wire)", investor_id=investor_id, actor=actor)

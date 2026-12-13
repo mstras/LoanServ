@@ -693,22 +693,27 @@ def rebuild(db, loan: Loan):
 TRUST_SIGN = {"payment": 1, "escrow_disbursement": -1, "suspense_refund": -1, "draw": -1}
 
 
-def _trust(db, loan: Loan, t: Transaction, sign: int, memo: str):
+def _trust(db, loan: Loan, t: Transaction, sign: int, memo: str, actor: str | None = None):
     from . import trust
-    trust.record(db, sign * t.amount, t.effective_date if sign * TRUST_SIGN.get(t.type, 0) >= 0 else date.today(),
+    amt = abs(t.suspense) if (t.type == "suspense_refund" and t.suspense) else t.amount
+    if amt <= 0:
+        return
+    trust.record(db, sign * amt, t.effective_date if sign * TRUST_SIGN.get(t.type, 0) >= 0 else date.today(),
                  reference=t.reference or f"{loan.loan_number}", payee=loan.borrower.name if loan.borrower else "",
-                 memo=memo, loan_id=loan.id, transaction_id=t.id, actor=t.created_by or "system")
+                 memo=memo, loan_id=loan.id, transaction_id=t.id, actor=actor or t.created_by or "system")
 
 
-def post(db, loan: Loan, actor: str, **kw) -> Transaction:
+def post(db, loan: Loan, actor: str, *, rebuild_after: bool = True, **kw) -> Transaction:
     if loan.frozen:
         raise ValueError("This loan is an archived import and is read-only.")
     t = Transaction(loan_id=loan.id, created_by=actor, **kw)
     db.add(t)
     db.flush()
-    rebuild(db, loan)
+    if rebuild_after:
+        rebuild(db, loan)
     if t.type in TRUST_SIGN:
-        _trust(db, loan, t, TRUST_SIGN[t.type], f"{t.type.replace('_', ' ').title()} — loan {loan.loan_number}")
+        _trust(db, loan, t, TRUST_SIGN[t.type], f"{t.type.replace('_', ' ').title()} — loan {loan.loan_number}",
+               actor=actor)
     return t
 
 
@@ -724,7 +729,21 @@ def reverse(db, loan: Loan, t: Transaction, actor: str, reason: str) -> Transact
     db.flush()
     rebuild(db, loan)
     if t.type in TRUST_SIGN:
-        _trust(db, loan, t, -TRUST_SIGN[t.type], f"Reversal of #{t.id}: {reason}")
+        _trust(db, loan, t, -TRUST_SIGN[t.type], f"Reversal of #{t.id}: {reason}", actor=actor)
+    if t.type == "draw":
+        from . import trust
+        from ..models import DrawRequest, TrustEntry
+        for te in (db.query(TrustEntry).filter(TrustEntry.transaction_id == t.id, TrustEntry.amount > 0,
+                                               TrustEntry.investor_id.isnot(None)).all()):
+            trust.record(db, -te.amount, date.today(), reference=te.reference, payee=te.payee,
+                         memo=f"Reversal of draw #{t.id}: {reason}", loan_id=loan.id, investor_id=te.investor_id,
+                         transaction_id=r.id, actor=actor)
+        for req in db.query(DrawRequest).filter(DrawRequest.transaction_id == t.id).all():
+            req.status = "approved"
+            req.funded_date = None
+            req.transaction_id = None
+            for a in req.allocations:
+                db.expire(a.line, ["allocations"])
     return r
 
 

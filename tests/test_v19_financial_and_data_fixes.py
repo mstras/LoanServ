@@ -94,3 +94,73 @@ def test_m2_payoff_quote_before_accrual_from_never_negative_interest(fdb):
     assert loan.accrual_from == date(2026, 2, 1)
     q = servicing.payoff_quote(loan, date(2026, 1, 20))
     assert q["items"]["interest"] >= D("0.00")
+
+
+def test_c5_same_day_payment_and_draw_do_not_overdistribute(fdb):
+    loan = _mk_loan(fdb, loan_number="SAME-C5", amort_type="interest_only", note_rate="0.12",
+                    original_principal="100000", commitment="200000")
+    a, b = Investor(name="Inv A"), Investor(name="Inv B")
+    fdb.add_all([a, b])
+    fdb.flush()
+    fdb.add_all([
+        Participation(loan_id=loan.id, investor_id=a.id, board_amount=D("50000"), balance=D("50000")),
+        Participation(loan_id=loan.id, investor_id=b.id, board_amount=D("50000"), balance=D("50000")),
+    ])
+    fdb.flush()
+    fdb.refresh(loan)
+    # Payment posts first on 2026-02-01 ($1,000 interest), then Investor B funds a $50k draw the same day
+    pay = servicing.post(fdb, loan, "t", type="payment", amount=D("1000"), effective_date=date(2026, 2, 1))
+    draws.fund(fdb, loan, D("50000"), date(2026, 2, 1), "t", funding="investor", investor_id=b.id)
+    dists = fdb.query(Distribution).filter(Distribution.transaction_id == pay.id).all()
+    assert sum((d.net for d in dists), D("0")) == D("1000.00")
+
+
+def test_h7_draw_reversal_restores_trust_and_budget_and_capital_ach_return_restores_balance(fdb):
+    from app.models import BudgetLine
+    loan = _mk_loan(fdb, loan_number="REV-H7", commitment="200000")
+    inv = Investor(name="Draw Inv", routing="021000021", account_enc="enc", account_last4="1234", account_type="checking")
+    fdb.add(inv)
+    fdb.flush()
+    p = Participation(loan_id=loan.id, investor_id=inv.id, board_amount=D("100000"), balance=D("100000"))
+    line = BudgetLine(loan_id=loan.id, category="Roofing", amount=D("50000"))
+    fdb.add_all([p, line])
+    fdb.flush()
+    fdb.refresh(loan)
+
+    req = draws.create_request(fdb, loan, {line.id: D("25000")}, date(2026, 1, 10), "Draw 1", "t")
+    t_draw = draws.fund(fdb, loan, D("25000"), date(2026, 1, 10), "t", funding="investor", investor_id=inv.id, request=req)
+    assert req.status == "funded" and line.disbursed == D("25000.00")
+    servicing.reverse(fdb, loan, t_draw, "t", "Error")
+    assert req.status == "approved" and line.disbursed == D("0.00")
+    # Net trust entries for the reversed investor-funded draw must sum to $0
+    assert sum((e.amount for e in fdb.query(TrustEntry).all()), D("0")) == D("0.00")
+
+    # Capital return via ACH -> when ACH entry returns, investor balance is restored
+    from app.models import AchEntry
+    capital.return_capital(fdb, loan, p, D("10000"), date(2026, 1, 15), "ach", "t", notify=False)
+    fdb.refresh(p)
+    assert p.balance == D("90000.00")
+    ae = fdb.query(AchEntry).filter(AchEntry.source == "capital").one()
+    ae.status = "paid"
+    ach.return_entry(fdb, ae, "R03", "t")
+    fdb.refresh(p)
+    assert p.balance == D("100000.00")
+
+
+def test_h8_prorata_draw_excludes_zero_balance_and_reconciles_pennies(fdb):
+    loan = _mk_loan(fdb, loan_number="PENNY-H8", original_principal="30000", commitment="100000")
+    invs = [Investor(name=f"Inv {i}") for i in range(4)]
+    fdb.add_all(invs)
+    fdb.flush()
+    # 3 active equal investors + 1 exited ($0 balance) at the end
+    for i in range(3):
+        fdb.add(Participation(loan_id=loan.id, investor_id=invs[i].id, board_amount=D("10000"), balance=D("10000")))
+    fdb.add(Participation(loan_id=loan.id, investor_id=invs[3].id, board_amount=D("0"), balance=D("0")))
+    fdb.flush()
+    fdb.refresh(loan)
+
+    draws.fund(fdb, loan, D("0.05"), date(2026, 1, 15), "t", funding="prorata")
+    evs = fdb.query(FundingEvent).filter(FundingEvent.loan_id == loan.id, FundingEvent.kind == "draw").all()
+    assert all(e.investor_id != invs[3].id for e in evs)
+    assert all(e.amount > 0 for e in evs)
+    assert sum((e.amount for e in evs), D("0")) == D("0.05")

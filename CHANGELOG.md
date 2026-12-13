@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.7.9 — 2026-12-13
+
+A security and accuracy release from a full code review. Upgrading is recommended for everyone.
+
+**Security**
+- Editable email and notification templates run in a stricter sandbox, and only admins can edit them.
+- Statement, payoff and tax-form PDFs show company settings as plain text, and PDFs can only load images from the company's own branding folder. SVG logos that reference other files or sites are refused.
+- Sign-in codes are no longer in email subject lines, so they don't appear in the email log.
+- Read-only users can't open or download NACHA files, and bank account numbers are left out of the activity ledger. Portal invite and reset links are no longer stored with sent notices or shown in on-screen messages.
+- Notice attachments and portal downloads must come from the company's own files.
+- A company admin can't change a superadmin's role, and saving Settings only changes the fields on that page.
+- Sign-in lockouts and "remember this device" cookies work correctly behind a reverse proxy.
+- Changing a portal password signs out the person's other portal sessions. Sign-out is available as a form post, and the server warns at startup if the default admin password is still set.
+- Updated components with known security fixes (Jinja2, WeasyPrint, FastAPI, python-multipart, cryptography, pypdf and others). Every build now checks dependencies for known vulnerabilities.
+
+**Loan servicing**
+- ADB loans past maturity carry the balloon principal on one bill only, instead of on every month's bill, and late charges no longer multiply.
+- A payment that brings principal to zero only marks the loan paid off once interest (including ADB interest not yet billed), fees and prepayment penalties are also paid.
+- A payoff no longer erases an escrow advance the payment didn't cover.
+- Early payments made at the end of a month (for example January 31) pay the next installment instead of going to principal. Partial payments are held in suspense before fees, and reversing a payment lets the reopened month get its late charge.
+- Payoff quotes never show negative interest.
+
+**Investors and draws**
+- A draw and a payment on the same day no longer pay investors more than the payment.
+- Pro-rata draws skip investors with no balance and split pennies so the shares always add up.
+- Reversing a draw restores the trust ledger and the construction budget. A returned ACH capital return gives the investor their balance back.
+
+**Tax forms**
+- Form 1098 Box 2 shows the starting principal for loans made during the year.
+- Investor distributions paid by ACH count as paid (for 1099-INT and statements) when the batch settles, not when the file is made.
+
+**Reliability**
+- Money actions (ACH batches and settlement, draws, capital returns, payments, reversals) run one at a time per company, so a double click or two people at once can't draft, pay or fund something twice. Duplicate ACH drafts for the same authorization and date are refused.
+- Saving no longer fails with "database is locked" when two people save at the same time on the built-in database.
+- Upgrading from older versions fills in new rate and amount columns with their defaults instead of leaving them blank.
+- PostgreSQL backups that include reversed transactions restore correctly.
+- Nightly jobs, imports and notice sending report failures instead of getting stuck, and bad numbers in Settings no longer stop the nightly job.
+- Daily jobs, ACH file names and reminder checks use the company's time zone.
+
+**Upgrade notes**
+- Set `SECURE_COOKIES=true` in production behind HTTPS, and change `ADMIN_PASSWORD` and `POSTGRES_PASSWORD` if they are still the defaults.
+- ACH credit batches made before this version are already marked paid. New ones are marked paid when you settle them.
+- New databases get these automatically. For an existing PostgreSQL database, run this in each company schema during a quiet period (optional; the app works without it):
+  ```sql
+  ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_reversal_of_id_fkey;
+  ALTER TABLE transactions ADD CONSTRAINT transactions_reversal_of_id_fkey
+    FOREIGN KEY (reversal_of_id) REFERENCES transactions(id) DEFERRABLE INITIALLY DEFERRED;
+  ALTER TABLE insurance_policies DROP CONSTRAINT IF EXISTS insurance_policies_property_id_fkey;
+  ALTER TABLE insurance_policies ADD CONSTRAINT insurance_policies_property_id_fkey
+    FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL;
+  ```
+  To add the unique indexes on statements (PostgreSQL or SQLite), remove any duplicate statements first, then:
+  ```sql
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_statements_loan_date ON statements (loan_id, statement_date);
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_investor_statements_period ON investor_statements (investor_id, period_start, period_end);
+  ```
+
 ## 1.7.8 — 2026-12-12
 
 **Security**

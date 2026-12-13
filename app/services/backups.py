@@ -139,7 +139,8 @@ def _create(db_key, slug, company_name, kind, by, note, password=None) -> Path:
                 for table in Base.metadata.sorted_tables:
                     n = 0
                     with zf.open(f"data/{table.name}.jsonl", "w") as out:
-                        res = conn.execution_options(stream_results=True, yield_per=2000).execute(select(table))
+                        stmt = select(table).order_by(*table.primary_key.columns) if table.primary_key.columns else select(table)
+                        res = conn.execution_options(stream_results=True, yield_per=2000).execute(stmt)
                         for row in res.mappings():
                             out.write((json.dumps({k: _enc(v) for k, v in row.items()}, separators=(",", ":"))
                                        + "\n").encode())
@@ -317,28 +318,34 @@ def _restore(path, db_key, slug, by, progress) -> dict:
         known = {t.name for t in Base.metadata.sorted_tables}
         skipped = sorted(n[5:-6] for n in names if n.startswith("data/") and n.endswith(".jsonl")
                          and n[5:-6] not in known)
-        progress("Replacing the company's data…")
+        progress("Staging files…")
         unpacked = [0]
-        sqlite = eng.dialect.name == "sqlite"
-        conn = eng.connect()
+        staging, nfiles = _stage_files(zf, slug, unpacked)
         try:
-            if sqlite:  # checked all at once below, before commit: row-by-row checks make big deletes crawl
-                conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
-                conn.commit()  # a pragma that can only change outside a transaction
-            with conn.begin():
-                _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacked)
-        finally:
-            if sqlite:
-                conn.rollback()
-                conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-                conn.commit()
-            conn.close()
-        expected = m.get("tables") or {}
-        diff = {t: (expected[t], counts.get(t, 0)) for t in expected if t in counts and expected[t] != counts[t]}
-        if diff:
-            log.warning("restore [%s]: row counts differ: %s", slug, diff)
-        progress("Restoring files…")
-        nfiles = _restore_files(zf, slug, unpacked)
+            progress("Replacing the company's data…")
+            sqlite = eng.dialect.name == "sqlite"
+            conn = eng.connect()
+            try:
+                if sqlite:  # checked all at once below, before commit: row-by-row checks make big deletes crawl
+                    conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+                    conn.commit()  # a pragma that can only change outside a transaction
+                with conn.begin():
+                    _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacked)
+            finally:
+                if sqlite:
+                    conn.rollback()
+                    conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+                    conn.commit()
+                conn.close()
+            expected = m.get("tables") or {}
+            diff = {t: (expected[t], counts.get(t, 0)) for t in expected if t in counts and expected[t] != counts[t]}
+            if diff:
+                log.warning("restore [%s]: row counts differ: %s", slug, diff)
+            progress("Activating restored files…")
+            _activate_staged_files(staging, slug)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
     return {"rows": sum(counts.values()), "tables": counts, "files": nfiles, "skipped_tables": skipped,
             "count_mismatch": diff, "key_matches": m.get("key_fingerprint") == key_fingerprint(), "manifest": m}
 
@@ -347,6 +354,7 @@ def _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacke
     unpacked = unpacked if unpacked is not None else [0]
     tables = Base.metadata.sorted_tables
     if eng.dialect.name == "postgresql":
+        conn.execute(text("SET CONSTRAINTS ALL DEFERRED"))
         conn.execute(text("TRUNCATE " + ", ".join(f'"{t.name}"' for t in tables) + " RESTART IDENTITY CASCADE"))
     else:
         for table in reversed(tables):
@@ -398,7 +406,7 @@ def _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacke
             raise BackupError(f"The backup's records don't line up ({len(bad)} broken links); nothing was changed")
 
 
-def _restore_files(zf: zipfile.ZipFile, slug: str, unpacked=None) -> int:
+def _stage_files(zf: zipfile.ZipFile, slug: str, unpacked=None) -> tuple[Path, int]:
     unpacked = unpacked if unpacked is not None else [0]
     root = storage_root(slug)
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -421,16 +429,35 @@ def _restore_files(zf: zipfile.ZipFile, slug: str, unpacked=None) -> int:
                         raise BackupError("The backup is too large to restore")
                     out.write(chunk)
             n += 1
-        if root.exists():  # files that are never in backups stay where they are
-            for keep in SKIP_FILES:
-                if (root / keep).exists() and not (staging / keep).exists():
-                    shutil.move(str(root / keep), staging / keep)
-            old = root.with_name(f".{slug}-old-{uuid.uuid4().hex[:6]}")
-            root.rename(old)
+        return staging, n
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
+def _activate_staged_files(staging: Path, slug: str) -> None:
+    root = storage_root(slug)
+    if root.exists():  # files that are never in backups stay where they are
+        for keep in SKIP_FILES:
+            if (root / keep).exists() and not (staging / keep).exists():
+                shutil.move(str(root / keep), staging / keep)
+        old = root.with_name(f".{slug}-old-{uuid.uuid4().hex[:6]}")
+        root.rename(old)
+        try:
             staging.rename(root)
-            shutil.rmtree(old, ignore_errors=True)
-        else:
-            staging.rename(root)
+        except BaseException:
+            if old.exists() and not root.exists():
+                old.rename(root)
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+    else:
+        staging.rename(root)
+
+
+def _restore_files(zf: zipfile.ZipFile, slug: str, unpacked=None) -> int:
+    staging, n = _stage_files(zf, slug, unpacked)
+    try:
+        _activate_staged_files(staging, slug)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -438,9 +465,9 @@ def _restore_files(zf: zipfile.ZipFile, slug: str, unpacked=None) -> int:
 
 
 # ------------------------------------------------------------------ background jobs
-def start_job(kind: str, target, *args, **kw) -> str:
+def start_job(kind: str, target, *args, slug: str = "", **kw) -> str:
     jid = uuid.uuid4().hex[:12]
-    job = {"id": jid, "kind": kind, "status": "running", "log": [], "result": None, "error": "",
+    job = {"id": jid, "kind": kind, "slug": slug, "status": "running", "log": [], "result": None, "error": "",
            "started": time.time()}
     JOBS[jid] = job
 
@@ -631,15 +658,18 @@ def _drop_company(cid: int, db_key: str, slug: str):
             sdb.commit()
         finally:
             sdb.close()
-        eng = dbmod._engines.pop(db_key, None)
-        dbmod._makers.pop(db_key, None)
+        with dbmod._lock:
+            eng = dbmod._engines.pop(db_key, None)
+            dbmod._makers.pop(db_key, None)
         if eng is not None:
             if is_postgres():
                 with eng.begin() as conn:
                     conn.execute(text(f'DROP SCHEMA IF EXISTS "co_{safe_key(db_key)}" CASCADE'))
             eng.dispose()
         if not is_postgres():
-            (config.COMPANIES_DIR / f"{safe_key(db_key)}.db").unlink(missing_ok=True)
+            base_db = config.COMPANIES_DIR / f"{safe_key(db_key)}.db"
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(base_db) + suffix).unlink(missing_ok=True)
         shutil.rmtree(storage_root(slug), ignore_errors=True)
     except Exception:  # noqa: BLE001
         log.exception("could not clean up company %s after a failed restore", slug)

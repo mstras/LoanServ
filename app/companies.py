@@ -3,6 +3,7 @@ import logging
 import re
 import shutil
 import sqlite3
+from pathlib import Path
 
 from . import config
 from .db import SystemBase, company_engine, company_session, is_postgres, safe_key, system_engine, SystemSession
@@ -100,12 +101,17 @@ def _migrate_legacy(sdb):
             users = _legacy_users(con.execute("select email, name, password_hash, role, active from users"))
             row = con.execute("select value from settings where key='company_name'").fetchone()
             name = row[0] if row else name
-        except sqlite3.Error:
-            pass
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error as exc:
+            log.warning("legacy sqlite migration read warning: %s", exc)
         finally:
             con.close()
         config.COMPANIES_DIR.mkdir(parents=True, exist_ok=True)
         shutil.move(str(config.LEGACY_DB), str(config.COMPANIES_DIR / "default.db"))
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(str(config.LEGACY_DB) + suffix)
+            if sidecar.exists():
+                shutil.move(str(sidecar), str(config.COMPANIES_DIR / ("default.db" + suffix)))
         legacy_files = config.STORAGE_DIR
         if legacy_files.exists() and not (legacy_files / "default").exists():
             # keep existing absolute file paths working: leave files where they are

@@ -2,7 +2,7 @@
 from datetime import date
 from decimal import Decimal
 
-from ..db import money
+from ..db import lock_company_write, money
 from ..models import BudgetLine, DrawAllocation, DrawRequest, FundingEvent, Loan, Participation, Transaction
 from . import servicing, trust
 from .common import audit
@@ -68,6 +68,9 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
          request: DrawRequest | None = None) -> Transaction:
     """Advance principal. `funding`: prorata (participants fund in proportion to their current balances),
     investor (one investor funds it all) or house (our own capital)."""
+    lock_company_write(db)
+    if request is not None:
+        db.refresh(request)
     amount = money(amount)
     if amount <= 0:
         raise DrawError("Draw amount must be positive")
@@ -129,6 +132,7 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
 
 def transfer(db, loan: Loan, from_inv: int, to_inv: int, amount: Decimal, eff: date, actor: str, memo: str = ""):
     """Sell part of one investor's position to another (no effect on the borrower)."""
+    lock_company_write(db)
     amount = money(amount)
     src = next((p for p in loan.participations if p.investor_id == from_inv and p.pct is None), None)
     if src is None or amount <= 0 or amount > src.balance:
@@ -157,6 +161,7 @@ def add_funding(db, loan: Loan, investor_id: int, amount: Decimal, eff: date, ac
                 memo: str = "", lender_rate: Decimal | None = None, record_trust: bool = True):
     """Record new money from (or capital returned to, if negative) an investor without changing the
     borrower's balance — e.g. an investor buying into a house-funded loan."""
+    lock_company_write(db)
     amount = money(amount)
     p = next((p for p in loan.participations if p.investor_id == investor_id), None)
     if p is None:

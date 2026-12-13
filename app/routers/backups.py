@@ -1,6 +1,7 @@
 """Settings → Backups: back up a company, download or upload backups, restore, and schedule backups."""
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 from datetime import datetime
@@ -68,9 +69,7 @@ async def save_schedule(request: Request, db=Depends(get_db), user=Depends(admin
 
 
 def _job(request: Request, kind: str, target, *args, **kw) -> str:
-    jid = bk.start_job(kind, target, *args, **kw)
-    bk.JOBS[jid]["slug"] = _comp(request).slug
-    return jid
+    return bk.start_job(kind, target, *args, slug=_comp(request).slug, **kw)
 
 
 @router.post("/create")
@@ -135,7 +134,9 @@ async def upload(request: Request, db=Depends(get_db), user=Depends(admin_only))
     if up is None or not getattr(up, "filename", ""):
         flash(request, "Choose a backup file to upload.", "err")
         return redirect("/settings/backups")
-    tmp = Path(tempfile.mkstemp(suffix=".upload", dir=bk.backup_dir(comp.slug), prefix=".upload-")[1])
+    fd, tmp_name = tempfile.mkstemp(suffix=".upload", dir=bk.backup_dir(comp.slug), prefix=".upload-")
+    os.close(fd)
+    tmp = Path(tmp_name)
     written = 0
     try:
         with open(tmp, "wb") as out:
@@ -150,6 +151,9 @@ async def upload(request: Request, db=Depends(get_db), user=Depends(admin_only))
         tmp.unlink(missing_ok=True)
         flash(request, str(e), "err")
         return redirect("/settings/backups")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     audit(db, user.email, "backup.upload", detail=dest.name)
     db.commit()
     flash(request, f"Uploaded {dest.name} — use Restore to bring it in.")

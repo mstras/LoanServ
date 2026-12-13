@@ -65,6 +65,17 @@ class Actor:
 
 
 _actor: ContextVar[Actor | None] = ContextVar("ledger_actor", default=None)
+_suppressed: ContextVar[bool] = ContextVar("ledger_suppressed", default=False)
+
+
+@contextmanager
+def suppress():
+    """Temporarily suppress ledger recording for read-only previews that flush inside a rolled-back savepoint."""
+    token = _suppressed.set(True)
+    try:
+        yield
+    finally:
+        _suppressed.reset(token)
 
 
 def current() -> Actor:
@@ -276,7 +287,7 @@ def _humanize(action: str) -> str:
 
 
 def _after_flush(session, flush_context):
-    if session.info.get("ledger_off"):
+    if _suppressed.get() or session.info.get("ledger_off"):
         return
     actor = current()
     changes: list[dict] = []

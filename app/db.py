@@ -69,6 +69,13 @@ _engines: dict[str, object] = {}
 _lock = threading.Lock()
 
 
+def lock_company_write(db):
+    """Acquire a transaction-scoped company write lock before reading balances/statuses on Postgres."""
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(current_schema()))"))
+
+
 def is_postgres() -> bool:
     return config.DATABASE_URL.startswith("postgres")
 
@@ -83,7 +90,7 @@ def make_engine(url: str | None = None, search_path: str | None = None):
         def _wal(dbapi_conn, _):  # readers are never blocked by a writer (e.g. pages open during an import)
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
-            cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute("PRAGMA synchronous=FULL")
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
         return eng
@@ -132,6 +139,11 @@ def add_missing_columns(eng, metadata):
                 arg = getattr(col.default, "arg", None)
                 if isinstance(arg, bool):
                     default = f" DEFAULT {('1' if arg else '0') if eng.dialect.name == 'sqlite' else str(arg).lower()}"
+                elif isinstance(arg, Decimal):
+                    if "INT" in ddl_type.upper():
+                        default = f" DEFAULT {int(money(arg) * 100)}"
+                    else:
+                        default = f" DEFAULT '{str(arg)}'"
                 elif isinstance(arg, (int, float)):
                     default = f" DEFAULT {int(arg) if 'INT' in ddl_type.upper() else arg}"
                 elif isinstance(arg, str):

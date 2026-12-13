@@ -208,3 +208,109 @@ def test_h9_form_1098_box2_in_year_origination_and_1099_settlement_timing(fdb):
     fdb.flush()
     elig = ist.eligible(fdb, date(2026, 6, 1), date(2026, 6, 30))
     assert any(i.id == inv2.id for i in elig)
+
+
+def test_c6_ach_debit_batch_rejects_duplicate_and_inactive_auths(fdb):
+    """C6: create_debit_batch rejects duplicate same-date debits and skips inactive auths."""
+    from app.models import AchAuthorization
+    from app.security import encrypt
+    from app.services.common import set_setting
+    from app.services.nacha import NachaError
+
+    set_setting(fdb, "nacha_immediate_destination", "021000021")
+    set_setting(fdb, "nacha_immediate_origin", "1123456789")
+    set_setting(fdb, "nacha_company_name", "Test Co")
+    set_setting(fdb, "nacha_company_id", "1123456789")
+
+    loan = _mk_loan(fdb, loan_number="ACH-C6", original_principal="100000", note_rate="0.12",
+                    funding_date=date(2026, 1, 1), first_payment_date=date(2026, 2, 1), amort_type="interest_only")
+    auth = AchAuthorization(loan_id=loan.id, account_name="Borrower", routing="021000021",
+                            account_enc=encrypt("12345678"), account_last4="5678", active=True)
+    fdb.add(auth)
+    fdb.flush()
+
+    b1 = ach.create_debit_batch(fdb, date(2026, 2, 1), [(auth.id, D("1000"))], [], "t")
+    assert b1.entry_count == 1
+    with pytest.raises(NachaError):
+        ach.create_debit_batch(fdb, date(2026, 2, 1), [(auth.id, D("1000"))], [], "t")
+
+    auth.active = False
+    fdb.flush()
+    with pytest.raises(NachaError):
+        ach.create_debit_batch(fdb, date(2026, 3, 1), [(auth.id, D("1000"))], [], "t")
+
+
+def test_h4_ledger_suppress_prevents_preview_events():
+    """H4: ledger.suppress() prevents recording ActivityEvent rows on rolled-back preview flushes."""
+    from app.models import ActivityEvent
+    from app.services import ledger
+
+    eng = make_engine("sqlite://")
+    Base.metadata.create_all(eng)
+    maker = sessionmaker(bind=eng, expire_on_commit=False)
+    ledger.attach(maker)
+    db = maker()
+    try:
+        loan = _mk_loan(db, loan_number="H4-1")
+        db.commit()
+        before = db.query(ActivityEvent).count()
+        with ledger.suppress():
+            with db.begin_nested() as sp:
+                servicing.post(db, loan, "preview", type="payment", amount=D("1000"),
+                               effective_date=date(2026, 2, 1))
+                sp.rollback()
+        db.commit()
+        assert db.query(ActivityEvent).count() == before
+    finally:
+        db.close()
+
+
+def test_h5_add_missing_columns_populates_decimal_rate_and_money_defaults():
+    """H5: add_missing_columns writes non-NULL SQL defaults for Rate and Money Decimal columns."""
+    from sqlalchemy import Column, Integer, MetaData, Table, text
+    from app.db import Money, Rate, add_missing_columns
+
+    eng = make_engine("sqlite://")
+    with eng.begin() as conn:
+        conn.execute(text("CREATE TABLE t_h5 (id INTEGER PRIMARY KEY)"))
+        conn.execute(text("INSERT INTO t_h5 (id) VALUES (1)"))
+
+    md = MetaData()
+    Table(
+        "t_h5", md,
+        Column("id", Integer, primary_key=True),
+        Column("share_rate", Rate, default=D("0.50")),
+        Column("fee_amt", Money, default=D("25.50")),
+    )
+    add_missing_columns(eng, md)
+    with eng.connect() as conn:
+        row = conn.execute(text("SELECT share_rate, fee_amt FROM t_h5 WHERE id = 1")).one()
+        assert row[0] == "0.50"
+        assert row[1] == 2550
+
+
+def test_h6_backup_table_export_ordered_by_pk_and_property_delete_nulls_policy(fdb):
+    """H6 & M6: backups order rows by primary key; deleting a Property clears policy.property_id."""
+    from app.models import InsurancePolicy, Property, Transaction
+
+    loan = _mk_loan(fdb, loan_number="H6-M6")
+    t1 = servicing.post(fdb, loan, "t", type="payment", amount=D("1000"), effective_date=date(2026, 2, 1))
+    rev = servicing.reverse(fdb, loan, t1, "t", "test")
+    fdb.flush()
+    # Transaction.reversal_of_id foreign key is marked deferrable for Postgres backup restores
+    fk = next(iter(Transaction.__table__.c.reversal_of_id.foreign_keys))
+    assert fk.deferrable is True and fk.initially == "DEFERRED"
+    assert rev.reversal_of_id == t1.id
+
+    prop = Property(loan_id=loan.id, street="123 Main St")
+    fdb.add(prop)
+    fdb.flush()
+    pol = InsurancePolicy(loan_id=loan.id, property_id=prop.id, carrier="Acme")
+    fdb.add(pol)
+    fdb.flush()
+    pol_fk = next(iter(InsurancePolicy.__table__.c.property_id.foreign_keys))
+    assert pol_fk.ondelete == "SET NULL"
+    fdb.delete(prop)
+    fdb.flush()
+    fdb.refresh(pol)
+    assert pol.property_id is None

@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from ..db import money
+from ..db import lock_company_write, money
 from ..models import Loan, Participation
 from . import draws
 
@@ -14,6 +14,8 @@ def return_capital(db, loan: Loan, p: Participation, amount: Decimal, eff: date,
     """Reduce the investor's position by `amount` and pay it by ACH (queued for the next credit file), check,
     wire, or record only. Returns a short description of what happened."""
     from . import notifications
+    lock_company_write(db)
+    db.refresh(p)
     amount = money(amount)
     if amount <= 0:
         raise ValueError("Enter an amount to return.")

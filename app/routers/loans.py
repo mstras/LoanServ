@@ -344,9 +344,11 @@ async def preview_payment(request: Request, loan_id: int, db=Depends(get_db), us
                                           Transaction.amount == amt, Transaction.effective_date == eff,
                                           Transaction.reversed.is_(False)).count())
     try:
-        t = servicing.post(db, loan, user.email, type="payment", amount=amt, effective_date=eff,
-                           method=f.get("method") or "check", reference=f.get("reference") or "",
-                           memo=f.get("memo") or "", is_payoff=f.get("is_payoff") == "1")
+        from ..services import ledger as _ledger
+        with _ledger.suppress():
+            t = servicing.post(db, loan, user.email, type="payment", amount=amt, effective_date=eff,
+                               method=f.get("method") or "check", reference=f.get("reference") or "",
+                               memo=f.get("memo") or "", is_payoff=f.get("is_payoff") == "1")
         split = {"fees": t.late_fee + t.fees, "interest": t.interest, "principal": t.principal, "escrow": t.escrow,
                  "suspense": t.suspense, "installments": t.installments, "due_date": t.due_date}
         after = {"principal": loan.principal_balance, "next_due": loan.next_due_date, "status": loan.status}
@@ -902,6 +904,7 @@ async def add_property(request: Request, loan_id: int, db=Depends(get_db), user=
 def del_property(loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
     p = db.get(Property, pid)
     if p and p.loan_id == loan_id:
+        db.query(InsurancePolicy).filter(InsurancePolicy.property_id == p.id).update({"property_id": None})
         db.delete(p)
         audit(db, user.email, "property.delete", "loan", loan_id, pid)
         db.commit()

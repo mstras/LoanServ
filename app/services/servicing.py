@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, getcontext
 
-from ..db import money
+from ..db import lock_company_write, money
 from ..models import Loan, Transaction
 
 getcontext().prec = 34
@@ -704,6 +704,7 @@ def _trust(db, loan: Loan, t: Transaction, sign: int, memo: str, actor: str | No
 
 
 def post(db, loan: Loan, actor: str, *, rebuild_after: bool = True, **kw) -> Transaction:
+    lock_company_write(db)
     if loan.frozen:
         raise ValueError("This loan is an archived import and is read-only.")
     t = Transaction(loan_id=loan.id, created_by=actor, **kw)
@@ -718,6 +719,8 @@ def post(db, loan: Loan, actor: str, *, rebuild_after: bool = True, **kw) -> Tra
 
 
 def reverse(db, loan: Loan, t: Transaction, actor: str, reason: str) -> Transaction:
+    lock_company_write(db)
+    db.refresh(t)
     if loan.frozen:
         raise ValueError("This loan is an archived import and is read-only.")
     if t.loan_id != loan.id or t.reversed or t.historical or t.type == "reversal":

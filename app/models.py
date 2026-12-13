@@ -205,7 +205,9 @@ class Transaction(Base):
     external_id: Mapped[str] = mapped_column(String(64), default="")
 
     reversed: Mapped[bool] = mapped_column(Boolean, default=False)
-    reversal_of_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    reversal_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", deferrable=True, initially="DEFERRED"), nullable=True
+    )
     created_by: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
@@ -296,6 +298,7 @@ class AchEntry(Base):
 
 class Statement(Base):
     __tablename__ = "statements"
+    __table_args__ = (UniqueConstraint("loan_id", "statement_date", name="uq_statements_loan_date"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
     statement_date: Mapped[date] = mapped_column(Date)
@@ -575,7 +578,7 @@ class InsurancePolicy(Base):
     __tablename__ = "insurance_policies"
     id: Mapped[int] = mapped_column(primary_key=True)
     loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"), index=True)
-    property_id: Mapped[int | None] = mapped_column(ForeignKey("properties.id"), nullable=True)
+    property_id: Mapped[int | None] = mapped_column(ForeignKey("properties.id", ondelete="SET NULL"), nullable=True)
     kind: Mapped[str] = mapped_column(String(100), default="Hazard")
     carrier: Mapped[str] = mapped_column(String(200), default="")
     policy_number: Mapped[str] = mapped_column(String(100), default="")
@@ -672,6 +675,7 @@ class ImportRun(Base):
 
 class InvestorStatement(Base):
     __tablename__ = "investor_statements"
+    __table_args__ = (UniqueConstraint("investor_id", "period_start", "period_end", name="uq_investor_statements_period"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     investor_id: Mapped[int] = mapped_column(ForeignKey("investors.id"), index=True)
     period_start: Mapped[date] = mapped_column(Date)

@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import func
 
-from ..db import money
+from ..db import lock_company_write, money
 from ..models import AchAuthorization, AchBatch, AchEntry, Distribution, Investor, Loan, Transaction
 from ..security import decrypt
 from . import nacha, schedule, servicing, trust
@@ -110,17 +110,32 @@ def _finalize(db, kind, eff, entries: list[AchEntry], actor, credit=False) -> Ac
 
 
 def create_debit_batch(db, eff: date, selections: list[tuple[int, Decimal]], queued_ids: list[int], actor) -> AchBatch:
+    lock_company_write(db)
     entries = []
+    seen_auths: set[int] = set()
     for auth_id, amt in selections:
-        a = db.get(AchAuthorization, auth_id)
-        if not a or amt <= 0:
+        if auth_id in seen_auths:
             continue
+        amt = money(amt)
+        a = db.get(AchAuthorization, auth_id)
+        if not a or not a.active or amt <= 0:
+            continue
+        loan = db.get(Loan, a.loan_id)
+        if not loan or loan.status != "active" or loan.frozen:
+            continue
+        dup = (db.query(AchEntry.id).join(AchBatch, AchEntry.batch_id == AchBatch.id)
+               .filter(AchEntry.authorization_id == a.id, AchEntry.kind == "debit",
+                       AchEntry.status.in_(("pending", "posted")),
+                       AchBatch.status != "void", AchBatch.effective_date == eff).first())
+        if dup:
+            raise nacha.NachaError(f"Loan {loan.loan_number} already has a debit scheduled for {eff:%m/%d/%Y}")
+        seen_auths.add(auth_id)
         e = AchEntry(kind="debit", loan_id=a.loan_id, authorization_id=a.id, name=a.account_name,
                      routing=a.routing, account_enc=a.account_enc, account_last4=a.account_last4,
-                     account_type=a.account_type, sec_code=a.sec_code, amount=money(amt), source="recurring")
+                     account_type=a.account_type, sec_code=a.sec_code, amount=amt, source="recurring")
         db.add(e)
         entries.append(e)
-    for qid in queued_ids:
+    for qid in dict.fromkeys(queued_ids):
         e = db.get(AchEntry, qid)
         if e and e.batch_id is None and e.status == "queued":
             entries.append(e)
@@ -133,6 +148,8 @@ def create_debit_batch(db, eff: date, selections: list[tuple[int, Decimal]], que
 
 
 def settle_batch(db, batch: AchBatch, actor) -> int:
+    lock_company_write(db)
+    db.refresh(batch)
     if batch.status in ("settled", "void"):
         raise ValueError(f"Batch is already {batch.status}")
     n = 0
@@ -257,6 +274,7 @@ def queued_capital_returns(db) -> list[AchEntry]:
 def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_ids=(), as_of: date | None = None,
                         pay_early=()) -> AchBatch:
     """Investor credit file: distributions now due for the chosen investors plus queued returns of capital."""
+    lock_company_write(db)
     entries = []
     pend = {r["investor"].id: r for r in pending_distributions(db, as_of, pay_early)}
     for iid in investor_ids:
@@ -284,6 +302,7 @@ def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_i
 def mark_distributions_paid(db, investor_id: int, paid_date: date, actor, reference: str = "",
                             as_of: date | None = None, everything: bool = False) -> list:
     """Mark an investor's due distributions paid by check/wire (all unpaid ones with everything=True)."""
+    lock_company_write(db)
     rows = [r for r in pending_distributions(db, as_of, pay_early=(investor_id,) if everything else ())
             if r["investor"].id == investor_id]
     dists = rows[0]["dists"] if rows else []

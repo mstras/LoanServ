@@ -175,3 +175,87 @@ def test_h2_notification_attachment_and_portal_storage_boundaries(sec_env):
         ip.get(f"/investor/login?c={sec_env['slug']}")
         ip.post("/investor/login", data={"email": iemail, "password": "inv-good-pass1"})
         assert ip.get(f"/investor/statements/{st_id}.pdf").status_code == 404
+
+
+def test_h3_company_admin_cannot_demote_superadmin_or_overwrite_backup_pw(sec_env):
+    from app.services.common import get_settings
+
+    # Create a non-superadmin company admin
+    s = SystemSession()
+    ca = User(email=f"cadmin-{sec_env['tag']}@example.com", password_hash=hash_password("cadmin-pass-1"))
+    s.add(ca)
+    s.flush()
+    s.add(Membership(user_id=ca.id, company_id=sec_env["cid"], role="admin"))
+    s.commit()
+    s.close()
+
+    with TestClient(app) as cadmin:
+        cadmin.post("/login", data={"email": f"cadmin-{sec_env['tag']}@example.com", "password": "cadmin-pass-1"})
+        cadmin.post("/settings/users", data={"email": sec_env["admin_email"], "role": "readonly"})
+        # Superadmin must still have full admin access in this company
+        assert sec_env["admin"].get("/settings").status_code == 200
+        # POST /settings must not overwrite backup_password_enc
+        cadmin.post("/settings", data={"section": "company", "backup_password_enc": "corrupted-value",
+                                       "section_keys": "investor_portal_enabled"})
+        db = company_session(sec_env["key"], sec_env["slug"])
+        st = get_settings(db)
+        assert st.get("backup_password_enc") == ""
+        assert st.get("portal_enabled") == "1"  # substring match must not toggle portal_enabled off
+        db.close()
+
+
+def test_h10_proxy_ip_isolation_and_secure_remember_cookie(sec_env, monkeypatch):
+    pa.per_ip.reset()
+    pa.per_email.reset()
+    # Different X-Forwarded-For client IPs behind a trusted proxy must not lock each other out
+    for i in range(pa.per_ip.limit + 2):
+        sec_env["admin"].post("/login", data={"email": f"x{i}@example.com", "password": "bad"},
+                              headers={"x-forwarded-for": "198.51.100.10"})
+    assert pa.per_ip.locked("ip:198.51.100.10") > 0
+    assert pa.per_ip.locked("ip:198.51.100.20") == 0
+
+    # Remember cookie respects config.SECURE_COOKIES behind HTTP upstream proxy
+    db = company_session(sec_env["key"], sec_env["slug"])
+    inv = Investor(name="Sec Cookie Inv", email=f"sc-{sec_env['tag']}@example.com",
+                   portal_password_hash=hash_password("good-inv-pass1"))
+    db.add(inv)
+    db.commit()
+    iemail = inv.email
+    db.close()
+    codes = []
+    monkeypatch.setattr(pa, "smtp_configured", lambda: True)
+    monkeypatch.setattr(pa.et, "send_system", lambda db_, k, to, ctx, **kw: (codes.append(ctx.get("code")), (True, ""))[1])
+    monkeypatch.setattr(config, "SECURE_COOKIES", True)
+    with TestClient(app) as p:
+        p.get(f"/investor/login?c={sec_env['slug']}")
+        p.post("/investor/login", data={"email": iemail, "password": "good-inv-pass1"})
+        r = p.post("/investor/verify", data={"code": codes[-1], "remember": "1"}, follow_redirects=False)
+        set_cookies = [v for k, v in r.headers.multi_items() if k.lower() == "set-cookie" and "ls_device_investor=" in v]
+        assert set_cookies and "secure" in set_cookies[0].lower()
+
+
+def test_m4_portal_password_change_invalidates_other_sessions_and_l1_no_slug_leak(sec_env):
+    db = company_session(sec_env["key"], sec_env["slug"])
+    b = Borrower(name="PwRotate LLC", email=f"pwr-{sec_env['tag']}@example.com",
+                 portal_password_hash=hash_password("old-portal-pass1"))
+    db.add(b)
+    db.commit()
+    bemail = b.email
+    db.close()
+
+    with TestClient(app) as p1, TestClient(app) as p2:
+        p1.get(f"/portal/login?c={sec_env['slug']}")
+        p1.post("/portal/login", data={"email": bemail, "password": "old-portal-pass1"})
+        p2.get(f"/portal/login?c={sec_env['slug']}")
+        p2.post("/portal/login", data={"email": bemail, "password": "old-portal-pass1"})
+        assert p1.get("/portal").status_code == 200 and p2.get("/portal").status_code == 200
+        # p1 changes password -> p1 stays signed in, p2 is immediately signed out
+        p1.post("/portal/password", data={"current": "old-portal-pass1", "new": "new-portal-pass2"})
+        assert p1.get("/portal").status_code == 200
+        r2 = p2.get("/portal", follow_redirects=False)
+        assert r2.status_code == 303 and "/portal/login" in r2.headers["location"]
+
+    # L1: failed /portal/find must not leak an active company slug in manifest link
+    with TestClient(app) as anon:
+        r = anon.post("/portal/find", data={"email": "nobody-anywhere@example.com", "password": "wrong-password1"})
+        assert f"?c={sec_env['slug']}" not in r.text

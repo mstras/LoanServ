@@ -48,9 +48,10 @@ def print_all(request: Request, on: str = "", only: str = "all", duplex: int = 0
         flash(request, "No statements to print for that date" + (" that weren't emailed" if only == "paper" else "")
               + (f" ({missing} statement files are missing)" if missing else ""), "warn")
         return redirect("/statements")
-    audit(db, user.email, "statement.print", detail=f"{d:%Y-%m-%d}: {n} statements"
-          + (" not emailed" if only == "paper" else "") + (f", {missing} missing" if missing else ""))
-    db.commit()
+    if user.role != "readonly":
+        audit(db, user.email, "statement.print", detail=f"{d:%Y-%m-%d}: {n} statements"
+              + (" not emailed" if only == "paper" else "") + (f", {missing} missing" if missing else ""))
+        db.commit()
     name = f"statements-{d:%Y-%m-%d}{'-not-emailed' if only == 'paper' else ''}.pdf"
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{name}"',

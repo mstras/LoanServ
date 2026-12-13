@@ -26,8 +26,7 @@ class Forbidden(Exception):
 
 def user_companies(sdb, user: User) -> list[tuple[Company, str]]:
     if user.is_superadmin:
-        roles = {m.company_id: m.role for m in user.memberships}
-        return [(c, roles.get(c.id, "admin")) for c in
+        return [(c, "admin") for c in
                 sdb.query(Company).filter(Company.active.is_(True)).order_by(Company.name)]
     return sorted([(m.company, m.role) for m in user.memberships if m.company.active], key=lambda x: x[0].name.lower())
 
@@ -45,7 +44,7 @@ def current_user(request: Request) -> User:
         if not user or not user.active:
             raise LoginRequired()
         pwv = request.session.get("pwv")
-        if pwv and pwv != pw_version(user.password_hash):
+        if not pwv or pwv != pw_version(user.password_hash):
             request.session.clear()
             raise LoginRequired()
         comp = getattr(request.state, "company", None)
@@ -91,11 +90,14 @@ def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
     if get_settings(db).get("portal_enabled") != "1":
         raise HTTPException(404)
     sess_co = request.session.get("borrower_session_company")
-    if sess_co and sess_co != current_company.get():
+    if not sess_co or sess_co != current_company.get():
         raise LoginRequired(portal=True)
     bid = request.session.get("borrower_id")
     b = db.get(Borrower, bid) if bid and bid in (request.session.get("borrower_ids") or [bid]) else None
     if not b or not b.portal_password_hash:  # access removed -> signed out right away
+        raise LoginRequired(portal=True)
+    bpwv = request.session.get("borrower_pwv")
+    if not bpwv or bpwv != pw_version(b.portal_password_hash):
         raise LoginRequired(portal=True)
     return b
 
@@ -106,11 +108,14 @@ def portal_investor(request: Request, db=Depends(get_db)):
     if get_settings(db).get("investor_portal_enabled") != "1":
         raise HTTPException(404)
     sess_co = request.session.get("investor_session_company")
-    if sess_co and sess_co != current_company.get():
+    if not sess_co or sess_co != current_company.get():
         raise LoginRequired(portal="investor")
     iid = request.session.get("investor_id")
     i = db.get(Investor, iid) if iid and iid in (request.session.get("investor_ids") or [iid]) else None
     if not i or not i.portal_password_hash:
+        raise LoginRequired(portal="investor")
+    ipwv = request.session.get("investor_pwv")
+    if not ipwv or ipwv != pw_version(i.portal_password_hash):
         raise LoginRequired(portal="investor")
     return i
 

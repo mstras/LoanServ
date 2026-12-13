@@ -103,7 +103,7 @@ async def pay(request: Request, loan_id: int, db=Depends(get_db), b=Depends(port
             a = AchAuthorization(loan_id=loan.id, account_name=(f.get("account_name") or b.name)[:100], routing=routing,
                                  account_enc=encrypt(acct), account_last4=acct[-4:],
                                  account_type=atype, recurring=False, sec_code="WEB",
-                                 authorized_via=f"portal {request.client.host if request.client else ''}")
+                                 authorized_via=f"portal {pa.client_ip(request)}")
             db.add(a)
             db.flush()
         e = AchEntry(kind="debit", loan_id=loan.id, authorization_id=a.id, name=a.account_name, routing=a.routing,
@@ -128,6 +128,7 @@ async def change_password(request: Request, db=Depends(get_db), b=Depends(portal
         flash(request, "New password must be at least 10 characters.", "err")
     else:
         b.portal_password_hash = hash_password(f["new"])
+        request.session["borrower_pwv"] = pa._pwv(b.portal_password_hash)
         db.commit()
         flash(request, "Password changed.")
     return redirect("/portal")
@@ -174,7 +175,7 @@ async def add_bank(request: Request, db=Depends(get_db), b=Depends(portal_borrow
         bank.add_borrower_account(db, b, loans, name=f.get("account_name") or b.name, routing=routing, account=acct,
                                   account_type=f.get("account_type") or "checking", autopay=autopay,
                                   draft_day=int(f.get("draft_day") or 1),
-                                  ip=request.client.host if request.client else "")
+                                  ip=pa.client_ip(request))
         db.commit()
         flash(request, f"Account ending {acct[-4:]} saved" + (" — automatic payments are set up" if autopay else ""))
     except Exception as ex:  # noqa: BLE001
@@ -208,7 +209,7 @@ async def payoff_request(request: Request, db=Depends(get_db), b=Depends(portal_
         rq.create_payoff(db, b, loan, good, f.get("reason") or "", contact_name=(f.get("contact_name") or "").strip(),
                          contact_email=(f.get("contact_email") or "").strip(),
                          contact_phone=(f.get("contact_phone") or "").strip(), notes=(f.get("notes") or "").strip(),
-                         ip=request.client.host if request.client else "")
+                         ip=pa.client_ip(request))
         db.commit()
         flash(request, f"Thanks — your payoff request for loan {loan.loan_number} was sent. We'll email the statement "
                        "to you" + (" and the contact you named" if f.get("contact_email") else "") + ".")

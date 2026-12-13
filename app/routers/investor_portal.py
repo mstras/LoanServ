@@ -131,6 +131,7 @@ async def change_password(request: Request, db=Depends(get_db), inv=Depends(port
         flash(request, "New password must be at least 10 characters.", "err")
     else:
         inv.portal_password_hash = hash_password(f["new"])
+        request.session["investor_pwv"] = pa._pwv(inv.portal_password_hash)
         db.commit()
         flash(request, "Password changed.")
     return redirect("/investor")
@@ -161,7 +162,7 @@ async def change_bank(request: Request, db=Depends(get_db), inv=Depends(portal_i
         if f.get("agree") != "1":
             raise ValueError("Please check the authorization box.")
         status = bank.investor_portal_change(db, inv, routing, acct, f.get("account_type") or "checking",
-                                             request.client.host if request.client else "")
+                                             pa.client_ip(request))
         db.commit()
         flash(request, "Your new deposit account is saved." if status == "applied" else
               "Thanks — we'll confirm the new account with you before sending any payment to it."
@@ -190,7 +191,7 @@ async def return_request(request: Request, db=Depends(get_db), inv=Depends(porta
         loan = db.get(Loan, int(f.get("loan_id"))) if f.get("loan_id") else None
         amount = None if f.get("full") == "1" else fdec(f.get("amount"))
         rq.create_capital_return(db, inv, loan, amount, f.get("method") or "ach", fdate(f.get("requested_date"), None),
-                                 notes=(f.get("notes") or "").strip(), ip=request.client.host if request.client else "")
+                                 notes=(f.get("notes") or "").strip(), ip=pa.client_ip(request))
         db.commit()
         flash(request, "Thanks — your request was sent. We'll review it and email you when the funds are sent.")
     except Exception as ex:  # noqa: BLE001

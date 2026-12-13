@@ -82,6 +82,11 @@ class Limiter:
     def fail(self, key: str):
         t = time.monotonic()
         with self._mx:
+            if len(self._fails) > 2000:
+                self._fails = {k: [x for x in vs if t - x < self.window] for k, vs in self._fails.items()}
+                self._fails = {k: vs for k, vs in self._fails.items() if vs}
+            if len(self._until) > 2000:
+                self._until = {k: u for k, u in self._until.items() if u > t}
             hits = [x for x in self._fails.get(key, []) if t - x < self.window] + [t]
             self._fails[key] = hits
             if len(hits) >= self.limit:
@@ -116,7 +121,11 @@ def lockout_message(email_key: str, ip_key: str) -> str:
 
 
 def client_ip(request) -> str:
-    return request.client.host if request.client else "?"
+    from .ledger import _client_ip
+    return _client_ip(request) or "?"
+
+
+_DUMMY_PW_HASH = hash_password("loanserv-portal-dummy-timing-guard")
 
 
 # ------------------------------------------------------------------ records
@@ -130,7 +139,12 @@ def records(db, kind: Kind, email: str):
 
 def authenticate(db, kind: Kind, email: str, password: str) -> list:
     """Every record for this email whose portal password matches."""
-    return [p for p in records(db, kind, email) if p.portal_password_hash and check_password(password, p.portal_password_hash)]
+    recs = records(db, kind, email)
+    with_pw = [p for p in recs if p.portal_password_hash]
+    if not with_pw:
+        check_password(password, _DUMMY_PW_HASH)
+        return []
+    return [p for p in with_pw if check_password(password, p.portal_password_hash)]
 
 
 def issue_link(db, kind: Kind, people: list, purpose: str) -> str:
@@ -254,42 +268,56 @@ def remember_cookie_name(kind: Kind) -> str:
     return f"ls_device_{kind.key}"
 
 
-def remember_value(kind: Kind, email: str, company: str = "") -> str:
+def _pwv(pw_hash: str) -> str:
+    return hashlib.sha256((pw_hash or "").encode("utf-8")).hexdigest()[:16]
+
+
+def remember_value(kind: Kind, email: str, company: str = "", pw_hash: str = "") -> str:
     company = company or current_company.get() or ""
     exp = int(time.time()) + REMEMBER_DAYS * 86400
-    body = f"{kind.key}|{company}|{email.strip().lower()}|{exp}"
+    pv = _pwv(pw_hash) if pw_hash else ""
+    body = f"{kind.key}|{company}|{email.strip().lower()}|{exp}|{pv}"
     sig = hmac.new(config.SECRET_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
     return f"{body}|{sig}"
 
 
-def remembered(request, kind: Kind, email: str, company: str = "") -> bool:
+def remembered(request, kind: Kind, email: str, company: str = "", pw_hash: str = "") -> bool:
     company = company or current_company.get() or ""
     raw = request.cookies.get(remember_cookie_name(kind)) or ""
-    try:
-        k, c, e, exp, sig = raw.split("|")
-    except ValueError:
+    parts = raw.split("|")
+    if len(parts) != 6:
         return False
-    good = hmac.compare_digest(sig, hmac.new(config.SECRET_KEY.encode(), f"{k}|{c}|{e}|{exp}".encode(),
+    k, c, e, exp, pv, sig = parts
+    good = hmac.compare_digest(sig, hmac.new(config.SECRET_KEY.encode(), f"{k}|{c}|{e}|{exp}|{pv}".encode(),
                                              hashlib.sha256).hexdigest())
-    return good and k == kind.key and c == company and e == email.strip().lower() and int(exp) > time.time()
+    if not (good and k == kind.key and c == company and e == email.strip().lower() and int(exp) > time.time()):
+        return False
+    if pw_hash and pv != _pwv(pw_hash):
+        return False
+    return True
 
 
 # ------------------------------------------------------------------ session
 def start_session(db, request, kind: Kind, ids: list[int]):
     """Sign in to the portal without touching a staff session in the same browser."""
-    for k in (BORROWER.id_key, BORROWER.ids_key, f"{BORROWER.key}_session_company",
-              INVESTOR.id_key, INVESTOR.ids_key, f"{INVESTOR.key}_session_company", "pending_2fa"):
+    for k in (BORROWER.id_key, BORROWER.ids_key, f"{BORROWER.key}_session_company", f"{BORROWER.key}_pwv",
+              INVESTOR.id_key, INVESTOR.ids_key, f"{INVESTOR.key}_session_company", f"{INVESTOR.key}_pwv",
+              "pending_2fa"):
         request.session.pop(k, None)
     request.session[kind.ids_key] = list(ids)
     request.session[kind.id_key] = ids[0]
     request.session[f"{kind.key}_session_company"] = current_company.get() or ""
-    for p in db.query(kind.model).filter(kind.model.id.in_(ids)):
+    people = db.query(kind.model).filter(kind.model.id.in_(ids)).all()
+    first = next((p for p in people if p.id == ids[0]), people[0] if people else None)
+    if first and first.portal_password_hash:
+        request.session[f"{kind.key}_pwv"] = _pwv(first.portal_password_hash)
+    for p in people:
         p.portal_last_login = now()
         audit(db, f"{kind.key} portal:{p.email}", "portal.login", kind.key, p.id)
 
 
 def end_session(request, kind: Kind):
-    for k in (kind.id_key, kind.ids_key, f"{kind.key}_session_company", "pending_2fa"):
+    for k in (kind.id_key, kind.ids_key, f"{kind.key}_session_company", f"{kind.key}_pwv", "pending_2fa"):
         request.session.pop(k, None)
 
 

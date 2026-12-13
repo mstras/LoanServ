@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, Request
 
 from ..db import get_sysdb
 from ..deps import flash, pw_version, redirect, render, safe_redirect_url, user_companies
-from ..security import check_password
+from ..security import check_password, hash_password
 from ..system_models import User
 
 router = APIRouter()
+_DUMMY_HASH = hash_password("loanserv-dummy-timing-guard")
 
 
 @router.get("/login")
@@ -27,6 +28,8 @@ async def login(request: Request, sdb=Depends(get_sysdb)):
     if locked:
         return render(request, "login.html", next=nxt, error=locked)
     if not user or not user.active or not check_password(f.get("password") or "", user.password_hash):
+        if not user or not user.active:
+            check_password(f.get("password") or "", _DUMMY_HASH)
         pa.per_email.fail(ek)
         pa.per_ip.fail(ik)
         return render(request, "login.html", next=nxt, error=pa.lockout_message(ek, ik) or "Invalid email or password")
@@ -48,6 +51,7 @@ async def login(request: Request, sdb=Depends(get_sysdb)):
 
 
 @router.get("/logout")
+@router.post("/logout")
 def logout(request: Request):
     request.session.clear()
     return redirect("/login")
@@ -57,8 +61,10 @@ def logout(request: Request):
 async def switch_company(request: Request, sdb=Depends(get_sysdb)):
     f = await request.form()
     uid = request.session.get("uid")
+    pwv = request.session.get("pwv")
     user = sdb.get(User, uid) if uid else None
-    if not user:
+    if not user or not user.active or not pwv or pwv != pw_version(user.password_hash):
+        request.session.clear()
         return redirect("/login")
     slug = f.get("slug") or ""
     allowed = {c.slug: c for c, _ in user_companies(sdb, user)}

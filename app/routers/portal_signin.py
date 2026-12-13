@@ -1,6 +1,7 @@
 """Sign-in routes shared by the borrower portal (/portal) and the investor portal (/investor)."""
 from fastapi import Depends, HTTPException, Request
 
+from .. import config
 from ..db import current_company, get_db
 from ..deps import flash, redirect, render
 from ..services import portal_auth as pa
@@ -20,9 +21,10 @@ def add_signin_routes(router, kind: pa.Kind, ctx: dict):
         db.commit()
         resp = redirect(f"{kind.prefix}/choose" if len(people) > 1 else kind.prefix)
         if remember:
-            resp.set_cookie(pa.remember_cookie_name(kind), pa.remember_value(kind, people[0].email),
+            resp.set_cookie(pa.remember_cookie_name(kind),
+                            pa.remember_value(kind, people[0].email, pw_hash=people[0].portal_password_hash),
                             max_age=pa.REMEMBER_DAYS * 86400, httponly=True, samesite="lax",
-                            secure=request.url.scheme == "https", path=kind.prefix)
+                            secure=config.SECURE_COOKIES or request.url.scheme == "https", path=kind.prefix)
         return resp
 
     @router.get("/login")
@@ -49,7 +51,7 @@ def add_signin_routes(router, kind: pa.Kind, ctx: dict):
             return page(request, db, "login", error=pa.lockout_message(ek, ik) or "Invalid email or password",
                         email=email)
         pa.per_email.ok(ek)
-        if pa.twofa_required(db, kind) and not pa.remembered(request, kind, email):
+        if pa.twofa_required(db, kind) and not pa.remembered(request, kind, email, pw_hash=people[0].portal_password_hash):
             if not pa.start_code(db, request, kind, people):
                 return page(request, db, "login", error="Too many codes sent recently. Try again later.", email=email)
             db.commit()
@@ -90,7 +92,7 @@ def add_signin_routes(router, kind: pa.Kind, ctx: dict):
     def choose(request: Request, db=Depends(get_db)):
         ids = request.session.get(kind.ids_key) or []
         sess_co = request.session.get(f"{kind.key}_session_company")
-        if not ids or (sess_co and sess_co != current_company.get()):
+        if not ids or not sess_co or sess_co != current_company.get():
             return redirect(f"{kind.prefix}/login")
         people = db.query(kind.model).filter(kind.model.id.in_(ids)).order_by(kind.model.name).all()
         return page(request, db, "choose", people=people, current=request.session.get(kind.id_key))
@@ -99,15 +101,17 @@ def add_signin_routes(router, kind: pa.Kind, ctx: dict):
     def switch(request: Request, pid: int, db=Depends(get_db)):
         enabled(db)
         sess_co = request.session.get(f"{kind.key}_session_company")
-        if (sess_co and sess_co != current_company.get()) or pid not in (request.session.get(kind.ids_key) or []):
+        if not sess_co or sess_co != current_company.get() or pid not in (request.session.get(kind.ids_key) or []):
             raise HTTPException(404)
         p = db.get(kind.model, pid)
         if not p or not p.portal_password_hash:
             raise HTTPException(404)
         request.session[kind.id_key] = pid
+        request.session[f"{kind.key}_pwv"] = pa._pwv(p.portal_password_hash)
         return redirect(kind.prefix)
 
     @router.get("/logout")
+    @router.post("/logout")
     def logout(request: Request):
         pa.end_session(request, kind)
         comp = request.session.get(kind.company_key)

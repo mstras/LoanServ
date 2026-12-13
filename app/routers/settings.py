@@ -51,14 +51,18 @@ def settings_page(request: Request, section: str = "company", db=Depends(get_db)
                   smtp=smtp_configured(), smtp_from=config.SMTP_FROM, smtp_host=config.SMTP_HOST)
 
 
+_PROTECTED_SETTINGS = {"nacha_offset_account_enc", "backup_password_enc", "investor_late_charge_share"}
+
+
 @router.post("")
 async def save_settings(request: Request, db=Depends(get_db), user=Depends(admin_only)):
     f = await request.form()
     section = f.get("section")
+    sec_keys = {k.strip() for k in (f.get("section_keys") or "").split(",") if k.strip()}
     for key in DEFAULTS:
-        if key == "nacha_offset_account_enc":
+        if key in _PROTECTED_SETTINGS:
             continue
-        if key in CHECKBOXES and f.get("section_keys", "").find(key) >= 0:
+        if key in CHECKBOXES and key in sec_keys:
             set_setting(db, key, "1" if f.get(key) == "1" else "0")
         elif key in f:
             set_setting(db, key, (f.get(key) or "").strip())
@@ -127,10 +131,13 @@ async def save_logo(request: Request, db=Depends(get_db), user=Depends(admin_onl
 
 
 @router.post("/users")
-async def save_member(request: Request, user=Depends(admin_only)):
+async def save_member(request: Request, db=Depends(get_db), user=Depends(admin_only)):
     """Company admins add people to (or change their role in) the current company."""
     f = await request.form()
     email = (f.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        flash(request, "Enter a valid email address.", "err")
+        return _back("users")
     role = f.get("role") if f.get("role") in ROLES else "staff"
     comp = request.state.company
     sdb = SystemSession()
@@ -143,12 +150,16 @@ async def save_member(request: Request, user=Depends(admin_only)):
             u = User(email=email, name=f.get("name") or "", password_hash=hash_password(f["password"]))
             sdb.add(u)
             sdb.flush()
-        elif f.get("password") and not u.is_superadmin and len(u.memberships) == 1 and u.memberships[0].company_id == comp.id:
-            u.password_hash = hash_password(f["password"])  # only for users who belong solely to this company
-            if u.id == user.id:
-                from ..deps import pw_version
-                request.session["pwv"] = pw_version(u.password_hash)
-        if u.id == user.id:
+        else:
+            if u.is_superadmin and not user.is_superadmin:
+                flash(request, "Only a superadmin can modify a superadmin account.", "err")
+                return _back("users")
+            if f.get("password") and not u.is_superadmin and len(u.memberships) == 1 and u.memberships[0].company_id == comp.id:
+                u.password_hash = hash_password(f["password"])  # only for users who belong solely to this company
+                if u.id == user.id:
+                    from ..deps import pw_version
+                    request.session["pwv"] = pw_version(u.password_hash)
+        if u.id == user.id or u.is_superadmin:
             role = "admin"
         m = sdb.query(Membership).filter_by(user_id=u.id, company_id=comp.id).first()
         if m:
@@ -158,6 +169,8 @@ async def save_member(request: Request, user=Depends(admin_only)):
         sdb.commit()
     finally:
         sdb.close()
+    audit(db, user.email, "settings.user_save", detail=f"{email} ({role})")
+    db.commit()
     flash(request, f"{email} can now access {comp.name} as {role}")
     return _back("users")
 

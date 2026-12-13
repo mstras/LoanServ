@@ -47,8 +47,9 @@ def compose(request: Request, audience: str = "borrower", template: int = 0, to:
             user=Depends(current_user)):
     """Compose a message. `template` preloads a custom template; `to` preselects one borrower or investor."""
     audience = audience if audience in ("borrower", "investor") else "borrower"
-    nt.ensure_templates(db)
-    db.commit()
+    if user.role != "readonly":
+        nt.ensure_templates(db)
+        db.commit()
     templates = (db.query(NotificationTemplate).filter(NotificationTemplate.audience == audience,
                                                        NotificationTemplate.system.is_(False))
                  .order_by(NotificationTemplate.name).all())
@@ -147,8 +148,9 @@ TABS = {"auto": "Automatic emails", "custom": "Custom templates"}
 
 @router.get("/templates")
 def templates_page(request: Request, tab: str = "auto", db=Depends(get_db), user=Depends(current_user)):
-    et.ensure_templates(db)
-    db.commit()
+    if user.role != "readonly":
+        et.ensure_templates(db)
+        db.commit()
     s = get_settings(db)
     auto = []
     for key, d in et.SYSTEM.items():

@@ -11,7 +11,7 @@ import time
 
 from fastapi import APIRouter, Request
 
-from ..db import SystemSession, company_session
+from ..db import SystemSession, company_session, current_company
 from ..deps import redirect, render
 from ..services import portal_auth as pa
 from ..services.common import get_settings
@@ -43,7 +43,8 @@ def _continue(request, kind: pa.Kind, db_key: str, slug: str, email: str, matche
                   if p.portal_password_hash and (matched_ids is None or p.id in matched_ids)]
         if not people:
             return redirect(f"{kind.prefix}/login?c={slug}")
-        if pa.twofa_required(db, kind) and not pa.remembered(request, kind, email, company=slug):
+        if pa.twofa_required(db, kind) and not pa.remembered(request, kind, email, company=slug,
+                                                             pw_hash=people[0].portal_password_hash):
             if not pa.start_code(db, request, kind, people, company=slug):
                 return redirect(f"{kind.prefix}/login?c={slug}")
             db.commit()
@@ -72,15 +73,19 @@ def make(kind: pa.Kind) -> APIRouter:
         if locked:
             return _page(request, kind, "login", error=locked, email=email)
         matches = []
-        for db_key, slug, name in _companies():
-            db = company_session(db_key, slug)
-            try:
-                if get_settings(db).get(kind.enabled_setting) == "1":
-                    authed = pa.authenticate(db, kind, email, password)
-                    if authed:
-                        matches.append((db_key, slug, name, [p.id for p in authed]))
-            finally:
-                db.close()
+        prev_co = current_company.get()
+        try:
+            for db_key, slug, name in _companies():
+                db = company_session(db_key, slug)
+                try:
+                    if get_settings(db).get(kind.enabled_setting) == "1":
+                        authed = pa.authenticate(db, kind, email, password)
+                        if authed:
+                            matches.append((db_key, slug, name, [p.id for p in authed]))
+                finally:
+                    db.close()
+        finally:
+            current_company.set(prev_co)
         if not matches:
             pa.per_email.fail(ek)
             pa.per_ip.fail(ik)
@@ -120,14 +125,18 @@ def make(kind: pa.Kind) -> APIRouter:
         ip = pa.client_ip(request)
         if email and not pa.per_ip.locked(f"forgot:{ip}") and not pa.per_ip.locked(f"ip:{ip}"):
             pa.per_ip.fail(f"forgot:{ip}")
-            for db_key, slug, _name in _companies():  # a reset link from each company where this email has access
-                db = company_session(db_key, slug)
-                try:
-                    if get_settings(db).get(kind.enabled_setting) == "1":
-                        pa.send_reset(db, kind, email, ip)
-                        db.commit()
-                finally:
-                    db.close()
+            prev_co = current_company.get()
+            try:
+                for db_key, slug, _name in _companies():  # a reset link from each company where this email has access
+                    db = company_session(db_key, slug)
+                    try:
+                        if get_settings(db).get(kind.enabled_setting) == "1":
+                            pa.send_reset(db, kind, email, ip)
+                            db.commit()
+                    finally:
+                        db.close()
+            finally:
+                current_company.set(prev_co)
         return _page(request, kind, "forgot", sent=True, email=email, minutes=pa.RESET_HOURS * 60)
 
     return router

@@ -59,6 +59,8 @@ def bootstrap():
                          password_hash=hash_password(config.ADMIN_PASSWORD), is_superadmin=True))
             sdb.flush()
             log.info("created initial super admin %s", config.ADMIN_EMAIL)
+            if config.ADMIN_PASSWORD == "change-me":
+                log.warning("SECURITY WARNING: initial admin uses default password 'change-me'; change it immediately.")
         if not sdb.query(Company).first():
             comp = create_company(sdb, "My Company", slug="default")
             for u in sdb.query(User):

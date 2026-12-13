@@ -162,8 +162,8 @@ def test_h2_notification_attachment_and_portal_storage_boundaries(sec_env):
 
     sec_env["admin"].post(
         "/notifications/send",
-        data={"audience": "borrower", "mode": "all", f"r_{bid}": "1", "subject": "Hi", "body": "Body",
-              "attachment_path": str(priv)},
+        data={"audience": "borrower", "mode": "selected", f"pick_{bid}": "1", f"r_{bid}": "1",
+              "subject": "Hi", "body": "Body", "attachment_path": str(priv)},
     )
     db = company_session(sec_env["key"], sec_env["slug"])
     n = db.query(Notification).order_by(Notification.id.desc()).first()

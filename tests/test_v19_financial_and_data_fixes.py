@@ -354,3 +354,125 @@ def test_m7_daily_job_handles_bad_numeric_settings(fdb):
     _mk_loan(fdb, loan_number="JOB-M7")
     res = jobs.run_daily(fdb, date(2026, 2, 1), commit_each=False)
     assert res["errors"] == []
+
+
+def test_c6_h4_sqlite_begin_immediate_serializes_concurrent_writers(tmp_path):
+    """C6 & H4: On file-based SQLite, lock_company_write uses BEGIN IMMEDIATE so concurrent
+    writers serialize (waiting on busy_timeout=30s) instead of double-processing or failing
+    with SQLITE_BUSY_SNAPSHOT ('database is locked'), while reads stay non-blocking and the
+    activity ledger hash chain stays intact."""
+    import threading
+    import time
+    from sqlalchemy import text
+    from app.models import AchAuthorization, AchBatch, ActivityEvent, Loan
+    from app.security import encrypt
+    from app.services import ledger
+    from app.services.common import set_setting
+    from app.services.nacha import NachaError
+
+    db_file = tmp_path / "company.db"
+    eng = make_engine(f"sqlite:///{db_file.as_posix()}")
+    Base.metadata.create_all(eng)
+    maker = sessionmaker(bind=eng, expire_on_commit=False)
+    ledger.attach(maker)
+
+    try:
+        setup = maker()
+        try:
+            assert setup.execute(text("PRAGMA journal_mode")).scalar().lower() == "wal"
+            assert setup.execute(text("PRAGMA busy_timeout")).scalar() >= 30000
+            set_setting(setup, "nacha_immediate_destination", "021000021")
+            set_setting(setup, "nacha_immediate_origin", "1123456789")
+            set_setting(setup, "nacha_company_name", "Test Co")
+            set_setting(setup, "nacha_company_id", "1123456789")
+            loan1 = _mk_loan(setup, loan_number="SQLITE-C6-1", original_principal="100000", note_rate="0.12",
+                             funding_date=date(2026, 1, 1), first_payment_date=date(2026, 2, 1),
+                             amort_type="interest_only")
+            loan2 = _mk_loan(setup, loan_number="SQLITE-C6-2", original_principal="50000", note_rate="0.12",
+                             funding_date=date(2026, 1, 1), first_payment_date=date(2026, 2, 1),
+                             amort_type="interest_only")
+            auth = AchAuthorization(loan_id=loan1.id, account_name="Borrower", routing="021000021",
+                                    account_enc=encrypt("12345678"), account_last4="5678", active=True)
+            setup.add(auth)
+            setup.commit()
+            auth_id, lid1, lid2 = auth.id, loan1.id, loan2.id
+        finally:
+            setup.close()
+
+        # 1) Two concurrent create_debit_batch calls for the same auth/date produce ONE batch.
+        s1 = maker()
+        batch1 = ach.create_debit_batch(s1, date(2026, 2, 1), [(auth_id, D("1000"))], [], "w1")
+        assert batch1.entry_count == 1
+        assert s1.connection().info.get("sqlite_write_locked") is True
+
+        s2_read_done = threading.Event()
+        s2_outcome = {}
+
+        def worker2():
+            s2 = maker()
+            try:
+                # Non-blocking WAL read succeeds while s1 holds BEGIN IMMEDIATE
+                assert s2.get(AchAuthorization, auth_id) is not None
+                s2_read_done.set()
+                # Upgrades from pure-read deferred snapshot to BEGIN IMMEDIATE and waits for s1
+                ach.create_debit_batch(s2, date(2026, 2, 1), [(auth_id, D("1000"))], [], "w2")
+                s2.commit()
+                s2_outcome["status"] = "created"
+            except Exception as exc:  # noqa: BLE001
+                s2.rollback()
+                s2_outcome["exc"] = exc
+            finally:
+                s2.close()
+
+        t2 = threading.Thread(target=worker2)
+        t2.start()
+        assert s2_read_done.wait(timeout=5)
+        time.sleep(0.15)
+        assert t2.is_alive(), "second writer should block on BEGIN IMMEDIATE until session 1 commits"
+
+        s1.commit()
+        s1.close()
+        t2.join(timeout=10)
+        assert not t2.is_alive()
+        assert isinstance(s2_outcome.get("exc"), NachaError), f"unexpected outcome: {s2_outcome}"
+
+        # 2) Two concurrent payment postings serialize cleanly without 'database is locked'
+        #    and keep the activity ledger hash chain intact.
+        p1_locked = threading.Event()
+        p_errors = []
+
+        def post_worker(lid, amt, hold_event=None, wait_event=None):
+            s = maker()
+            try:
+                loan = s.get(Loan, lid)
+                if wait_event is not None:
+                    assert wait_event.wait(timeout=5)
+                servicing.post(s, loan, "t", type="payment", amount=amt, effective_date=date(2026, 2, 1))
+                if hold_event is not None:
+                    hold_event.set()
+                    time.sleep(0.15)
+                s.commit()
+            except Exception as exc:  # noqa: BLE001
+                s.rollback()
+                p_errors.append(exc)
+            finally:
+                s.close()
+
+        pt1 = threading.Thread(target=post_worker, args=(lid1, D("1000"), p1_locked, None))
+        pt2 = threading.Thread(target=post_worker, args=(lid2, D("500"), None, p1_locked))
+        pt1.start()
+        pt2.start()
+        pt1.join(timeout=10)
+        pt2.join(timeout=10)
+        assert not pt1.is_alive() and not pt2.is_alive()
+        assert p_errors == [], f"concurrent payment errors: {p_errors}"
+
+        check = maker()
+        try:
+            assert check.query(AchBatch).count() == 1
+            assert check.query(ActivityEvent).count() > 0
+            assert ledger.verify(check)["ok"] is True
+        finally:
+            check.close()
+    finally:
+        eng.dispose()

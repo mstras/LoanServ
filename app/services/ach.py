@@ -149,7 +149,8 @@ def create_debit_batch(db, eff: date, selections: list[tuple[int, Decimal]], que
 
 def settle_batch(db, batch: AchBatch, actor) -> int:
     lock_company_write(db)
-    db.refresh(batch)
+    if not db.is_modified(batch):
+        db.refresh(batch)
     if batch.status in ("settled", "void"):
         raise ValueError(f"Batch is already {batch.status}")
     n = 0
@@ -189,6 +190,9 @@ def _receipt(db, loan: Loan, t: Transaction):
 
 
 def return_entry(db, e: AchEntry, code: str, actor, charge_fee=True) -> None:
+    lock_company_write(db)
+    if not db.is_modified(e):
+        db.refresh(e)
     if e.status == "returned":
         return
     was_paid = e.status == "paid"

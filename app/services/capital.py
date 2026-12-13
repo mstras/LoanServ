@@ -15,7 +15,8 @@ def return_capital(db, loan: Loan, p: Participation, amount: Decimal, eff: date,
     wire, or record only. Returns a short description of what happened."""
     from . import notifications
     lock_company_write(db)
-    db.refresh(p)
+    if not db.is_modified(p):
+        db.refresh(p)
     amount = money(amount)
     if amount <= 0:
         raise ValueError("Enter an amount to return.")

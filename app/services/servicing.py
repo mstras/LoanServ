@@ -719,7 +719,8 @@ def post(db, loan: Loan, actor: str, *, rebuild_after: bool = True, **kw) -> Tra
 
 def reverse(db, loan: Loan, t: Transaction, actor: str, reason: str) -> Transaction:
     lock_company_write(db)
-    db.refresh(t)
+    if not db.is_modified(t):
+        db.refresh(t)
     if loan.frozen:
         raise ValueError("This loan is an archived import and is read-only.")
     if t.loan_id != loan.id or t.reversed or t.historical or t.type == "reversal":

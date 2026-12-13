@@ -69,7 +69,7 @@ def fund(db, loan: Loan, amount: Decimal, eff: date, actor: str, funding: str = 
     """Advance principal. `funding`: prorata (participants fund in proportion to their current balances),
     investor (one investor funds it all) or house (our own capital)."""
     lock_company_write(db)
-    if request is not None:
+    if request is not None and not db.is_modified(request):
         db.refresh(request)
     amount = money(amount)
     if amount <= 0:

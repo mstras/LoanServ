@@ -30,7 +30,7 @@ from pathlib import Path
 from sqlalchemy import Date, DateTime, Integer, Numeric, String, Text, func, select, text
 
 from .. import __version__, config
-from ..db import Base, Money, Rate, company_engine
+from ..db import Base, Money, Rate, company_engine, sqlite_immediate
 from . import backup_crypto as bc
 
 log = logging.getLogger("loanserv")
@@ -327,15 +327,19 @@ def _restore(path, db_key, slug, by, progress) -> dict:
             conn = eng.connect()
             try:
                 if sqlite:  # checked all at once below, before commit: row-by-row checks make big deletes crawl
-                    conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
-                    conn.commit()  # a pragma that can only change outside a transaction
-                with conn.begin():
-                    _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacked)
+                    cur = conn.connection.cursor()
+                    cur.execute("PRAGMA foreign_keys=OFF")
+                    cur.close()
+                with sqlite_immediate():
+                    with conn.begin():
+                        _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacked)
             finally:
                 if sqlite:
-                    conn.rollback()
-                    conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-                    conn.commit()
+                    if conn.in_transaction():
+                        conn.rollback()
+                    cur = conn.connection.cursor()
+                    cur.execute("PRAGMA foreign_keys=ON")
+                    cur.close()
                 conn.close()
             expected = m.get("tables") or {}
             diff = {t: (expected[t], counts.get(t, 0)) for t in expected if t in counts and expected[t] != counts[t]}

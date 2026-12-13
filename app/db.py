@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import BigInteger, String, create_engine, event
@@ -65,15 +66,88 @@ import threading  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 current_company: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_company", default=None)
+_sqlite_immediate: contextvars.ContextVar[bool] = contextvars.ContextVar("sqlite_immediate", default=False)
+_READ_SQL_RE = re.compile(r"^\s*(?:SELECT|PRAGMA|EXPLAIN|BEGIN|SAVEPOINT|RELEASE|ROLLBACK|COMMIT)\b", re.I)
 _engines: dict[str, object] = {}
 _lock = threading.Lock()
 
 
+@contextmanager
+def sqlite_immediate():
+    """Force the next SQLite transaction begun in this context to emit BEGIN IMMEDIATE."""
+    tok = _sqlite_immediate.set(True)
+    try:
+        yield
+    finally:
+        _sqlite_immediate.reset(tok)
+
+
 def lock_company_write(db):
-    """Acquire a transaction-scoped company write lock before reading balances/statuses on Postgres."""
+    """Acquire a transaction-scoped company write lock before reading balances/statuses.
+
+    - PostgreSQL: acquires pg_advisory_xact_lock(hashtext(current_schema())).
+    - SQLite: begins the transaction with BEGIN IMMEDIATE (waiting up to busy_timeout=30s)
+      so concurrent writers serialize cleanly instead of racing on stale reads or failing
+      with SQLITE_BUSY_SNAPSHOT ("database is locked") on deferred read-to-write upgrades.
+    """
     bind = db.get_bind()
-    if bind is not None and bind.dialect.name == "postgresql":
+    if bind is None:
+        return
+    if bind.dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext(current_schema()))"))
+        return
+    if bind.dialect.name != "sqlite":
+        return
+    if not db.in_transaction():
+        with sqlite_immediate():
+            db.connection()
+        return
+    conn = db.connection()
+    if conn.info.get("sqlite_write_locked"):
+        return
+    # Pure-read deferred transaction (nothing written or pending, not inside a savepoint):
+    # close the read snapshot and re-open with BEGIN IMMEDIATE so we wait for any active
+    # writer and read fresh committed state.
+    if (not conn.info.get("sqlite_has_writes")
+            and not db.new and not db.dirty and not db.deleted
+            and not db.in_nested_transaction()):
+        db.rollback()
+        with sqlite_immediate():
+            db.connection()
+
+
+def _install_sqlite_tx_events(eng, wal: bool):
+    @event.listens_for(eng, "connect")
+    def _on_connect(dbapi_conn, _):
+        # Disable pysqlite's implicit BEGIN so SQLAlchemy controls transaction boundaries
+        # explicitly (required for BEGIN IMMEDIATE and working SAVEPOINTs / begin_nested()).
+        dbapi_conn.isolation_level = None
+        cur = dbapi_conn.cursor()
+        if wal:  # readers are never blocked by a writer (e.g. pages open during an import)
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=FULL")
+            cur.execute("PRAGMA busy_timeout=30000")
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
+    @event.listens_for(eng, "begin")
+    def _on_begin(conn):
+        immediate = _sqlite_immediate.get()
+        conn.exec_driver_sql("BEGIN IMMEDIATE" if immediate else "BEGIN")
+        conn.info["sqlite_write_locked"] = immediate
+        conn.info["sqlite_has_writes"] = False
+
+    @event.listens_for(eng, "before_cursor_execute")
+    def _on_exec(conn, cursor, statement, parameters, context, executemany):
+        if conn.in_transaction() and not conn.info.get("sqlite_has_writes"):
+            if not _READ_SQL_RE.match(statement or ""):
+                conn.info["sqlite_has_writes"] = True
+
+    @event.listens_for(eng, "commit")
+    @event.listens_for(eng, "rollback")
+    def _on_end(conn):
+        conn.info["sqlite_write_locked"] = False
+        conn.info["sqlite_has_writes"] = False
 
 
 def is_postgres() -> bool:
@@ -85,23 +159,11 @@ def make_engine(url: str | None = None, search_path: str | None = None):
     if url.startswith("sqlite:///"):
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
         eng = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
-
-        @event.listens_for(eng, "connect")
-        def _wal(dbapi_conn, _):  # readers are never blocked by a writer (e.g. pages open during an import)
-            cur = dbapi_conn.cursor()
-            cur.execute("PRAGMA journal_mode=WAL")
-            cur.execute("PRAGMA synchronous=FULL")
-            cur.execute("PRAGMA foreign_keys=ON")
-            cur.close()
+        _install_sqlite_tx_events(eng, wal=True)
         return eng
     if url.startswith("sqlite"):
         eng = create_engine(url, connect_args={"check_same_thread": False})
-
-        @event.listens_for(eng, "connect")
-        def _fk(dbapi_conn, _):
-            cur = dbapi_conn.cursor()
-            cur.execute("PRAGMA foreign_keys=ON")
-            cur.close()
+        _install_sqlite_tx_events(eng, wal=False)
         return eng
     args = {"options": f"-csearch_path={search_path}"} if search_path else {}
     return create_engine(url, pool_pre_ping=True, pool_size=2, max_overflow=3, pool_recycle=1800, connect_args=args)
@@ -317,6 +379,8 @@ async def get_db(request: Request):
     ledger.set_actor(ledger.from_request(request, *_staff(request)))
     db = company_session(db_key, slug)
     request.state.db = db  # lets render() show sidebar counts
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        lock_company_write(db)
     try:
         yield db
     finally:

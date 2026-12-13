@@ -35,6 +35,7 @@ def _reminded_today(db, loan_id: int, today: date, s: dict | None = None) -> boo
 
 
 def run_daily(db, today: date | None = None, *, commit_each: bool = False) -> dict:
+    from ..db import lock_company_write
     from ..templating import company_today
     s = get_settings(db)
     today = today or company_today(s)
@@ -44,6 +45,8 @@ def run_daily(db, today: date | None = None, *, commit_each: bool = False) -> di
         try:
             ctx = db.begin_nested() if not commit_each else None
             try:
+                if commit_each:
+                    lock_company_write(db)
                 out["bills"] += len(servicing.generate_bills(db, loan, today))
                 fees = servicing.assess_late_fees(db, loan, today)
                 out["late_fees"] += len(fees)

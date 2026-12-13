@@ -75,11 +75,22 @@ async def save_account(request: Request, db=Depends(get_db), user=Depends(curren
 
 @router.post("/{aid}/entry")
 async def add_entry(request: Request, aid: int, db=Depends(get_db), user=Depends(current_user)):
+    a = db.get(TrustAccount, aid)
+    if not a:
+        raise HTTPException(404)
     f = await request.form()
-    amt = money(fdec(f.get("amount")))
+    try:
+        amt = money(fdec(f.get("amount")))
+        entry_date = fdate(f.get("entry_date"), date.today())
+    except Exception:  # noqa: BLE001
+        flash(request, "Enter a valid amount and date.", "err")
+        return redirect(f"/trust?account={aid}")
+    if amt == 0:
+        flash(request, "Entry amount must be non-zero.", "err")
+        return redirect(f"/trust?account={aid}")
     if f.get("direction") == "out":
         amt = -abs(amt)
-    e = TrustEntry(account_id=aid, entry_date=fdate(f.get("entry_date"), date.today()),
+    e = TrustEntry(account_id=a.id, entry_date=entry_date,
                    kind=f.get("kind") or ("deposit" if amt > 0 else "disbursement"), amount=amt,
                    reference=f.get("reference") or "", payee=f.get("payee") or "", memo=f.get("memo") or "",
                    source="manual", created_by=user.email)
@@ -109,8 +120,12 @@ async def set_statement(request: Request, aid: int, db=Depends(get_db), user=Dep
     a = db.get(TrustAccount, aid)
     if not a:
         raise HTTPException(404)
-    a.statement_date = fdate(f.get("statement_date"))
-    a.statement_balance = fdec(f.get("statement_balance"))
+    try:
+        a.statement_date = fdate(f.get("statement_date"))
+        a.statement_balance = fdec(f.get("statement_balance"))
+    except Exception:  # noqa: BLE001
+        flash(request, "Enter a valid statement date and balance.", "err")
+        return redirect(f"/trust?account={aid}")
     audit(db, user.email, "trust.statement", "trust_account", aid, f"{a.statement_date} {a.statement_balance}")
     db.commit()
     return redirect(f"/trust?account={aid}&cleared=no&end={a.statement_date or ''}")

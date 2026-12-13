@@ -200,6 +200,15 @@ def deliver_in_background(db_key: str, slug: str, notification_id: int):
                 deliver(db, n)
         except Exception:  # noqa: BLE001
             log.exception("notification %s failed", notification_id)
+            try:
+                db.rollback()
+                n = db.get(Notification, notification_id)
+                if n is not None and n.status == "sending":
+                    n.status, n.finished_at = "failed", now()
+                    db.commit()
+            except Exception:  # noqa: BLE001
+                db.rollback()
+                log.exception("could not mark notification %s failed", notification_id)
         finally:
             db.close()
     import contextvars

@@ -195,7 +195,7 @@ def remove_member(request: Request, uid: int, user=Depends(admin_only)):
 
 @router.post("/run-daily")
 def run_daily_now(request: Request, db=Depends(get_db), user=Depends(admin_only)):
-    res = run_daily(db, date.today())
+    res = run_daily(db, commit_each=True)
     db.commit()
     flash(request, f"Daily job ran: {res['late_fees']} late charges, {res['late_notices']} notices, "
                    f"{res['reminders']} reminders.")
@@ -277,5 +277,5 @@ def import_status(request: Request, rid: int, db=Depends(get_db), user=Depends(a
     log = run.log
     lp = log_path(rid, request.state.company.slug)
     if run.status == "running" and lp.exists():
-        log = lp.read_text()
+        log = lp.read_text(encoding="utf-8", errors="replace")
     return render(request, "settings/import_run.html", run=run, log=log)

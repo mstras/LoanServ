@@ -314,3 +314,43 @@ def test_h6_backup_table_export_ordered_by_pk_and_property_delete_nulls_policy(f
     fdb.flush()
     fdb.refresh(pol)
     assert pol.property_id is None
+
+
+def test_m5_participation_cap_nacha_offset_and_contact_email_validation(fdb):
+    """M5: dollar funding cap enforces principal_balance; balanced NACHA requires valid offset; single contact_email."""
+    from app.services import nacha, requests as reqs
+    from app.services.draws import DrawError
+
+    loan = _mk_loan(fdb, loan_number="VAL-M5", original_principal="100000")
+    inv = Investor(name="Over Inv")
+    fdb.add(inv)
+    fdb.flush()
+    with pytest.raises(DrawError):
+        draws.add_funding(fdb, loan, inv.id, D("150000"), date(2026, 1, 10), "t")
+
+    o = nacha.Originator(immediate_destination="021000021", immediate_origin="1123456789",
+                         destination_name="Bank", origin_name="Co", company_name="Co",
+                         company_id="1123456789", balanced=True, offset_routing="", offset_account="")
+    e = nacha.Entry(name="B", routing="021000021", account="12345", account_type="checking",
+                    amount=D("100"), direction="debit", individual_id="1")
+    with pytest.raises(nacha.NachaError):
+        nacha.build(o, [e], date(2026, 2, 1))
+
+    from datetime import timedelta
+    with pytest.raises(ValueError, match="single valid email"):
+        reqs.create_payoff(fdb, loan.borrower, loan, date.today() + timedelta(days=30), "Sale",
+                           contact_email="a@example.com, b@example.com")
+
+
+def test_m7_daily_job_handles_bad_numeric_settings(fdb):
+    """M7: run_daily tolerates non-numeric reminder/statement day settings without crashing."""
+    from app.services import jobs
+    from app.services.common import set_setting
+
+    set_setting(fdb, "payment_reminders", "1")
+    set_setting(fdb, "reminder_days", "not-a-number")
+    set_setting(fdb, "insurance_notices", "1")
+    set_setting(fdb, "insurance_lead_days", "bad")
+    _mk_loan(fdb, loan_number="JOB-M7")
+    res = jobs.run_daily(fdb, date(2026, 2, 1), commit_each=False)
+    assert res["errors"] == []

@@ -10,12 +10,11 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, getcontext
+from decimal import ROUND_HALF_UP, Decimal
 
 from ..db import lock_company_write, money
 from ..models import Loan, Transaction
 
-getcontext().prec = 34
 ZERO = Decimal("0.00")
 
 

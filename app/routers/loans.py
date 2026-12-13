@@ -1,3 +1,5 @@
+import logging
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -24,10 +26,13 @@ class ReadOnlyLoan(Exception):
         self.loan_id = loan_id
 
 
+log = logging.getLogger("loanserv")
+
+
 def _frozen_guard(request: Request, db=Depends(get_db)):
     """Archived TMO imports are read-only except for notes and documents."""
     lid = request.path_params.get("loan_id")
-    if request.method == "POST" and lid and not request.url.path.endswith(("/notes", "/documents")):  # documents too
+    if request.method == "POST" and lid and str(lid).isdigit() and not request.url.path.endswith(("/notes", "/documents")):
         loan = db.get(Loan, int(lid))
         if loan and loan.frozen:
             raise ReadOnlyLoan(loan.id)
@@ -112,11 +117,24 @@ async def create_loan(request: Request, db=Depends(get_db), user=Depends(current
             errors["first_payment_date"] = "Enter the first payment date."
         for k, label in (("original_principal", "the original principal"), ("note_rate", "the note rate")):
             try:
-                if fdec(f.get(k)) <= 0 and k == "original_principal":
+                v = fdec(f.get(k))
+                if k == "original_principal" and v <= 0:
                     errors[k] = "Enter an amount greater than zero."
+                elif k == "note_rate" and v < 0:
+                    errors[k] = "Rate cannot be negative."
             except Exception:  # noqa: BLE001
                 errors[k] = f"Enter {label} as a number."
-        if not fint(f.get("term_months")):
+        for k, label in (("pi_payment", "P&I payment"), ("escrow_payment", "Escrow payment"),
+                         ("late_fee_value", "Late fee"), ("late_fee_min", "Minimum late fee"),
+                         ("prepay_penalty_pct", "Prepayment penalty"), ("servicing_fee_rate", "Servicing fee"),
+                         ("commitment", "Commitment")):
+            if f.get(k):
+                try:
+                    if fdec(f.get(k)) < 0:
+                        errors[k] = f"{label} cannot be negative."
+                except Exception:  # noqa: BLE001
+                    errors[k] = f"Enter {label.lower()} as a number."
+        if fint(f.get("term_months")) <= 0:
             errors["term_months"] = "Enter the term in months."
         if errors:
             db.rollback()
@@ -287,23 +305,39 @@ async def edit_loan(request: Request, loan_id: int, db=Depends(get_db), user=Dep
                                                       f"({term} months). Choose “P&I — fully amortizing” if it pays off "
                                                       f"over the term."}, back)
     try:
+        note_rate = fpct(f.get("note_rate"))
+        pi_payment = fdec(f.get("pi_payment"))
+        escrow_payment = fdec(f.get("escrow_payment"))
+        late_fee_type = f.get("late_fee_type") or "pct"
+        late_fee_value = fpct(f.get("late_fee_value")) if late_fee_type == "pct" else fdec(f.get("late_fee_value"))
+        late_fee_min = fdec(f.get("late_fee_min"))
+        grace_days = fint(f.get("grace_days"), 10)
+        prepay_penalty_pct = fpct(f.get("prepay_penalty_pct"))
+        prepay_penalty_months = fint(f.get("prepay_penalty_months"))
+        servicing_fee_rate = fpct(f.get("servicing_fee_rate"))
+        commitment = fdec(f.get("commitment"))
+        if any(v < 0 for v in (note_rate, pi_payment, escrow_payment, late_fee_value, late_fee_min,
+                               prepay_penalty_pct, servicing_fee_rate, commitment)) or grace_days < 0 or prepay_penalty_months < 0:
+            raise ValueError("Rates, payments, fees, grace days, and commitment cannot be negative.")
+        if term <= 0:
+            raise ValueError("Term must be greater than zero.")
         loan.status = f.get("status") or loan.status
         loan.loan_type = f.get("loan_type") or loan.loan_type
         loan.collateral = f.get("collateral", loan.collateral)
-        loan.note_rate = fpct(f.get("note_rate"))
+        loan.note_rate = note_rate
         loan.interest_method = f.get("interest_method") or loan.interest_method
-        loan.pi_payment = fdec(f.get("pi_payment"))
-        loan.escrow_payment = fdec(f.get("escrow_payment"))
-        loan.late_fee_type = f.get("late_fee_type") or "pct"
-        loan.late_fee_value = fpct(f.get("late_fee_value")) if loan.late_fee_type == "pct" else fdec(f.get("late_fee_value"))
-        loan.late_fee_min = fdec(f.get("late_fee_min"))
-        loan.grace_days = fint(f.get("grace_days"), 10)
-        loan.prepay_penalty_pct = fpct(f.get("prepay_penalty_pct"))
-        loan.prepay_penalty_months = fint(f.get("prepay_penalty_months"))
-        loan.servicing_fee_rate = fpct(f.get("servicing_fee_rate"))
+        loan.pi_payment = pi_payment
+        loan.escrow_payment = escrow_payment
+        loan.late_fee_type = late_fee_type
+        loan.late_fee_value = late_fee_value
+        loan.late_fee_min = late_fee_min
+        loan.grace_days = grace_days
+        loan.prepay_penalty_pct = prepay_penalty_pct
+        loan.prepay_penalty_months = prepay_penalty_months
+        loan.servicing_fee_rate = servicing_fee_rate
         loan.excess_to_principal = f.get("excess_to_principal") == "1"
         loan.billing_method = f.get("billing_method") or loan.billing_method
-        loan.commitment = fdec(f.get("commitment"))
+        loan.commitment = commitment
         loan.amort_type = "interest_only" if ptype == "io" else "amortizing"
         loan.amort_months = amort if ptype == "balloon" else term
         new_maturity = fdate(f.get("maturity_date")) if f.get("maturity_date") else loan.maturity_date
@@ -389,10 +423,10 @@ async def post_payment(request: Request, loan_id: int, db=Depends(get_db), user=
     loan = _loan(db, loan_id)
     f = await request.form()
     try:
-        amt = fdec(f.get("amount"))
+        amt = money(fdec(f.get("amount")))
         if amt <= 0:
             raise ValueError("Amount must be positive.")
-        t = servicing.post(db, loan, user.email, type="payment", amount=money(amt),
+        t = servicing.post(db, loan, user.email, type="payment", amount=amt,
                            effective_date=fdate(f.get("effective_date"), date.today()),
                            method=f.get("method") or "check", reference=f.get("reference") or "",
                            memo=f.get("memo") or "", is_payoff=f.get("is_payoff") == "1")
@@ -515,8 +549,9 @@ def payoff_pdf(loan_id: int, on: str = "", good: str = "", db=Depends(get_db), u
     loan = _loan(db, loan_id)
     d = fdate(on, date.today() + timedelta(days=10))
     pdf = documents.payoff_letter_pdf(db, loan, d, fdate(good, d))
+    safe_num = re.sub(r"[^A-Za-z0-9_-]", "_", loan.loan_number or str(loan.id))
     return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="payoff_{loan.loan_number}_{d}.pdf"'})
+                    headers={"Content-Disposition": f'inline; filename="payoff_{safe_num}_{d}.pdf"'})
 
 
 # --- escrow
@@ -524,9 +559,17 @@ def payoff_pdf(loan_id: int, on: str = "", good: str = "", db=Depends(get_db), u
 async def add_escrow_item(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
     loan = _loan(db, loan_id)
     f = await request.form()
+    try:
+        amt = money(fdec(f.get("amount")))
+        if amt < 0:
+            raise ValueError("Escrow item amount cannot be negative.")
+        next_due = fdate(f.get("next_due"))
+    except Exception as e:  # noqa: BLE001
+        flash(request, f"Escrow item not added: {e}", "err")
+        return redirect(f"/loans/{loan_id}?tab=escrow")
     db.add(EscrowItem(loan_id=loan.id, kind=f.get("kind") or "Property tax", payee=f.get("payee") or "",
-                      amount=money(fdec(f.get("amount"))), frequency=f.get("frequency") or "annual",
-                      next_due=fdate(f.get("next_due")), policy_number=f.get("policy_number") or "",
+                      amount=amt, frequency=f.get("frequency") or "annual",
+                      next_due=next_due, policy_number=f.get("policy_number") or "",
                       notes=f.get("notes") or ""))
     audit(db, user.email, "escrow.item_add", "loan", loan.id, f.get("payee"))
     db.commit()
@@ -638,19 +681,23 @@ async def add_participation(request: Request, loan_id: int, db=Depends(get_db), 
             raise ValueError("That investor already participates — use funding or transfer instead.")
         if f.get("mode") == "pct":
             pct = fpct(f.get("amount"))
-            total = sum((p.pct or 0 for p in loan.participations), Decimal(0)) + pct
-            if pct <= 0 or total > 1:
-                raise ValueError("Percentage must be > 0 and the total cannot exceed 100%.")
+            dollar_pct = (sum((p.balance for p in loan.participations if p.pct is None), Decimal(0))
+                          / loan.principal_balance) if loan.principal_balance > 0 else Decimal(0)
+            total = sum((p.pct or 0 for p in loan.participations), Decimal(0)) + pct + dollar_pct
+            if pct <= 0 or total > Decimal("1.000001"):
+                raise ValueError("Percentage must be > 0 and total participation cannot exceed 100%.")
             db.add(Participation(loan_id=loan.id, investor_id=inv_id, pct=pct, lender_rate=rate))
             db.flush()
             db.refresh(loan)
             servicing.rebuild(db, loan)
         else:
-            amt = fdec(f.get("amount"))
-            funded = sum((p.balance for p in loan.participations), Decimal(0))
-            if amt <= 0 or funded + amt > loan.principal_balance:
+            amt = money(fdec(f.get("amount")))
+            pct_used = sum((p.pct for p in loan.participations if p.pct is not None), Decimal(0))
+            max_dollar = money(loan.principal_balance * max(Decimal(0), Decimal(1) - pct_used))
+            funded = sum((p.balance for p in loan.participations if p.pct is None), Decimal(0))
+            if amt <= 0 or funded + amt > max_dollar:
                 raise ValueError(f"Dollar amount must be > 0 and total funding cannot exceed the "
-                                 f"${loan.principal_balance:,.2f} principal balance.")
+                                 f"${max_dollar:,.2f} available principal balance.")
             draws.add_funding(db, loan, inv_id, amt, fdate(f.get("effective_date"), date.today()), user.email,
                               kind="fund", memo=f.get("memo") or "Buy-in", lender_rate=rate)
         db.flush()
@@ -690,7 +737,7 @@ async def participation_funding(request: Request, loan_id: int, pid: int, db=Dep
     if not p or p.loan_id != loan.id:
         raise HTTPException(404)
     try:
-        amt = fdec(f.get("amount"))
+        amt = money(fdec(f.get("amount")))
         if f.get("direction") == "return":
             amt = -amt
         if p.balance + amt < 0:
@@ -924,9 +971,22 @@ async def add_policy(request: Request, loan_id: int, db=Depends(get_db), user=De
         pol = InsurancePolicy(loan_id=loan.id)
     for k in ("kind", "carrier", "policy_number", "insured_name", "agent_name", "agent_phone", "agent_email"):
         setattr(pol, k, (f.get(k) or "").strip())
-    pol.coverage = fdec(f.get("coverage"))
-    pol.expiration = fdate(f.get("expiration"))
-    pol.property_id = fint(f.get("property_id")) or None
+    prop_id = fint(f.get("property_id")) or None
+    if prop_id is not None:
+        prop = db.get(Property, prop_id)
+        if not prop or prop.loan_id != loan.id:
+            raise HTTPException(400, "Property does not belong to this loan.")
+    try:
+        coverage = money(fdec(f.get("coverage")))
+        if coverage < 0:
+            raise ValueError("Coverage cannot be negative.")
+        exp = fdate(f.get("expiration"))
+    except Exception as e:  # noqa: BLE001
+        flash(request, f"Policy not saved: {e}", "err")
+        return redirect(f"/loans/{loan_id}?tab=collateral")
+    pol.coverage = coverage
+    pol.expiration = exp
+    pol.property_id = prop_id
     pol.active = True
     if not pid:
         db.add(pol)
@@ -948,11 +1008,12 @@ def toggle_policy(loan_id: int, pid: int, db=Depends(get_db), user=Depends(curre
 # --- notes & documents (allowed on archived loans too)
 @router.post("/{loan_id}/notes")
 async def add_note(request: Request, loan_id: int, db=Depends(get_db), user=Depends(current_user)):
+    loan = _loan(db, loan_id)
     f = await request.form()
     if (f.get("text") or "").strip():
-        db.add(LoanNote(loan_id=loan_id, author=user.email, text=f["text"].strip()))
+        db.add(LoanNote(loan_id=loan.id, author=user.email, text=f["text"].strip()))
         db.commit()
-    return redirect(f"/loans/{loan_id}?tab=notes")
+    return redirect(f"/loans/{loan.id}?tab=notes")
 
 
 @router.post("/{loan_id}/documents")

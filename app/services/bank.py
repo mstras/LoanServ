@@ -89,6 +89,7 @@ def add_borrower_account(db, b: Borrower, loans: list[Loan], *, name: str, routi
     """Save a borrower's bank account on each chosen loan; with autopay it replaces any existing automatic draft."""
     if not loans:
         raise ValueError("Choose at least one loan.")
+    draft_day = min(max(draft_day, 1), 28)
     out = []
     for loan in loans:
         if autopay:
@@ -98,7 +99,7 @@ def add_borrower_account(db, b: Borrower, loans: list[Loan], *, name: str, routi
         a = AchAuthorization(loan_id=loan.id, account_name=(name or b.name)[:100], routing=routing,
                              account_enc=encrypt(account), account_last4=account[-4:],
                              account_type=account_type if account_type in ("checking", "savings") else "checking",
-                             recurring=autopay, amount_mode="regular", draft_day=min(max(draft_day, 1), 28),
+                             recurring=autopay, amount_mode="regular", draft_day=draft_day,
                              sec_code="WEB", authorized_via=f"portal {ip}"[:100])
         db.add(a)
         out.append(a)

@@ -138,7 +138,8 @@ async def change_password(request: Request, db=Depends(get_db), b=Depends(portal
 def document(doc_id: int, view: int = 0, db=Depends(get_db), b=Depends(portal_borrower)):
     from ..models import Document
     d = db.get(Document, doc_id)
-    if not d or not d.share_borrower or not d.loan_id or db.get(Loan, d.loan_id).borrower_id != b.id:
+    loan = db.get(Loan, d.loan_id) if (d and d.loan_id) else None
+    if not d or not d.share_borrower or not loan or loan.borrower_id != b.id:
         raise HTTPException(404)
     audit(db, f"borrower:{b.email or b.id}", "portal.document", "loan", d.loan_id, d.file_name)
     db.commit()

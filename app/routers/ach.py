@@ -1,3 +1,4 @@
+import re
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -66,8 +67,9 @@ def batch_download(bid: int, db=Depends(get_db), user=Depends(current_user)):
         raise HTTPException(404)
     audit(db, user.email, "ach.download", "ach_batch", bid)
     db.commit()
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", b.file_name or f"ach_{b.id}.ach")
     return Response(b.content, media_type="text/plain",
-                    headers={"Content-Disposition": f'attachment; filename="{b.file_name}"'})
+                    headers={"Content-Disposition": f'attachment; filename="{safe_name}"'})
 
 
 @router.post("/batches/{bid}/status")

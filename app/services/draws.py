@@ -171,6 +171,14 @@ def add_funding(db, loan: Loan, investor_id: int, amount: Decimal, eff: date, ac
         db.refresh(loan)
     elif p.pct is not None:
         raise DrawError("This investor holds a percentage participation")
+    if amount > 0:
+        pct_used = sum((x.pct for x in loan.participations if x.pct is not None), Decimal(0))
+        dollar_used = sum((x.balance for x in loan.participations if x.pct is None), ZERO)
+        max_dollar = money(loan.principal_balance * max(Decimal(0), Decimal(1) - pct_used))
+        if dollar_used + amount > max_dollar:
+            raise DrawError(
+                f"Total investor funding cannot exceed the ${max_dollar:,.2f} available principal balance."
+            )
     if lender_rate is not None:
         p.lender_rate = lender_rate
     db.add(FundingEvent(loan_id=loan.id, investor_id=investor_id, effective_date=eff, kind=kind, amount=amount,
@@ -185,6 +193,9 @@ def add_funding(db, loan: Loan, investor_id: int, amount: Decimal, eff: date, ac
 
 
 def add_budget_line(db, loan: Loan, category: str, description: str, amount: Decimal):
+    amt = money(amount)
+    if amt <= 0:
+        raise DrawError("Budget line amount must be positive")
     sort = max((l.sort for l in loan.budget_lines), default=0) + 1
     db.add(BudgetLine(loan_id=loan.id, category=category.strip(), description=description.strip(),
-                      amount=money(amount), sort=sort))
+                      amount=amt, sort=sort))

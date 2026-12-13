@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import shutil
 import subprocess
 import sys
@@ -57,23 +58,30 @@ def check_mdbtools():
 
 
 def tables(path: Path) -> list[str]:
-    out = subprocess.run(["mdb-tables", "-1", str(path)], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        ["mdb-tables", "-1", str(Path(path).resolve())],
+        capture_output=True, text=True, check=True, timeout=300,
+    ).stdout
     return [t for t in out.splitlines() if t]
 
 
 def rows(path: Path, table: str):
     with tempfile.TemporaryFile() as err_file:
         proc = subprocess.Popen(
-            ["mdb-export", "-D", "%Y-%m-%d %H:%M:%S", "-T", "%Y-%m-%d %H:%M:%S", str(path), table],
+            ["mdb-export", "-D", "%Y-%m-%d %H:%M:%S", "-T", "%Y-%m-%d %H:%M:%S", str(Path(path).resolve()), table],
             stdout=subprocess.PIPE, stderr=err_file,
         )
         try:
             reader = csv.DictReader(io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="replace", newline=""))
             yield from reader
-            rc = proc.wait()
+            rc = proc.wait(timeout=600)
         except BaseException:
             proc.terminate()
-            proc.wait()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
             raise
         if rc != 0:
             err_file.seek(0)
@@ -680,7 +688,7 @@ def run_import_job(run_id: int, path: str, actor: str, replace: bool, db_key: st
 
     def log(msg):
         lines.append(msg)
-        with open(lp, "a") as fh:
+        with open(lp, "a", encoding="utf-8") as fh:
             fh.write(msg + "\n")
 
     from ..services import ledger
@@ -695,6 +703,7 @@ def run_import_job(run_id: int, path: str, actor: str, replace: bool, db_key: st
         status = "done"
     except Exception as e:  # noqa: BLE001
         db.rollback()
+        logging.getLogger("loanserv").exception("TMO import run %s failed", run_id)
         log(f"ERROR: {e}")
         status = "error"
     finally:
@@ -702,10 +711,14 @@ def run_import_job(run_id: int, path: str, actor: str, replace: bool, db_key: st
     s2 = company_session(db_key, slug)
     try:
         r = s2.get(ImportRun, run_id)
-        r.status = status
-        r.finished_at = now()
-        r.log = "\n".join(lines)
-        s2.commit()
+        if r is not None:
+            r.status = status
+            r.finished_at = now()
+            r.log = "\n".join(lines)
+            s2.commit()
+    except Exception:  # noqa: BLE001
+        s2.rollback()
+        logging.getLogger("loanserv").exception("failed to finalize ImportRun %s", run_id)
     finally:
         s2.close()
 

@@ -1,5 +1,6 @@
 """Super-admin: companies (separate company files) and all user accounts."""
 from decimal import Decimal
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
@@ -49,7 +50,9 @@ async def save_company(request: Request, sdb=Depends(get_sysdb), user=Depends(su
             raise HTTPException(404)
         comp.name = name
         comp.active = f.get("active") == "1"
-        comp.color = f.get("color") or comp.color
+        raw_color = (f.get("color") or "").strip()
+        if raw_color and re.fullmatch(r"#[0-9a-fA-F]{6}", raw_color):
+            comp.color = raw_color
         if not comp.active and request.session.get("company") == comp.slug:
             request.session.pop("company", None)
         sdb.commit()

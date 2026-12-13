@@ -51,8 +51,11 @@ def create_payoff(db, b, loan: Loan, good_through: date, reason: str, contact_na
         raise ValueError("Choose a payoff date today or later.")
     if any(r.is_open for r in db.query(ServiceRequest).filter_by(kind="payoff", loan_id=loan.id)):
         raise ValueError("A payoff request for this loan is already open — we'll be in touch shortly.")
+    contact_email = (contact_email or "").strip()[:200]
+    if contact_email and not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", contact_email):
+        raise ValueError("Enter a single valid email address for the closing contact.")
     r = ServiceRequest(kind="payoff", borrower_id=b.id, loan_id=loan.id, requested_date=good_through,
-                       reason=reason[:100], contact_name=contact_name[:200], contact_email=contact_email.strip()[:200],
+                       reason=reason[:100], contact_name=contact_name[:200], contact_email=contact_email,
                        contact_phone=contact_phone[:50], notes=notes[:2000], submitted_from=ip[:100])
     db.add(r)
     db.flush()
@@ -83,7 +86,10 @@ def complete_payoff(db, r: ServiceRequest, good_through: date, actor: str, send_
            "payoff_amount": pctx["total"], "per_diem": pctx["per_diem"], "expires": pctx["expires"], "message": message}
     att = [(path.name, pdf, "application/pdf")]
     sent = 0
-    for to in [b.email] + ([r.contact_email] if send_to_contact and r.contact_email else []):
+    extra_to = []
+    if send_to_contact and r.contact_email and re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", r.contact_email.strip()):
+        extra_to.append(r.contact_email.strip())
+    for to in [b.email] + extra_to:
         if to:
             ok, _ = et.send_system(db, "payoff_letter", to, {**ctx, "email": to}, loan_id=loan.id, attachments=att)
             sent += bool(ok)

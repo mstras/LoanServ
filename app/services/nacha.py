@@ -99,8 +99,18 @@ def build(orig: Originator, entries: list[Entry], effective: date, file_id_modif
         raise NachaError("no entries")
     if not valid_routing(orig.immediate_destination):
         raise NachaError("Immediate destination (ODFI routing) is not a valid ABA number")
+    origin = (orig.immediate_origin or "").strip()
+    if not origin or not re.fullmatch(r"[0-9A-Za-z ]{1,10}", origin):
+        raise NachaError("Immediate origin must be 1–10 alphanumeric characters")
+    if orig.balanced:
+        if not valid_routing(orig.offset_routing or ""):
+            raise NachaError("Balanced ACH file requires a valid offset routing number")
+        if not re.fullmatch(r"[0-9A-Za-z\- ]{1,17}", orig.offset_account or ""):
+            raise NachaError("Balanced ACH file requires a valid offset account number")
     odfi8 = orig.immediate_destination[:8]
     for e in entries:
+        if (e.sec_code or "").upper() not in ("PPD", "CCD", "WEB", "CTX"):
+            raise NachaError(f"Unsupported SEC code {e.sec_code!r} for {e.name}")
         if not valid_routing(e.routing):
             raise NachaError(f"Invalid routing number {e.routing} for {e.name}")
         if not re.fullmatch(r"[0-9A-Za-z\- ]{1,17}", e.account or ""):
@@ -109,7 +119,6 @@ def build(orig: Originator, entries: list[Entry], effective: date, file_id_modif
             raise NachaError(f"Amount must be positive for {e.name}")
 
     lines: list[str] = []
-    origin = orig.immediate_origin.strip()
     lines.append(
         "1" + "01" + " " + orig.immediate_destination + origin.rjust(10)[:10]
         + now.strftime("%y%m%d") + now.strftime("%H%M") + file_id_modifier

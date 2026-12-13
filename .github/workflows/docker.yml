@@ -16,7 +16,25 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install -r requirements.txt pytest httpx pip-audit
       - run: pip-audit -r requirements.txt
-      - run: pytest -q
+      - run: pytest -q --junitxml=pytest-report.xml
+      - name: Report test failures as annotations
+        if: failure()
+        shell: python
+        run: |
+          import os, xml.etree.ElementTree as ET
+          if not os.path.exists("pytest-report.xml"):
+              raise SystemExit(0)
+          fails = []
+          for tc in ET.parse("pytest-report.xml").getroot().iter("testcase"):
+              for f in tc.findall("failure") + tc.findall("error"):
+                  name = f"{tc.get('classname')}::{tc.get('name')}"
+                  fails.append((name, (f.get("message") or "")[:300], (f.text or "")[-2500:]))
+          esc = lambda s: s.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+          for name, msg, tb in fails[:9]:
+              print(f"::error title={name}::{esc(msg + chr(10) + tb)}")
+          if fails:
+              summary = chr(10).join(f"{n}: {m}" for n, m, _ in fails)
+              print(f"::error title={len(fails)} failing tests::{esc(summary[:60000])}")
   build:
     needs: test
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')

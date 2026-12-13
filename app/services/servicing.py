@@ -177,8 +177,9 @@ def _load_adb_bills(loan: Loan) -> list[Bill]:
             if t.type == "finance_charge":
                 charge = t.interest
                 due = t.due_date or bill_due_for(loan, t.effective_date)
-                principal = t.principal_after if due >= loan.maturity_date else ZERO
-                amount = charge + loan.escrow_payment + principal
+                has_prin_bill = any(b.principal > 0 for b in bills)
+                principal = t.principal_after if (due >= loan.maturity_date and not has_prin_bill) else ZERO
+                amount = charge + loan.escrow_payment
                 bills.append(Bill(due, amount, charge, loan.escrow_payment, principal))
                 last_bill_due = due
             elif t.type == "payment":
@@ -364,8 +365,9 @@ def payoff_quote(loan: Loan, payoff_date: date) -> dict:
     if is_adb(loan):
         interest = loan.accrued_interest + unbilled_interest(loan, payoff_date)
     else:
-        interest = loan.accrued_interest + accrue(loan.principal_balance, loan.note_rate, loan.interest_method,
-                                                  loan.accrual_from, payoff_date)
+        new_int = accrue(loan.principal_balance, loan.note_rate, loan.interest_method,
+                         loan.accrual_from, payoff_date) if payoff_date > loan.accrual_from else ZERO
+        interest = loan.accrued_interest + new_int
     penalty = prepayment_penalty(loan, payoff_date)
     items = {
         "principal": loan.principal_balance,
@@ -432,10 +434,18 @@ def _apply_payment(loan: Loan, t: Transaction):
 
     if t.is_payoff:
         q = payoff_quote(loan, eff)
-        funds += loan.escrow_balance
-        t.escrow = -loan.escrow_balance
-        loan.escrow_balance = ZERO
-        avail = max(funds, ZERO)
+        if loan.escrow_balance > 0:
+            funds += loan.escrow_balance
+            t.escrow = -loan.escrow_balance
+            loan.escrow_balance = ZERO
+            avail = max(funds, ZERO)
+        else:
+            avail = max(funds, ZERO)
+            if loan.escrow_balance < 0:
+                esc_pay = min(avail, -loan.escrow_balance)
+                t.escrow = esc_pay
+                loan.escrow_balance += esc_pay
+                avail -= esc_pay
         for key, attr in (("late_fees", "late_fee"), ("fees", "fees")):
             amt = min(avail, q["items"][key])
             setattr(t, attr, getattr(t, attr) + amt)
@@ -459,7 +469,8 @@ def _apply_payment(loan: Loan, t: Transaction):
         loan.principal_balance -= prin
         avail -= prin
         loan.suspense_balance = avail  # overpayment held for refund
-        if loan.principal_balance <= 0:
+        if (loan.principal_balance <= 0 and loan.accrued_interest <= 0 and loan.unpaid_late_fees <= 0
+                and loan.unpaid_fees <= 0 and loan.escrow_balance >= 0):
             loan.accrued_interest = ZERO
             loan.status = "paid_off"
             loan.paid_off_date = eff
@@ -467,7 +478,7 @@ def _apply_payment(loan: Loan, t: Transaction):
         _apply_adb_payment(loan, t, funds)
         funds = loan.suspense_balance
     else:
-        window = add_months(eff, 1)
+        window = max(add_months(eff, 1), eff + timedelta(days=31))
         # Apply every installment already due, or — if none was due — the next upcoming one.
         while loan.principal_balance > 0 and (loan.next_due_date <= eff or
                                               (t.installments == 0 and loan.next_due_date <= window)):
@@ -486,12 +497,13 @@ def _apply_payment(loan: Loan, t: Transaction):
             loan.accrual_from = max(loan.accrual_from, inst.due_date)
             loan.accrued_interest = ZERO
             loan.next_due_date = next_due(loan, loan.next_due_date)
-        for unpaid_attr, split_attr in (("unpaid_late_fees", "late_fee"), ("unpaid_fees", "fees")):
-            amt = min(funds, getattr(loan, unpaid_attr))
-            if amt > 0:
-                setattr(loan, unpaid_attr, getattr(loan, unpaid_attr) - amt)
-                setattr(t, split_attr, getattr(t, split_attr) + amt)
-                funds -= amt
+        if loan.next_due_date > eff or t.installments > 0:
+            for unpaid_attr, split_attr in (("unpaid_late_fees", "late_fee"), ("unpaid_fees", "fees")):
+                amt = min(funds, getattr(loan, unpaid_attr))
+                if amt > 0:
+                    setattr(loan, unpaid_attr, getattr(loan, unpaid_attr) - amt)
+                    setattr(t, split_attr, getattr(t, split_attr) + amt)
+                    funds -= amt
         current = loan.next_due_date > eff and (t.installments > 0 or loan.next_due_date > window)
         if funds > 0 and current and loan.excess_to_principal and loan.principal_balance > 0:
             _accrue_to(loan, eff)
@@ -502,8 +514,14 @@ def _apply_payment(loan: Loan, t: Transaction):
             pen = prepayment_penalty(loan, eff, curtail)
             if pen:
                 loan.unpaid_fees += pen
+                pay_pen = min(funds, loan.unpaid_fees)
+                if pay_pen > 0:
+                    loan.unpaid_fees -= pay_pen
+                    t.fees += pay_pen
+                    funds -= pay_pen
         loan.suspense_balance = funds
-        if loan.principal_balance <= 0:
+        if (loan.principal_balance <= 0 and loan.accrued_interest <= 0 and loan.unpaid_late_fees <= 0
+                and loan.unpaid_fees <= 0 and loan.escrow_balance >= 0):
             loan.principal_balance = ZERO
             loan.status = "paid_off"
             loan.paid_off_date = eff
@@ -557,8 +575,14 @@ def _apply_adb_payment(loan: Loan, t: Transaction, funds: Decimal):
         pen = prepayment_penalty(loan, eff, curtail)
         if pen:
             loan.unpaid_fees += pen
+            pay_pen = min(funds, loan.unpaid_fees)
+            if pay_pen > 0:
+                loan.unpaid_fees -= pay_pen
+                t.fees += pay_pen
+                funds -= pay_pen
     loan.suspense_balance = funds
-    if loan.principal_balance <= 0 and loan.accrued_interest <= 0:
+    if (loan.principal_balance <= 0 and loan.accrued_interest <= 0 and loan.adb_accum <= 0
+            and loan.unpaid_late_fees <= 0 and loan.unpaid_fees <= 0 and loan.escrow_balance >= 0):
         loan.principal_balance = ZERO
         loan.status = "paid_off"
         loan.paid_off_date = eff
@@ -567,8 +591,9 @@ def _apply_adb_payment(loan: Loan, t: Transaction, funds: Decimal):
 def _apply_finance_charge(loan: Loan, t: Transaction):
     end = t.effective_date
     start = t.period_start or loan.accrual_from
+    span_start = min(start, loan.accrual_from) if loan.accrual_from else start
     _accrue_to(loan, end + timedelta(days=1))
-    days = max(1, (end - start).days + 1)
+    days = max(1, (end - span_start).days + 1)
     charge = money(loan.adb_accum * loan.note_rate / _basis(loan))
     t.adb = money(loan.adb_accum / days)
     loan.adb_accum = Decimal(0)
@@ -578,8 +603,9 @@ def _apply_finance_charge(loan: Loan, t: Transaction):
     loan.accrued_interest += charge
     due = bill_due_for(loan, end)
     t.due_date = due
-    principal = loan.principal_balance if due >= loan.maturity_date else ZERO
-    amount = charge + loan.escrow_payment + principal
+    has_prin_bill = any(b.principal > 0 for b in loan._bills)
+    principal = loan.principal_balance if (due >= loan.maturity_date and not has_prin_bill) else ZERO
+    amount = charge + loan.escrow_payment
     loan._bills.append(Bill(due, amount, charge, loan.escrow_payment, principal))
     loan._last_bill_due = due
     _set_adb_next_due(loan)
@@ -707,10 +733,16 @@ def assess_late_fees(db, loan: Loan, as_of: date, actor: str = "system") -> list
     created = []
     if loan.frozen or loan.status != "active":
         return created
+    assessed_dues = {
+        d for (d,) in db.query(Transaction.due_date).filter(
+            Transaction.loan_id == loan.id, Transaction.type == "late_fee",
+            Transaction.reversed.is_(False), Transaction.due_date.isnot(None),
+        )
+    }
     if is_adb(loan):
         for b in list(_bills(loan)):
             d = b.due_date
-            if d + timedelta(days=loan.grace_days) < as_of and (loan.late_fee_through is None or d > loan.late_fee_through):
+            if d + timedelta(days=loan.grace_days) < as_of and d not in assessed_dues and d >= loan.board_next_due:
                 fee = (money(loan.late_fee_value) if loan.late_fee_type == "flat"
                        else max(money(b.amount * loan.late_fee_value), loan.late_fee_min or ZERO))
                 if fee > 0:
@@ -718,7 +750,9 @@ def assess_late_fees(db, loan: Loan, as_of: date, actor: str = "system") -> list
                                                effective_date=d + timedelta(days=loan.grace_days + 1),
                                                memo=f"Late charge on bill due {d:%m/%d/%Y}", created_by=actor))
                     db.add(created[-1])
-                loan.late_fee_through = d
+                    assessed_dues.add(d)
+                if loan.late_fee_through is None or d > loan.late_fee_through:
+                    loan.late_fee_through = d
         if created:
             db.flush()
             rebuild(db, loan)
@@ -728,7 +762,7 @@ def assess_late_fees(db, loan: Loan, as_of: date, actor: str = "system") -> list
     insts = {i.due_date: i for i in project(loan, through=as_of)}
     d = loan.next_due_date
     while d + timedelta(days=loan.grace_days) < as_of and d <= loan.maturity_date:
-        if loan.late_fee_through is None or d > loan.late_fee_through:
+        if d not in assessed_dues and d >= loan.board_next_due:
             fee = late_fee_amount(loan, insts.get(d))
             if fee > 0:
                 t = Transaction(loan_id=loan.id, type="late_fee", amount=fee, due_date=d,
@@ -736,7 +770,9 @@ def assess_late_fees(db, loan: Loan, as_of: date, actor: str = "system") -> list
                                 memo=f"Late charge for installment due {d:%m/%d/%Y}", created_by=actor)
                 db.add(t)
                 created.append(t)
-            loan.late_fee_through = d
+                assessed_dues.add(d)
+            if loan.late_fee_through is None or d > loan.late_fee_through:
+                loan.late_fee_through = d
         d = next_due(loan, d)
     if created:
         db.flush()

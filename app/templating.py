@@ -107,14 +107,37 @@ def render_string(name: str, **ctx) -> str:
     return env.get_template(name).render(**ctx)
 
 
+def _pdf_url_fetcher(allowed_dir: Path | None):
+    """Restrict WeasyPrint to local branding files for the current company; block all network and other file URIs."""
+    from urllib.parse import unquote, urlparse
+    from urllib.request import url2pathname
+    from weasyprint import default_url_fetcher
+
+    root = allowed_dir.resolve() if allowed_dir else None
+
+    def fetch(url: str, *args, **kwargs):
+        parsed = urlparse(url or "")
+        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost") or root is None:
+            raise ValueError(f"Blocked URL in PDF rendering: {parsed.scheme or 'relative'}")
+        target = Path(url2pathname(unquote(parsed.path))).resolve()
+        if not target.is_file() or root not in target.parents:
+            raise ValueError("Blocked local file access in PDF rendering")
+        return default_url_fetcher(target.as_uri(), *args, **kwargs)
+
+    return fetch
+
+
 def render_pdf(name: str, **ctx) -> bytes:
     from weasyprint import HTML  # imported lazily: heavy
+    from . import config
+    from .db import current_company
 
     if ctx.get("s") and ctx["s"].get("timezone"):
         display_tz.set(ctx["s"]["timezone"])
+    slug = current_company.get()
     if "brand" not in ctx:
-        from .db import current_company
         from .services import branding
-        ctx["brand"] = branding.context(current_company.get(), ctx.get("s"))
+        ctx["brand"] = branding.context(slug, ctx.get("s"))
+    branding_dir = (config.STORAGE_DIR / slug / "branding") if slug else None
     html = render_string(name, **ctx)
-    return HTML(string=html, base_url=str(TEMPLATE_DIR)).write_pdf()
+    return HTML(string=html, base_url=str(TEMPLATE_DIR), url_fetcher=_pdf_url_fetcher(branding_dir)).write_pdf()

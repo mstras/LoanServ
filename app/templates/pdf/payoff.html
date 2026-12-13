@@ -32,7 +32,7 @@
 <table class="parties"><tr>
 <td class="lbl">Borrower</td><td style="width:40%">{{ b.name }}{% if b.is_entity and (b.first_name or b.last_name) %}<br>{{ b.first_name }} {{ b.last_name }}{% if b.contact_title %}, {{ b.contact_title }}{% endif %}{% endif %}
 {% for l in b.address_lines %}<br>{{ l }}{% endfor %}<br>Loan: {{ loan.loan_number }}</td>
-<td class="lbl">Servicer</td><td>{{ s.company_name }}{% if s.company_address %}<br>{{ s.company_address|replace('\n', '<br>')|safe }}{% endif %}{% if s.company_phone %}<br>{{ s.company_phone }}{% endif %}{% if s.company_email %}<br>{{ s.company_email }}{% endif %}</td></tr></table>
+<td class="lbl">Servicer</td><td>{{ s.company_name }}{% if s.company_address %}<br><span style="white-space:pre-line">{{ s.company_address }}</span>{% endif %}{% if s.company_phone %}<br>{{ s.company_phone }}{% endif %}{% if s.company_email %}<br>{{ s.company_email }}{% endif %}</td></tr></table>
 
 <div class="banner">This statement replaces all earlier payoff statements for this loan. Call {{ s.company_phone or 'us' }} to verify the payoff amount before sending funds — amounts can change.</div>
 
@@ -58,7 +58,7 @@
 
 <div class="terms"><b>Please note:</b> this statement is accurate as of the statement date but may change. Additional interest, late charges, fees and costs may be incurred between the statement date and the payoff date. Please call {{ s.company_phone or 'us' }} to verify the payoff amount before sending payment.
 <ol>{% for t in terms %}<li class="{{ 'first' if loop.first }}">{{ t }}</li>{% endfor %}</ol>
-{% if s.payoff_wire_instructions %}<div style="margin-top:6px;border:1px solid #b8c0cc;padding:5px 8px"><b>Wire instructions</b> — confirm by phone before sending:<br>{{ s.payoff_wire_instructions|replace('\n', '<br>')|safe }}</div>{% endif %}
+{% if s.payoff_wire_instructions %}<div style="margin-top:6px;border:1px solid #b8c0cc;padding:5px 8px"><b>Wire instructions</b> — confirm by phone before sending:<br><span style="white-space:pre-line">{{ s.payoff_wire_instructions }}</span></div>{% endif %}
 </div>
 
 <div class="sig">Sincerely,<br><div class="name">{{ signer }}</div><br>{{ s.company_name }}{% if s.company_phone %}<br>{{ s.company_phone }}{% endif %}{% if s.company_email %}<br>{{ s.company_email }}{% endif %}</div>
@@ -83,5 +83,5 @@
 {% else %}<tr><td>{{ loan.collateral or '—' }}</td></tr>{% endfor %}</table>
 
 {% if s.payoff_disclosures %}<div class="pb"></div><h2 style="margin-top:0;text-align:center">Important disclosures</h2>
-<div style="font-size:8.2pt;line-height:1.45">{{ s.payoff_disclosures|replace('\n', '<br>')|safe }}</div>{% endif %}
+<div style="font-size:8.2pt;line-height:1.45;white-space:pre-line">{{ s.payoff_disclosures }}</div>{% endif %}
 </body></html>

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .. import config
@@ -16,6 +17,37 @@ MAX_BYTES = 2 * 1024 * 1024
 TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "svg": "image/svg+xml"}
 VARIANTS = ("logo", "logo-dark")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+_SVG_SAFE_TAGS = {
+    "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+    "defs", "lineargradient", "radialgradient", "stop", "clippath", "mask",
+    "title", "desc", "text", "tspan", "style",
+}
+_SVG_BAD_CSS = re.compile(r"@import|javascript:|expression\s*\(|url\s*\(\s*['\"]?(?!#)", re.I)
+
+
+def _validate_svg(data: bytes) -> None:
+    if re.search(rb"<!DOCTYPE|<!ENTITY|<\?xml-stylesheet", data, re.I):
+        raise ValueError("SVG files with DTDs, entities, or external stylesheets are not allowed.")
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as e:
+        raise ValueError("Invalid SVG file.") from e
+    for elem in root.iter():
+        tag = elem.tag.split("}", 1)[-1].lower()
+        if tag not in _SVG_SAFE_TAGS:
+            raise ValueError(f"Unsupported SVG element <{tag}> — export as a plain SVG or PNG.")
+        if tag == "style" and elem.text and _SVG_BAD_CSS.search(elem.text):
+            raise ValueError("SVG stylesheet contains disallowed rules — export as a plain SVG or PNG.")
+        for k, v in elem.attrib.items():
+            attr = k.split("}", 1)[-1].lower()
+            if attr.startswith("on"):
+                raise ValueError("SVG event handlers are not allowed — export as a plain SVG or PNG.")
+            if attr == "href" and not (v or "").strip().startswith("#"):
+                raise ValueError("SVG external links are not allowed — export as a plain SVG or PNG.")
+            if attr == "style" and _SVG_BAD_CSS.search(v or ""):
+                raise ValueError("SVG inline styles contain disallowed rules — export as a plain SVG or PNG.")
+            if re.search(r"javascript:|data:", v or "", re.I):
+                raise ValueError("SVG contains disallowed URI schemes — export as a plain SVG or PNG.")
 
 
 def sniff(data: bytes) -> str:
@@ -60,8 +92,8 @@ def save(slug: str, variant: str, data: bytes) -> str:
     if len(data) > MAX_BYTES:
         raise ValueError("Logos must be 2 MB or smaller.")
     ext = sniff(data)
-    if ext == "svg" and re.search(rb"<script|\bon[a-z]+\s*=|javascript:", data, re.I):
-        raise ValueError("That SVG contains scripts — export it again as a plain SVG or PNG.")
+    if ext == "svg":
+        _validate_svg(data)
     folder = _folder(slug)
     folder.mkdir(parents=True, exist_ok=True)
     remove(slug, variant)

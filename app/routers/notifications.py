@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import config
 from ..db import get_db
-from ..deps import current_user, fint, flash, redirect, render
+from ..deps import admin_only, current_user, fint, flash, redirect, render
 from ..models import Borrower, Investor, Loan, Notification, NotificationTemplate
 from ..services import email_templates as et
 from ..services import notifications as nt
@@ -179,7 +179,7 @@ def _editor(request, db, t, subject=None, body=None, name=None, audience=None, e
 
 
 @router.get("/templates/auto/{key}")
-def edit_auto(request: Request, key: str, db=Depends(get_db), user=Depends(current_user)):
+def edit_auto(request: Request, key: str, db=Depends(get_db), user=Depends(admin_only)):
     if key not in et.SYSTEM:
         raise HTTPException(404)
     t = et.template(db, key)
@@ -188,7 +188,7 @@ def edit_auto(request: Request, key: str, db=Depends(get_db), user=Depends(curre
 
 
 @router.get("/templates/custom/new")
-def new_custom(request: Request, audience: str = "borrower", db=Depends(get_db), user=Depends(current_user)):
+def new_custom(request: Request, audience: str = "borrower", db=Depends(get_db), user=Depends(admin_only)):
     aud = audience if audience in ("borrower", "investor") else "borrower"
     t = NotificationTemplate(key="", system=False, name="", audience=aud, subject="",
                              body="Hello {{ first_name }},\n\n\n\n{{ company_name }}\n{{ company_phone }}\n")
@@ -196,7 +196,7 @@ def new_custom(request: Request, audience: str = "borrower", db=Depends(get_db),
 
 
 @router.get("/templates/custom/{tid}")
-def edit_custom(request: Request, tid: int, db=Depends(get_db), user=Depends(current_user)):
+def edit_custom(request: Request, tid: int, db=Depends(get_db), user=Depends(admin_only)):
     t = db.get(NotificationTemplate, tid)
     if not t or t.system:
         raise HTTPException(404)
@@ -204,7 +204,7 @@ def edit_custom(request: Request, tid: int, db=Depends(get_db), user=Depends(cur
 
 
 @router.post("/templates/save")
-async def save_template(request: Request, db=Depends(get_db), user=Depends(current_user)):
+async def save_template(request: Request, db=Depends(get_db), user=Depends(admin_only)):
     f = await request.form()
     action = f.get("action") or "save"
     key, tid = f.get("key") or "", fint(f.get("id"))
@@ -262,7 +262,7 @@ async def save_template(request: Request, db=Depends(get_db), user=Depends(curre
 
 
 @router.post("/templates/custom/{tid}/delete")
-def delete_template(request: Request, tid: int, db=Depends(get_db), user=Depends(current_user)):
+def delete_template(request: Request, tid: int, db=Depends(get_db), user=Depends(admin_only)):
     t = db.get(NotificationTemplate, tid)
     if t and not t.system:
         audit(db, user.email, "template.delete", "template", t.id, t.name)
@@ -273,7 +273,7 @@ def delete_template(request: Request, tid: int, db=Depends(get_db), user=Depends
 
 
 @router.post("/templates/custom/{tid}/copy")
-def copy_template(request: Request, tid: int, db=Depends(get_db), user=Depends(current_user)):
+def copy_template(request: Request, tid: int, db=Depends(get_db), user=Depends(admin_only)):
     src = db.get(NotificationTemplate, tid)
     if not src:
         raise HTTPException(404)

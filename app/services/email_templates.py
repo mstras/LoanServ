@@ -8,11 +8,12 @@ If an edited template fails to render, the built-in default is sent instead so a
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
 from jinja2 import TemplateSyntaxError, Undefined
-from jinja2.sandbox import SandboxedEnvironment
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from ..models import NotificationTemplate
 from ..templating import fdate, pct, usd
@@ -27,7 +28,7 @@ class _Blank(Undefined):
         return ""
 
 
-env = SandboxedEnvironment(undefined=_Blank, autoescape=False, trim_blocks=True, lstrip_blocks=True)
+env = ImmutableSandboxedEnvironment(undefined=_Blank, autoescape=False, trim_blocks=True, lstrip_blocks=True)
 def _tolerant(fn):
     """Filters skip blanks, so a field that doesn't apply to this email prints nothing instead of failing."""
     def wrapped(v, *a, **k):
@@ -40,7 +41,12 @@ def _tolerant(fn):
     return wrapped
 
 
+_SAFE_BUILTIN_FILTERS = ("lower", "upper", "capitalize", "title", "length", "trim", "default",
+                         "string", "int", "float", "round", "join", "first", "last", "sum", "abs")
+env.filters = {k: env.filters[k] for k in _SAFE_BUILTIN_FILTERS if k in env.filters}
 env.filters.update(usd=_tolerant(usd), d=_tolerant(fdate), pct=_tolerant(pct))
+
+MAX_TEMPLATE_LEN = 20_000
 
 
 class TemplateError(ValueError):
@@ -48,6 +54,10 @@ class TemplateError(ValueError):
 
 
 def check(text: str):
+    if len(text or "") > MAX_TEMPLATE_LEN:
+        raise TemplateError(f"Template is too long (maximum {MAX_TEMPLATE_LEN:,} characters)")
+    if re.search(r"__[A-Za-z0-9]+__", text or ""):
+        raise TemplateError("Template contains disallowed attribute syntax")
     try:
         env.from_string(text)
     except TemplateSyntaxError as e:

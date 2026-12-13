@@ -164,3 +164,47 @@ def test_h8_prorata_draw_excludes_zero_balance_and_reconciles_pennies(fdb):
     assert all(e.investor_id != invs[3].id for e in evs)
     assert all(e.amount > 0 for e in evs)
     assert sum((e.amount for e in evs), D("0")) == D("0.05")
+
+
+def test_h9_form_1098_box2_in_year_origination_and_1099_settlement_timing(fdb):
+    from app.security import encrypt
+    from app.services import investor_statements as ist, tax
+    from app.services.common import set_setting
+
+    set_setting(fdb, "nacha_immediate_destination", "021000021")
+    set_setting(fdb, "nacha_immediate_origin", "1123456789")
+    set_setting(fdb, "nacha_company_name", "Test Co")
+    set_setting(fdb, "nacha_company_id", "1123456789")
+
+    loan = _mk_loan(fdb, loan_number="TAX-H9", original_principal="200000", note_rate="0.12",
+                    funding_date=date(2026, 3, 1), first_payment_date=date(2026, 4, 1), amort_type="interest_only")
+    inv = Investor(name="Tax Inv", email="tax@example.com", routing="021000021",
+                   account_enc=encrypt("12345678"), account_last4="5678", account_type="checking")
+    fdb.add(inv)
+    fdb.flush()
+    fdb.add(Participation(loan_id=loan.id, investor_id=inv.id, board_amount=D("200000"), balance=D("200000")))
+    fdb.flush()
+    fdb.refresh(loan)
+
+    servicing.post(fdb, loan, "t", type="payment", amount=D("2000"), effective_date=date(2026, 4, 1))
+    # Form 1098 Box 2 for in-year origination (funded 2026-03-01) must report $200,000, not $0
+    rows_1098 = documents.interest_1098_rows(fdb, 2026)
+    assert rows_1098 and rows_1098[0]["outstanding_jan1"] == D("200000.00")
+
+    # Unsettled credit batch must NOT count as paid taxable income on Form 1099-INT
+    batch = ach.create_credit_batch(fdb, date(2026, 5, 1), [inv.id], "t", as_of=date(2026, 5, 1))
+    assert tax.investor_1099_rows(fdb, 2026) == []
+    # Once settled, it IS reported on Form 1099-INT
+    ach.settle_batch(fdb, batch, "t")
+    rows_1099 = tax.investor_1099_rows(fdb, 2026)
+    assert rows_1099 and rows_1099[0]["interest"] == D("2000.00")
+
+    # Investor statement eligibility includes FundingEvent-only activity
+    inv2 = Investor(name="CapOnly Inv")
+    fdb.add(inv2)
+    fdb.flush()
+    fdb.add(FundingEvent(loan_id=loan.id, investor_id=inv2.id, effective_date=date(2026, 6, 15),
+                         kind="paydown", amount=D("-5000")))
+    fdb.flush()
+    elig = ist.eligible(fdb, date(2026, 6, 1), date(2026, 6, 30))
+    assert any(i.id == inv2.id for i in elig)

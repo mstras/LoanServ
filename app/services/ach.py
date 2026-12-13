@@ -76,8 +76,12 @@ def queued_entries(db, kind="debit"):
 
 
 def _file_modifier(db) -> str:
-    today_start = datetime.combine(datetime.now().date(), time.min)
-    n = db.query(func.count(AchBatch.id)).filter(AchBatch.created_at >= today_start).scalar() or 0
+    from ..templating import company_today, local_day_bounds_utc
+    s = get_settings(db)
+    start_utc, end_utc = local_day_bounds_utc(company_today(s), s)
+    n = db.query(func.count(AchBatch.id)).filter(
+        AchBatch.created_at >= start_utc, AchBatch.created_at < end_utc
+    ).scalar() or 0
     return (string.ascii_uppercase + string.digits)[n % 36]
 
 
@@ -143,6 +147,9 @@ def settle_batch(db, batch: AchBatch, actor) -> int:
             _receipt(db, loan, t)
         elif batch.kind == "credit" and e.status == "pending":
             e.status = "paid"
+            for d in db.query(Distribution).filter(Distribution.ach_entry_id == e.id).all():
+                d.paid = True
+                d.paid_date = batch.effective_date
             n += 1
             trust.record(db, -e.amount, batch.effective_date, reference=e.trace_number, payee=e.name,
                          memo=f"Investor distribution (ACH batch {batch.id})", investor_id=e.investor_id, actor=actor)
@@ -223,7 +230,7 @@ def pending_distributions(db, as_of: date | None = None, pay_early=()) -> list[d
     as_of = as_of or date.today()
     s = get_settings(db)
     by_inv = defaultdict(list)
-    for d in db.query(Distribution).filter(Distribution.paid.is_(False)).all():
+    for d in db.query(Distribution).filter(Distribution.paid.is_(False), Distribution.ach_entry_id.is_(None)).all():
         by_inv[d.investor_id].append(d)
     out = []
     for inv_id, dists in by_inv.items():
@@ -263,8 +270,6 @@ def create_credit_batch(db, eff: date, investor_ids: list[int], actor, capital_i
         db.add(e)
         db.flush()
         for d in r["dists"]:
-            d.paid = True
-            d.paid_date = eff
             d.ach_entry_id = e.id
         entries.append(e)
     for cid in capital_ids:

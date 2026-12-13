@@ -34,15 +34,35 @@ def pct(v, places=3):
 display_tz: ContextVar[str | None] = ContextVar("display_tz", default=None)
 
 
-def local_zone() -> ZoneInfo:
-    """The company's time zone for showing timestamps (Settings), else TZ, else US Eastern."""
-    for name in (display_tz.get(), os.environ.get("TZ"), "America/New_York"):
+def company_zone(s: dict | None = None) -> ZoneInfo:
+    """Resolve the company's IANA time zone (Settings -> TZ env -> America/New_York -> UTC)."""
+    tz_name = (s or {}).get("timezone") or display_tz.get() or os.environ.get("TZ") or "America/New_York"
+    for name in (tz_name, os.environ.get("TZ"), "America/New_York"):
         try:
             if name:
                 return ZoneInfo(name)
         except (ZoneInfoNotFoundError, ValueError):
             continue
     return ZoneInfo("UTC")
+
+
+def company_today(s: dict | None = None) -> date:
+    """Today's calendar date in the company's time zone."""
+    return datetime.now(company_zone(s)).date()
+
+
+def local_day_bounds_utc(day: date, s: dict | None = None) -> tuple[datetime, datetime]:
+    """[start, end) naive UTC bounds for a local calendar day in the company's time zone."""
+    tz = company_zone(s)
+    start_local = datetime(day.year, day.month, day.day, tzinfo=tz)
+    end_local = datetime(day.year, day.month, day.day, tzinfo=tz) + timedelta(days=1)
+    return (start_local.astimezone(timezone.utc).replace(tzinfo=None),
+            end_local.astimezone(timezone.utc).replace(tzinfo=None))
+
+
+def local_zone() -> ZoneInfo:
+    """The company's time zone for showing timestamps (Settings), else TZ, else US Eastern."""
+    return company_zone()
 
 
 def to_local(v: datetime) -> datetime:

@@ -179,13 +179,20 @@ def payoff_letter_pdf(db, loan: Loan, payoff_date: date, good_through: date | No
     return render_pdf("pdf/payoff.html", **payoff_context(db, loan, payoff_date, extra))
 
 
+def _box2_balance(db, loan: Loan, year: int) -> Decimal:
+    """IRS Form 1098 Box 2: principal on Jan 1 of `year`, or original principal if originated during `year`."""
+    if loan.funding_date and loan.funding_date.year == year:
+        return loan.original_principal
+    return _balance_on(db, loan, date(year, 1, 1))
+
+
 def interest_1098_rows(db, year: int) -> list[dict]:
     rows = []
     for loan in db.query(Loan).order_by(Loan.loan_number).all():
         y = ytd(db, loan.id, year)
         if y["interest"] > 0:
             rows.append({"loan": loan, "b": loan.borrower, "interest": y["interest"], "principal": y["principal"],
-                         "outstanding_jan1": _balance_on(db, loan, date(year, 1, 1))})
+                         "outstanding_jan1": _box2_balance(db, loan, year)})
     return rows
 
 
@@ -201,7 +208,7 @@ def _balance_on(db, loan, d: date) -> Decimal:
 def interest_statement_pdf(db, loan: Loan, year: int) -> bytes:
     y = ytd(db, loan.id, year)
     return render_pdf("pdf/interest_1098.html", s=get_settings(db), loan=loan, b=loan.borrower, year=year, y=y,
-                      outstanding=_balance_on(db, loan, date(year, 1, 1)))
+                      outstanding=_box2_balance(db, loan, year))
 
 
 def statement_batches(db, limit: int = 24) -> list[dict]:

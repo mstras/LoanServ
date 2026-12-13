@@ -153,9 +153,13 @@ def email(db, st: InvestorStatement) -> tuple[bool, str]:
 
 
 def eligible(db, start: date, end: date) -> list[Investor]:
-    """Investors with a position or any activity in the period."""
-    ids = {i for (i,) in db.query(Distribution.investor_id).filter(Distribution.effective_date >= start,
-                                                                   Distribution.effective_date <= end).distinct()}
+    """Investors with a position or any activity (distributions, payouts, or funding events) in the period."""
+    ids = {i for (i,) in db.query(Distribution.investor_id).filter(
+        Distribution.effective_date >= start, Distribution.effective_date <= end).distinct()}
+    ids |= {i for (i,) in db.query(Distribution.investor_id).filter(
+        Distribution.paid.is_(True), Distribution.paid_date >= start, Distribution.paid_date <= end).distinct()}
+    ids |= {i for (i,) in db.query(FundingEvent.investor_id).filter(
+        FundingEvent.effective_date >= start, FundingEvent.effective_date <= end).distinct()}
     ids |= {i for (i,) in db.query(Participation.investor_id).join(Loan).filter(
         Loan.status == "active", (Participation.balance > 0) | Participation.pct.isnot(None)).distinct()}
     return db.query(Investor).filter(Investor.id.in_(ids)).order_by(Investor.name).all() if ids else []

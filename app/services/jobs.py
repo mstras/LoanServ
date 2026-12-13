@@ -17,9 +17,9 @@ def _portal(s: dict) -> str:
     return config.portal_url() if s.get("portal_enabled") == "1" else ""
 
 
-def _reminded_today(db, loan_id: int, today: date) -> bool:
-    start = datetime.combine(today, time.min)
-    end = start + timedelta(days=1)
+def _reminded_today(db, loan_id: int, today: date, s: dict | None = None) -> bool:
+    from ..templating import local_day_bounds_utc
+    start, end = local_day_bounds_utc(today, s)
     return db.query(EmailLog.id).filter(
         EmailLog.loan_id == loan_id, EmailLog.kind == "payment_reminder", EmailLog.status == "sent",
         EmailLog.sent_at >= start, EmailLog.sent_at < end,
@@ -27,8 +27,9 @@ def _reminded_today(db, loan_id: int, today: date) -> bool:
 
 
 def run_daily(db, today: date | None = None, *, commit_each: bool = False) -> dict:
-    today = today or date.today()
+    from ..templating import company_today
     s = get_settings(db)
+    today = today or company_today(s)
     out = {"bills": 0, "late_fees": 0, "late_notices": 0, "reminders": 0, "insurance_notices": 0, "statements": None,
            "errors": []}
     for loan in db.query(Loan).filter(Loan.status == "active", Loan.frozen.is_(False)).all():
@@ -46,7 +47,7 @@ def run_daily(db, today: date | None = None, *, commit_each: bool = False) -> di
                 out["late_notices"] += 1
             if s.get("payment_reminders") == "1" and b.email:
                 days = int(s.get("reminder_days") or 5)
-                if loan.next_due_date == today + timedelta(days=days) and not _reminded_today(db, loan.id, today):
+                if loan.next_due_date == today + timedelta(days=days) and not _reminded_today(db, loan.id, today, s):
                     autopay = any(a.active and a.recurring for a in
                                   db.query(AchAuthorization).filter(AchAuthorization.loan_id == loan.id))
                     amt = servicing.amount_due(loan, loan.next_due_date)["total"]

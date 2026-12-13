@@ -12,7 +12,7 @@ A security and accuracy release from a full code review. Upgrading is recommende
 - Notice attachments and portal downloads must come from the company's own files.
 - A company admin can't change a superadmin's role, and saving Settings only changes the fields on that page.
 - Sign-in lockouts and "remember this device" cookies work correctly behind a reverse proxy.
-- Changing a portal password signs out the person's other portal sessions. Sign-out is available as a form post, and the server warns at startup if the default admin password is still set.
+- Changing a portal password signs out the person's other portal sessions. Sign-out is available as a form post, and the server log warns when the first admin account is created with the default password.
 - Updated components with known security fixes (Jinja2, WeasyPrint, FastAPI, python-multipart, cryptography, pypdf and others). Every build now checks dependencies for known vulnerabilities.
 
 **Loan servicing**

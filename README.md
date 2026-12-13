@@ -123,7 +123,7 @@ Prefer SQLite? Remove the `db` service, the `DATABASE_URL` line and `depends_on`
 
 **Backups:** each company can be backed up from *Settings → Backups*, by hand or on a schedule; set `LOANSERV_BACKUP_DIR` to keep them on another disk or a NAS, and turn on password protection if copies leave the server (keep that password safe: a protected backup can't be restored without it). Those backups don't include user accounts or the server's encryption key, so for a whole-server backup also back up both volumes (for example `docker run --rm -v loanserv_loanserv-data:/d -v "$PWD":/b alpine tar czf /b/loanserv-data.tgz -C /d .`, and `pg_dump` for the database). The data volume holds the generated secret key that encrypts stored bank and tax ID numbers — without it they can't be decrypted. To manage the key yourself, set `SECRET_KEY` / `ENCRYPTION_KEY` in `.env`.
 
-The GitHub Actions workflow (`.github/workflows/docker.yml`) runs the tests and publishes `ghcr.io/<owner>/loanserv` images (`latest`, and version tags on releases).
+The GitHub Actions workflow (`.github/workflows/docker.yml`) runs the tests and checks dependencies for known vulnerabilities (`pip-audit`) on every push, and publishes `ghcr.io/<owner>/loanserv` images only from `main` (`latest`) and release tags (version tags).
 
 ## Ledger engine
 

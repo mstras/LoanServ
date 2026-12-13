@@ -30,8 +30,9 @@ def _companies():
 
 
 def _page(request, kind, name, **extra):
+    # These pages serve every company, so they always use the generic app manifest (L1: never name a company).
     return render(request, f"portal_auth/{name}.html", s={"company_name": ""}, kind=kind, brand=None,
-                  portal_title=f"{kind.label} portal", find=True, **extra)
+                  portal_title=f"{kind.label} portal", find=True, pwa_manifest="/manifest.webmanifest", **extra)
 
 
 def _continue(request, kind: pa.Kind, db_key: str, slug: str, email: str, matched_ids: list[int] | None = None):

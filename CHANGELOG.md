@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.8 — 2026-12-12
 
 **Security**
 - Form submissions from other websites are blocked, and pages send standard browser security headers (no framing, no content sniffing, strict referrer policy, and HSTS when cookies are secure-only).

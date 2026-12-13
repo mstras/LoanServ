@@ -74,5 +74,6 @@ def available() -> dict | None:
     if due:
         threading.Thread(target=_run, daemon=True, name="update-check").start()
     if latest and newer(latest):
-        return {"version": latest.lstrip("v"), "url": url or f"https://github.com/{REPO}/releases/latest"}
+        safe_url = url if isinstance(url, str) and url.startswith("https://github.com/") else ""
+        return {"version": latest.lstrip("v"), "url": safe_url or f"https://github.com/{REPO}/releases/latest"}
     return None

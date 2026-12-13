@@ -1,47 +1,92 @@
 {% extends "base.html" %}{% block content %}
 <div class="head"><div><h1>Portfolio</h1><div class="sub">{{ today|d('%A, %B %-d, %Y') }}</div></div>
 <div class="actions"><a class="btn" href="/loans/new">Board a loan</a><a class="btn secondary" href="/ach">Build ACH file</a></div></div>
+
 <div class="grid g4">
- <div class="card stat"><div class="label">Active loans</div><div class="value">{{ active|length }}</div></div>
- <div class="card stat"><div class="label">Unpaid principal</div><div class="value">{{ upb|usd }}</div></div>
- <div class="card stat"><div class="label">Weighted avg rate</div><div class="value">{{ wac|pct(3) }}</div></div>
- <div class="card stat"><div class="label">Collected this month</div><div class="value">{{ collected|usd }}</div><div class="small muted">{{ pay_count }} payments</div></div>
+ <div class="card stat accent-brand"><div class="label">Unpaid principal</div><div class="value">{{ upb|usd }}</div><div class="subline">{{ active|length }} active loan{{ 's' if active|length != 1 }}</div></div>
+ <div class="card stat accent-indigo"><div class="label">Weighted avg rate</div><div class="value">{{ wac|pct(3) }}</div><div class="subline">Portfolio WAC</div></div>
+ <div class="card stat accent-ok"><div class="label">Collected this month</div><div class="value">{{ collected|usd }}</div><div class="subline ok">{{ pay_count }} payment{{ 's' if pay_count != 1 }}</div></div>
+ <div class="card stat {{ 'accent-err' if dq_rows else 'accent-ok' }}"><div class="label">Delinquent UPB</div><div class="value" style="{{ 'color:var(--err)' if dq_rows else 'color:var(--ok)' }}">{{ dq_rate|pct(1) }}</div><div class="subline {{ 'err' if dq_rows else 'ok' }}">{% if dq_rows %}{{ dq_rows|length }} loan{{ 's' if dq_rows|length != 1 }} · {{ dq_upb|usd }}{% else %}All loans current{% endif %}</div></div>
 </div>
-<div class="grid g5">
- {% for k, items in buckets.items() %}
- <div class="card stat"><div class="label">{{ k }}{% if k != 'Current' %} days{% endif %}</div>
- <div class="value sm" style="{% if k != 'Current' and items %}color:var(--err){% endif %}">{{ items|length }}</div>
- <div class="small muted">{{ items|sum(attribute='0.principal_balance')|usd }}</div></div>
- {% endfor %}
+
+{% set bcolors = {'Current': 'ok', '1-29': 'warn', '30-59': 'orange', '60-89': 'err', '90+': 'deep'} %}
+<div class="card">
+ <div class="cardhead-row">
+  <h2 class="h3">Portfolio aging</h2>
+  <span class="small muted">Choose a bucket to filter the delinquent loans.</span>
+ </div>
+ <div class="stackbar lg" role="img" aria-label="Portfolio aging breakdown">
+  {% for k, items in buckets.items() %}{% if bucket_pct[k] > 0 %}
+   <div class="seg-bar seg-{{ bcolors[k] }}" style="width:{{ bucket_pct[k] }}%" title="{{ k }}{% if k != 'Current' %} days{% endif %}: {{ items|length }} loan{{ 's' if items|length != 1 }} ({{ bucket_upb[k]|usd }})"></div>
+  {% endif %}{% endfor %}
+ </div>
+ <div class="aging-grid">
+  {% for k, items in buckets.items() %}{% set c = bcolors[k] %}
+  <button type="button" class="bucket-btn" data-aging-bucket="{{ k }}">
+   <span class="b-top"><span class="sdot {{ c }}"></span>{{ k }}{% if k != 'Current' %} days{% endif %}</span>
+   <span class="b-cnt" style="{% if k != 'Current' and items %}color:var(--err){% endif %}">{{ items|length }}</span>
+   <span class="b-amt">{{ bucket_upb[k]|usd }}</span>
+  </button>
+  {% endfor %}
+ </div>
 </div>
+
 <div class="grid g2">
 <div>
+<div class="cardhead-row" style="margin-top:8px">
+ <h2>Delinquent</h2>
+ <span id="dq-filter-badge" class="badge blue" hidden></span>
+</div>
+<div class="tablewrap"><table><tr><th>Loan</th><th>Borrower</th><th>Due since</th><th class="n">Past due</th><th class="n">Days</th></tr>
+{% for r in dq_rows %}{% set sev = 'warn' if r.days < 30 else 'err' %}
+<tr data-dq-row="{{ r.bucket }}"><td><a class="loanno" href="/loans/{{ r.loan.id }}">{{ r.loan.loan_number }}</a></td><td>{{ r.loan.borrower.name }}</td><td>{{ r.loan.next_due_date|d }}</td><td class="n">{{ r.past_due|usd }}</td><td class="n"><span class="badge {{ sev }}">{{ r.days }}</span></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No delinquent loans.</td></tr>{% endfor %}
+<tr id="dq-filter-empty" hidden><td colspan="5" class="muted">No loans in this aging bucket.</td></tr>
+</table></div>
+
 <h2>Due in the next 14 days</h2>
 <div class="tablewrap"><table><tr><th>Loan</th><th>Borrower</th><th>Due</th><th class="n">Installment</th></tr>
-{% for l in due_soon %}<tr><td><a href="/loans/{{ l.id }}">{{ l.loan_number }}</a></td><td>{{ l.borrower.name }}</td><td>{{ l.next_due_date|d }}</td><td class="n">{{ (l.pi_payment + l.escrow_payment)|usd }}</td></tr>
+{% for l in due_soon %}<tr><td><a class="loanno" href="/loans/{{ l.id }}">{{ l.loan_number }}</a></td><td>{{ l.borrower.name }}</td><td>{{ l.next_due_date|d }}</td><td class="n">{{ (l.pi_payment + l.escrow_payment)|usd }}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">Nothing due.</td></tr>{% endfor %}</table></div>
-<h2>Delinquent</h2>
-<div class="tablewrap"><table><tr><th>Loan</th><th>Borrower</th><th>Due since</th><th class="n">Days</th></tr>
-{% for k, items in buckets.items() if k != 'Current' %}{% for l, d in items %}<tr><td><a href="/loans/{{ l.id }}">{{ l.loan_number }}</a></td><td>{{ l.borrower.name }}</td><td>{{ l.next_due_date|d }}</td><td class="n">{{ d }}</td></tr>{% endfor %}{% endfor %}
-</table></div>
-</div>
-<div>
-<h2>Work queue</h2>
-<div class="card"><dl class="kv">
-<dt>Portal payments waiting for a NACHA file</dt><dd><a href="/ach">{{ queued }}</a></dd>
-<dt>ACH files awaiting settlement</dt><dd><a href="/ach">{{ open_batches }}</a></dd>
-<dt>Undistributed investor funds</dt><dd><a href="/ach/distributions">{{ undistributed|usd }}</a></dd>
-<dt>Draw requests awaiting decision</dt><dd><a href="/draws">{{ draws_pending }}</a></dd>
-<dt>Insurance expired / expiring (30 days)</dt><dd><a href="/reports/insurance">{{ ins_due }}</a></dd>
-<dt>Loans maturing within 90 days</dt><dd><a href="/reports/maturity">{{ maturing|length }}</a></dd>
-</dl></div>
-<h2>Escrow items due (45 days)</h2>
-<div class="tablewrap"><table><tr><th>Due</th><th>Loan</th><th>Payee</th><th class="n">Amount</th></tr>
-{% for i in escrow_due %}<tr><td>{{ i.next_due|d }}</td><td><a href="/loans/{{ i.loan_id }}?tab=escrow">{{ i.loan.loan_number }}</a></td><td>{{ i.kind|label }} — {{ i.payee }}</td><td class="n">{{ i.amount|usd }}</td></tr>
-{% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</table></div>
+
 <h2>Recent payments</h2>
 <div class="tablewrap"><table><tr><th>Date</th><th>Loan</th><th>Method</th><th class="n">Amount</th></tr>
-{% for t in recent %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td><a href="/loans/{{ t.loan_id }}?tab=ledger">{{ t.loan.loan_number }}</a></td><td>{{ t.method|label }}</td><td class="n">{{ t.amount|usd }}</td></tr>
+{% for t in recent %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td><a class="loanno" href="/loans/{{ t.loan_id }}?tab=ledger">{{ t.loan.loan_number }}</a></td><td>{{ t.method|label }}</td><td class="n">{{ t.amount|usd }}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">No payments yet.</td></tr>{% endfor %}</table></div>
+</div>
+
+<div>
+<h2 style="margin-top:8px">Needs attention</h2>
+<div class="card" style="padding:8px 14px">
+<ul class="qlist">
+ <li><a href="/ach"><span class="sdot {{ 'blue' if queued else 'muted' }}"></span><span class="qtxt">Portal payments waiting for a NACHA file</span><span class="qval {{ 'blue' if queued }}">{{ queued }}</span></a></li>
+ <li><a href="/ach"><span class="sdot {{ 'warn' if open_batches else 'muted' }}"></span><span class="qtxt">ACH files awaiting settlement</span><span class="qval {{ 'warn' if open_batches }}">{{ open_batches }}</span></a></li>
+ <li><a href="/ach/distributions"><span class="sdot {{ 'indigo' if undistributed > 0 else 'muted' }}"></span><span class="qtxt">Undistributed investor funds</span><span class="qval {{ 'indigo' if undistributed > 0 }}">{{ undistributed|usd }}</span></a></li>
+ <li><a href="/draws"><span class="sdot {{ 'warn' if draws_pending else 'muted' }}"></span><span class="qtxt">Draw requests awaiting decision</span><span class="qval {{ 'warn' if draws_pending }}">{{ draws_pending }}</span></a></li>
+ <li><a href="/reports/insurance"><span class="sdot {{ 'err' if ins_due else 'muted' }}"></span><span class="qtxt">Insurance expired / expiring (30 days)</span><span class="qval {{ 'err' if ins_due }}">{{ ins_due }}</span></a></li>
+ <li><a href="/reports/maturity"><span class="sdot {{ 'warn' if maturing else 'muted' }}"></span><span class="qtxt">Loans maturing within 90 days</span><span class="qval {{ 'warn' if maturing }}">{{ maturing|length }}</span></a></li>
+</ul>
+</div>
+
+<div class="card">
+ <div class="cardhead-row">
+  <h2 class="h3">6-month collections</h2>
+  <span class="small muted">Posted payments</span>
+ </div>
+ <div class="mchart-wrap" role="img" aria-label="Six month collections trend">
+  {% for m in monthly_collections %}
+  <div class="mbar {{ 'cur' if m.current }}" title="{{ m.label }} {{ m.year }}: {{ m.total|usd }} ({{ m.count }} payment{{ 's' if m.count != 1 }})">
+   <div class="mbar-val">{{ m.short }}</div>
+   <div class="mbar-track"><div class="mbar-fill" style="height:{{ m.bar_h }}%"></div></div>
+   <div class="mbar-lbl">{{ m.label }}</div>
+  </div>
+  {% endfor %}
+ </div>
+</div>
+
+<h2>Escrow items due (45 days)</h2>
+<div class="tablewrap"><table><tr><th>Due</th><th>Loan</th><th>Payee</th><th class="n">Amount</th></tr>
+{% for i in escrow_due %}<tr><td>{{ i.next_due|d }}</td><td><a class="loanno" href="/loans/{{ i.loan_id }}?tab=escrow">{{ i.loan.loan_number }}</a></td><td>{{ i.kind|label }} — {{ i.payee }}</td><td class="n">{{ i.amount|usd }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</table></div>
 </div></div>
 {% endblock %}

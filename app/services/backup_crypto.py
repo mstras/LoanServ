@@ -92,7 +92,10 @@ def decrypt_file(src: Path, dest: Path, password: str) -> dict:
             kdf = {k: int(enc[k]) for k in ("n", "r", "p")}
         except (KeyError, ValueError) as e:
             raise Damaged("unreadable header") from e
-        if kdf["n"] > 2 ** 20 or kdf["r"] > 32 or kdf["p"] > 16:
+        if (len(salt) < 16 or len(prefix) != 8
+                or not (2 ** 14 <= kdf["n"] <= 2 ** 17) or (kdf["n"] & (kdf["n"] - 1)) != 0
+                or not (1 <= kdf["r"] <= 16) or not (1 <= kdf["p"] <= 8)
+                or 128 * kdf["n"] * kdf["r"] * kdf["p"] > 128 * 1024 * 1024):
             raise Damaged("unsupported settings")
         aes = AESGCM(_key(password, salt, kdf))
         i, last = 0, False
@@ -105,6 +108,8 @@ def decrypt_file(src: Path, dest: Path, password: str) -> dict:
                 if n > CHUNK + 64:
                     raise Damaged("damaged chunk")
                 ct = f.read(n)
+                if len(ct) < n:
+                    raise Damaged("the file is incomplete")
                 for flag in (False, True):
                     try:
                         out.write(aes.decrypt(prefix + struct.pack(">I", i), ct, raw + struct.pack(">I?", i, flag)))

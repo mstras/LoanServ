@@ -6,7 +6,7 @@ from sqlalchemy import func
 
 from ..companies import create_company
 from ..db import company_session, current_company, get_sysdb
-from ..deps import flash, redirect, render, superadmin_only
+from ..deps import flash, pw_version, redirect, render, superadmin_only
 from ..security import hash_password
 from ..system_models import ROLES, Company, Membership, User
 
@@ -87,6 +87,8 @@ async def save_user(request: Request, sdb=Depends(get_sysdb), user=Depends(super
         sdb.flush()
     elif f.get("password"):
         u.password_hash = hash_password(f["password"])
+        if u.id == user.id:
+            request.session["pwv"] = pw_version(u.password_hash)
     if f.get("name") is not None:
         u.name = f.get("name") or u.name
     me = u.id == user.id

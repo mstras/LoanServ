@@ -1,5 +1,7 @@
+import hashlib
 import json
 import re
+import secrets
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -30,12 +32,21 @@ def user_companies(sdb, user: User) -> list[tuple[Company, str]]:
     return sorted([(m.company, m.role) for m in user.memberships if m.company.active], key=lambda x: x[0].name.lower())
 
 
+def pw_version(password_hash: str | None) -> str:
+    """Short fingerprint of a password hash so changing a password invalidates older sessions."""
+    return hashlib.sha256((password_hash or "").encode("utf-8")).hexdigest()[:16]
+
+
 def current_user(request: Request) -> User:
     uid = request.session.get("uid")
     sdb = SystemSession()
     try:
         user = sdb.get(User, uid) if uid else None
         if not user or not user.active:
+            raise LoginRequired()
+        pwv = request.session.get("pwv")
+        if pwv and pwv != pw_version(user.password_hash):
+            request.session.clear()
             raise LoginRequired()
         comp = getattr(request.state, "company", None)
         if comp is None:
@@ -79,6 +90,9 @@ def portal_borrower(request: Request, db=Depends(get_db)) -> Borrower:
     from .services.common import get_settings
     if get_settings(db).get("portal_enabled") != "1":
         raise HTTPException(404)
+    sess_co = request.session.get("borrower_session_company")
+    if sess_co and sess_co != current_company.get():
+        raise LoginRequired(portal=True)
     bid = request.session.get("borrower_id")
     b = db.get(Borrower, bid) if bid and bid in (request.session.get("borrower_ids") or [bid]) else None
     if not b or not b.portal_password_hash:  # access removed -> signed out right away
@@ -91,6 +105,9 @@ def portal_investor(request: Request, db=Depends(get_db)):
     from .services.common import get_settings
     if get_settings(db).get("investor_portal_enabled") != "1":
         raise HTTPException(404)
+    sess_co = request.session.get("investor_session_company")
+    if sess_co and sess_co != current_company.get():
+        raise LoginRequired(portal="investor")
     iid = request.session.get("investor_id")
     i = db.get(Investor, iid) if iid and iid in (request.session.get("investor_ids") or [iid]) else None
     if not i or not i.portal_password_hash:
@@ -224,6 +241,11 @@ def _set_display_tz(request: Request):
 
 def render(request: Request, name: str, **ctx):
     msgs = request.session.pop("flash", [])
+    csrf_token = request.session.get("csrf")
+    if not csrf_token:
+        csrf_token = secrets.token_urlsafe(24)
+        request.session["csrf"] = csrf_token
+    ctx.setdefault("csrf_token", csrf_token)
     ctx.setdefault("form_state", request.session.pop("form_state", None))
     ctx.setdefault("open_requests", _open_requests(request))
     ctx.setdefault("brand", _branding(request))

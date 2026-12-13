@@ -1,7 +1,7 @@
 """Sign-in routes shared by the borrower portal (/portal) and the investor portal (/investor)."""
 from fastapi import Depends, HTTPException, Request
 
-from ..db import get_db
+from ..db import current_company, get_db
 from ..deps import flash, redirect, render
 from ..services import portal_auth as pa
 from ..services.common import get_settings
@@ -68,8 +68,13 @@ def add_signin_routes(router, kind: pa.Kind, ctx: dict):
     async def verify(request: Request, db=Depends(get_db)):
         enabled(db)
         f = await request.form()
+        ik = f"ip:{pa.client_ip(request)}"
+        if pa.per_ip.locked(ik):
+            flash(request, "Too many failed sign-in attempts. Please try again later.", "err")
+            return redirect(f"{kind.prefix}/login")
         res = pa.check_code(request, kind, f.get("code") or "")
         if isinstance(res, str):
+            pa.per_ip.fail(ik)
             if (request.session.get("pending_2fa") or {}).get("kind") != kind.key:
                 flash(request, res, "err")
                 return redirect(f"{kind.prefix}/login")
@@ -84,14 +89,20 @@ def add_signin_routes(router, kind: pa.Kind, ctx: dict):
     @router.get("/choose")
     def choose(request: Request, db=Depends(get_db)):
         ids = request.session.get(kind.ids_key) or []
-        if not ids:
+        sess_co = request.session.get(f"{kind.key}_session_company")
+        if not ids or (sess_co and sess_co != current_company.get()):
             return redirect(f"{kind.prefix}/login")
         people = db.query(kind.model).filter(kind.model.id.in_(ids)).order_by(kind.model.name).all()
         return page(request, db, "choose", people=people, current=request.session.get(kind.id_key))
 
     @router.get("/switch/{pid}")
-    def switch(request: Request, pid: int):
-        if pid not in (request.session.get(kind.ids_key) or []):
+    def switch(request: Request, pid: int, db=Depends(get_db)):
+        enabled(db)
+        sess_co = request.session.get(f"{kind.key}_session_company")
+        if (sess_co and sess_co != current_company.get()) or pid not in (request.session.get(kind.ids_key) or []):
+            raise HTTPException(404)
+        p = db.get(kind.model, pid)
+        if not p or not p.portal_password_hash:
             raise HTTPException(404)
         request.session[kind.id_key] = pid
         return redirect(kind.prefix)
@@ -112,9 +123,10 @@ def add_signin_routes(router, kind: pa.Kind, ctx: dict):
         enabled(db)
         f = await request.form()
         email = (f.get("email") or "").strip().lower()
-        if email and not pa.per_ip.locked(f"ip:{pa.client_ip(request)}"):
-            pa.per_ip.fail(f"forgot:{pa.client_ip(request)}")
-            pa.send_reset(db, kind, email, pa.client_ip(request))
+        ip = pa.client_ip(request)
+        if email and not pa.per_ip.locked(f"forgot:{ip}") and not pa.per_ip.locked(f"ip:{ip}"):
+            pa.per_ip.fail(f"forgot:{ip}")
+            pa.send_reset(db, kind, email, ip)
             db.commit()
         return page(request, db, "forgot", sent=True, email=email, minutes=pa.RESET_HOURS * 60)
 

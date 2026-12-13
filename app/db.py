@@ -250,7 +250,12 @@ def resolve_company(request, portal=False, key: str | None = None):
     qc = request.query_params.get("c") if portal else None
     if qc and qc != slug:  # a link for another company: switch, and sign the portal user out of the old one
         slug = qc
-        request.session.pop("investor_id" if key == "investor_company" else "borrower_id", None)
+        kind_key = "investor" if key == "investor_company" else "borrower"
+        for sk in (f"{kind_key}_id", f"{kind_key}_ids", f"{kind_key}_session_company"):
+            request.session.pop(sk, None)
+        pend = request.session.get("pending_2fa")
+        if isinstance(pend, dict) and pend.get("kind") == kind_key:
+            request.session.pop("pending_2fa", None)
     sdb = SystemSession()
     try:
         comp = sdb.query(Company).filter(Company.slug == slug, Company.active.is_(True)).first() if slug else None

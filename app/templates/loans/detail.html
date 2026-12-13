@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% from "_party.html" import state_select %}{% block title %}Loan {{ loan.loan_number }}{% endblock %}{% block content %}
-<div class="head"><div><h1>Loan {{ loan.loan_number }} <span class="badge {{ 'ok' if loan.status=='active' and dq==0 else 'err' if dq>=30 else 'warn' if dq>0 else '' }}">{% if loan.status=='active' %}{{ 'Current' if dq==0 else dq ~ (' day late' if dq == 1 else ' days late') }}{% else %}{{ loan.status|label }}{% endif %}</span></h1>
+<div class="head"><div><h1>Loan {{ loan.loan_number }} <span class="badge {{ 'ok' if loan.status=='active' and dq==0 else 'err' if dq>=30 else 'warn' if dq>0 else '' }}">{% if loan.status=='active' %}{{ 'Current' if dq==0 else dq ~ (' day late' if dq == 1 else ' days late') }}{% else %}{{ loan.status|label }}{% endif %}</span>{% if loan.status=='active' and days_to_maturity is not none and days_to_maturity <= 90 %} <span class="badge {{ 'err' if days_to_maturity < 0 else 'warn' }}">{% if days_to_maturity < 0 %}Past maturity{% elif days_to_maturity == 0 %}Matures today{% else %}Matures in {{ days_to_maturity }} day{{ 's' if days_to_maturity != 1 }}{% endif %}</span>{% endif %}</h1>
 <div class="sub"><a href="/borrowers/{{ loan.borrower_id }}">{{ loan.borrower.name }}</a> · {{ loan.loan_type }} · {{ loan.note_rate|pct }} {{ loan.interest_method }} · {{ 'Monthly daily-balance billing' if loan.billing_method=='adb' else loan.payment_type_label }}{% if loan.commitment %} · commitment {{ loan.commitment|usd }}{% endif %} · matures {{ loan.maturity_date|d }}{% if loan.collateral %} · {{ loan.collateral }}{% endif %}</div></div>
 <div class="actions">{% if not loan.frozen %}<a class="btn secondary" href="/loans/{{ loan.id }}/payoff">Payoff quote</a>{% if user.role == 'admin' %}<a class="btn secondary" href="/activity?loan={{ loan.id }}">History</a>{% endif %}<a class="btn secondary" href="/loans/{{ loan.id }}/statement-preview.pdf" target="_blank">Preview statement</a>{% endif %}
 {% set bw = loan.borrower %}{% if bw.portal_password_hash %}<span class="badge ok" title="The borrower can sign in to the portal" style="align-self:center">Portal active</span>
@@ -7,10 +7,10 @@
 {% if loan.frozen %}<div class="flash warn"><b>Archived from The Mortgage Office.</b> Balances are TMO's figures as of its last activity{% if loan.paid_off_date %} (paid off {{ loan.paid_off_date|d }}){% endif %}. History is read-only; you can still add notes and documents.</div>{% endif %}
 
 <div class="grid g5">
-<div class="card stat"><div class="label">Principal</div><div class="value sm">{{ loan.principal_balance|usd }}</div></div>
-<div class="card stat"><div class="label">Next due</div><div class="value sm">{{ loan.next_due_date|d }}</div></div>
-<div class="card stat"><div class="label">Amount due{% if ad %} by {{ due|d('%m/%d') }}{% endif %}{% if ad and ad.estimated %} (est.){% endif %}</div><div class="value sm">{{ ad.total|usd if ad else '—' }}</div></div>
-<div class="card stat"><div class="label">Escrow</div><div class="value sm" style="{{ 'color:var(--err)' if loan.escrow_balance < 0 }}">{{ loan.escrow_balance|usd }}</div></div>
+<div class="card stat accent-brand"><div class="label">Principal</div><div class="value sm">{{ loan.principal_balance|usd }}</div></div>
+<div class="card stat {{ 'accent-err' if dq >= 30 else 'accent-warn' if dq > 0 else 'accent-ok' }}"><div class="label">Next due</div><div class="value sm">{{ loan.next_due_date|d }}</div></div>
+<div class="card stat {{ 'accent-err' if dq >= 30 else 'accent-indigo' }}"><div class="label">Amount due{% if ad %} by {{ due|d('%m/%d') }}{% endif %}{% if ad and ad.estimated %} (est.){% endif %}</div><div class="value sm">{{ ad.total|usd if ad else '—' }}</div></div>
+<div class="card stat {{ 'accent-err' if loan.escrow_balance < 0 else 'accent-ok' }}"><div class="label">Escrow</div><div class="value sm" style="{{ 'color:var(--err)' if loan.escrow_balance < 0 }}">{{ loan.escrow_balance|usd }}</div></div>
 <div class="card stat"><div class="label">{{ 'Unpaid interest / fees' if loan.billing_method=='adb' else 'Suspense / fees owed' }}</div><div class="value sm">{{ (loan.accrued_interest if loan.billing_method=='adb' else loan.suspense_balance)|usd }} / {{ (loan.unpaid_late_fees + loan.unpaid_fees)|usd }}</div></div>
 </div>
 
@@ -26,9 +26,26 @@
 {% if ns.group[2]|length > 1 %}<nav class="subtabs" aria-label="{{ ns.group[1] }}">{% for t, label in ns.group[2] %}<a href="?tab={{ t }}" class="{{ 'on' if tab == t }}" {% if tab == t %}aria-current="page"{% endif %}>{{ label }}{% if t == 'documents' and doc_count %} <span class="count">{{ doc_count }}</span>{% endif %}</a>{% endfor %}</nav>{% endif %}
 
 {% if tab == 'overview' %}
+{% if loan.commitment and ov_drawn is defined %}
+<div class="progcard">
+ <div class="progmeta">
+  <span class="ptitle">Construction commitment · {{ ov_drawn_pct }}% advanced</span>
+  <span class="pnums"><b>{{ ov_drawn|usd }}</b> drawn of {{ loan.commitment|usd }} · <span style="color:var(--ok);font-weight:600">{{ ov_holdback|usd }} holdback left</span> · <a href="?tab=draws">Draws</a></span>
+ </div>
+ <div class="stackbar lg"><div class="seg-bar seg-brand" style="width:{{ ov_drawn_pct }}%"></div></div>
+</div>
+{% endif %}
 <div class="grid g2"><div>
 {% if not loan.frozen %}<div class="card"><h2 class="h3" style="margin-top:0">Post a payment</h2>
 <form method="post" action="/loans/{{ loan.id }}/payment/preview">
+{% if (billed and billed.total) or (ad and ad.total) or (accrued and accrued > 0) or (payoff_today and payoff_today > 0) %}
+<div class="chiprow" role="group" aria-label="Quick-fill payment amount">
+ {% if billed and billed.total %}<button type="button" class="chip-btn active" data-fill-amount="{{ billed.total }}" data-fill-payoff="0">Billed <span class="cval">{{ billed.total|usd }}</span></button>{% endif %}
+ {% if ad and ad.total and (not billed or ad.total != billed.total) %}<button type="button" class="chip-btn" data-fill-amount="{{ ad.total }}" data-fill-payoff="0">{{ 'Est. due' if ad.estimated else 'Total due' }} <span class="cval">{{ ad.total|usd }}</span></button>{% endif %}
+ {% if accrued and accrued > 0 %}<button type="button" class="chip-btn" data-fill-amount="{{ accrued }}" data-fill-payoff="0">Accrued <span class="cval">{{ accrued|usd }}</span></button>{% endif %}
+ {% if payoff_today and payoff_today > 0 %}<button type="button" class="chip-btn" data-fill-amount="{{ payoff_today }}" data-fill-payoff="1">Payoff <span class="cval">{{ payoff_today|usd }}</span></button>{% endif %}
+</div>
+{% endif %}
 <div class="row"><div class="field"><label>Amount</label><input name="amount" value="{{ billed.total if billed and billed.total else '' }}" required></div>
 <div class="field"><label>Effective date</label><input type="date" name="effective_date" value="{{ today }}"></div>
 <div class="field"><label>Method</label><select name="method">{% for m in ['check','ach','wire','cash','other'] %}<option value="{{ m }}">{{ m|label }}</option>{% endfor %}</select></div></div>
@@ -57,7 +74,21 @@
 <dt>Principal paid {{ today.year }}</dt><dd>{{ ytd.principal|usd }}</dd>
 <dt>Late charge</dt><dd>{% if loan.late_fee_type=='pct' %}{{ loan.late_fee_value|pct }} of P&amp;I{% else %}{{ loan.late_fee_value|usd }}{% endif %} after {{ loan.grace_days }} days</dd>
 {% if loan.prepay_penalty_months %}<dt>Prepayment penalty</dt><dd>{{ loan.prepay_penalty_pct|pct }} until {{ loan.funding_date|d }} + {{ loan.prepay_penalty_months }} mo</dd>{% endif %}
-</dl></div>
+</dl>
+{% if ov_investor_count is defined and ov_investor_count %}
+<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+ <div class="progmeta" style="margin-bottom:6px">
+  <span class="ptitle">Syndicate coverage</span>
+  <span class="pnums"><a href="?tab=investors">{{ ov_investor_count }} investor{{ 's' if ov_investor_count != 1 }} ({{ ov_investor_pct }}%)</a></span>
+ </div>
+ <div class="stackbar"><div class="seg-bar seg-c3" style="width:{{ ov_investor_pct }}%" title="Investors: {{ ov_investor_funded|usd }}"></div><div class="seg-bar seg-house" style="width:{{ (100 - ov_investor_pct)|round(1) }}%" title="House capital"></div></div>
+ <div class="legend">
+  <span class="legend-item"><span class="sdot c3"></span>Investors <b>{{ ov_investor_funded|usd }}</b></span>
+  <span class="legend-item"><span class="sdot muted"></span>House <b>{{ (loan.principal_balance - ov_investor_funded)|usd }}</b></span>
+ </div>
+</div>
+{% endif %}
+</div>
 {% if loan.notes %}<div class="card"><h2 class="h3" style="margin-top:0">Notes</h2><div style="white-space:pre-wrap">{{ loan.notes }}</div></div>{% endif %}
 </div></div>
 

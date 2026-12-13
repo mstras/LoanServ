@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+**Security**
+- Form submissions from other websites are blocked, and pages send standard browser security headers (no framing, no content sniffing, strict referrer policy, and HSTS when cookies are secure-only).
+- Changing a staff password signs that person out of their other sessions.
+- Portal sign-in codes and "remember this device" are tied to the company they were issued for. Wrong codes are counted on the server, so clearing cookies doesn't reset the count. Borrowers and investors who chose "remember this device" verify once more after updating.
+- Switching companies through a portal link fully signs the person out of the other company's portal.
+- Forwarded IP addresses are trusted only from your own network (private ranges and localhost), and the activity ledger records the real client address rather than one a visitor could supply.
+- Backup restores refuse oversized or tampered files.
+- The update notice only ever links to GitHub, and the activity CSV export is protected against spreadsheet formulas.
+
+**Dashboard**
+- A color aging bar and buckets you can select to filter the delinquent loans, which now show the amount past due.
+- A "Needs attention" list and a six-month collections chart.
+
+**Loans**
+- Construction loans show how much of the commitment has been drawn and the holdback left. Loans with investors show how much investors fund versus the house.
+- A "Matures in N days" badge in the last 90 days, or "Past maturity".
+- Quick-fill buttons for the payment amount (billed, total due, accrued interest, payoff). Payoff also ticks "This is a payoff"; the review step still comes before anything is posted.
+
+**Quick search**
+- Press Ctrl K (⌘K on a Mac) or / for a search box with live results for loans, borrowers and investors, plus shortcuts to common pages you're allowed to open.
+
+**Portals**
+- The borrower portal leads with the amount due and buttons to pay, set up autopay and request a payoff.
+- The investor portal shows how the funded balance is spread across loans, the blended yield, and each position's lock-up.
+
+**Look**
+- Refined colors, cards and sidebar in both light and dark themes.
+
 ## 1.7.7 — 2026-12-11
 
 **Activity ledger**

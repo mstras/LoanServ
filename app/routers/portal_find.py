@@ -34,16 +34,17 @@ def _page(request, kind, name, **extra):
                   portal_title=f"{kind.label} portal", find=True, **extra)
 
 
-def _continue(request, kind: pa.Kind, db_key: str, slug: str, email: str):
+def _continue(request, kind: pa.Kind, db_key: str, slug: str, email: str, matched_ids: list[int] | None = None):
     """Signed in with a verified password at this company: go on exactly as its own sign-in page would."""
     request.session[kind.company_key] = slug
     db = company_session(db_key, slug)
     try:
-        people = [p for p in pa.records(db, kind, email) if p.portal_password_hash]
+        people = [p for p in pa.records(db, kind, email)
+                  if p.portal_password_hash and (matched_ids is None or p.id in matched_ids)]
         if not people:
             return redirect(f"{kind.prefix}/login?c={slug}")
-        if pa.twofa_required(db, kind) and not pa.remembered(request, kind, email):
-            if not pa.start_code(db, request, kind, people):
+        if pa.twofa_required(db, kind) and not pa.remembered(request, kind, email, company=slug):
+            if not pa.start_code(db, request, kind, people, company=slug):
                 return redirect(f"{kind.prefix}/login?c={slug}")
             db.commit()
             return redirect(f"{kind.prefix}/verify?c={slug}")
@@ -74,8 +75,10 @@ def make(kind: pa.Kind) -> APIRouter:
         for db_key, slug, name in _companies():
             db = company_session(db_key, slug)
             try:
-                if get_settings(db).get(kind.enabled_setting) == "1" and pa.authenticate(db, kind, email, password):
-                    matches.append((db_key, slug, name))
+                if get_settings(db).get(kind.enabled_setting) == "1":
+                    authed = pa.authenticate(db, kind, email, password)
+                    if authed:
+                        matches.append((db_key, slug, name, [p.id for p in authed]))
             finally:
                 db.close()
         if not matches:
@@ -85,10 +88,10 @@ def make(kind: pa.Kind) -> APIRouter:
                          email=email)
         pa.per_email.ok(ek)
         if len(matches) == 1:
-            return _continue(request, kind, matches[0][0], matches[0][1], email)
+            return _continue(request, kind, matches[0][0], matches[0][1], email, matched_ids=matches[0][3])
         request.session["portal_pick"] = {"kind": kind.key, "email": email, "slugs": [m[1] for m in matches],
-                                          "at": time.time()}
-        return _page(request, kind, "pick", companies=[(slug, name) for _, slug, name in matches])
+                                          "ids": {m[1]: m[3] for m in matches}, "at": time.time()}
+        return _page(request, kind, "pick", companies=[(slug, name) for _, slug, name, _ in matches])
 
     @router.post("/pick")
     async def pick(request: Request):
@@ -103,7 +106,8 @@ def make(kind: pa.Kind) -> APIRouter:
         comp = next((c for c in _companies() if c[1] == slug), None)
         if comp is None:
             return redirect(f"{kind.prefix}/find")
-        return _continue(request, kind, comp[0], comp[1], pend["email"])
+        matched_ids = (pend.get("ids") or {}).get(slug)
+        return _continue(request, kind, comp[0], comp[1], pend["email"], matched_ids=matched_ids)
 
     @router.get("/forgot")
     def forgot_page(request: Request):
@@ -114,7 +118,7 @@ def make(kind: pa.Kind) -> APIRouter:
         f = await request.form()
         email = (f.get("email") or "").strip().lower()
         ip = pa.client_ip(request)
-        if email and not pa.per_ip.locked(f"ip:{ip}"):
+        if email and not pa.per_ip.locked(f"forgot:{ip}") and not pa.per_ip.locked(f"ip:{ip}"):
             pa.per_ip.fail(f"forgot:{ip}")
             for db_key, slug, _name in _companies():  # a reset link from each company where this email has access
                 db = company_session(db_key, slug)

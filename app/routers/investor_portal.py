@@ -60,8 +60,14 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
              .order_by(InvestorStatement.period_end.desc()).limit(36).all())
     years = [y for y in range(today.year - 1, today.year - 8, -1)
              if any(r["investor"].id == inv.id for r in investor_1099_rows(db, y))]
+    positions.sort(key=lambda x: x["balance"], reverse=True)
+    funded = sum((x["balance"] for x in positions), ZERO)
+    blended_rate = (sum((x["balance"] * x["rate"] for x in positions), ZERO) / funded) if funded else ZERO
+    for idx, x in enumerate(positions):
+        x["alloc_pct"] = round(float(x["balance"] / funded * 100), 1) if funded else 0.0
+        x["color_idx"] = (idx % 6) + 1
     return render(request, "investor_portal/home.html", s=get_settings(db), b=inv, inv=inv, positions=positions,
-                  funded=sum((x["balance"] for x in positions), ZERO), ytd_net=ytd_net, paid_ytd=paid_ytd, owed=owed,
+                  funded=funded, blended_rate=blended_rate, ytd_net=ytd_net, paid_ytd=paid_ytd, owed=owed,
                   recent=recent, stmts=stmts, years=years, today=today,
                   notices=nt.portal_notices(db, investor_id=inv.id),
                   docs=loan_docs.investor_docs(db, inv), doc_label=loan_docs.label, doc_inline=loan_docs.inline_type,

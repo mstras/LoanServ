@@ -1,16 +1,26 @@
 {% extends "portal/base.html" %}{% block content %}
-{% if notices %}<h2>Notices</h2><div class="tablewrap"><table><tr><th>Date</th><th>Message</th></tr>
-{% for r in notices %}<tr><td style="white-space:nowrap">{{ r.notification.created_at|d }}</td><td><details><summary style="cursor:pointer">{{ r.subject }}{% if r.amount %} — {{ r.amount|usd }}{% endif %}</summary><div style="white-space:pre-wrap;margin-top:8px">{{ r.body }}</div>{% if r.notification.attachment_path %}<div style="margin-top:6px"><a href="/portal/notices/{{ r.id }}/attachment">📎 Download attachment</a></div>{% endif %}</details></td></tr>{% endfor %}</table></div>{% endif %}
 {% for x in loans %}{% set loan = x.loan %}
-<h1>Loan {{ loan.loan_number }}</h1><div class="sub">{{ loan.collateral or loan.loan_type }}{% if loan.status == 'paid_off' %} · <span class="badge ok">Paid in full</span>{% endif %}</div>
-{% if x.ad %}<div class="grid g4">
-<div class="card stat"><div class="label">Amount due{% if x.ad and x.ad.estimated %} (estimate){% endif %}</div><div class="value">{{ x.ad.total|usd }}</div><div class="small muted">by {{ x.due|d }}{% if x.ad and x.ad.estimated %} · your bill is issued after the month ends{% endif %}</div></div>
-<div class="card stat"><div class="label">Principal balance</div><div class="value sm">{{ loan.principal_balance|usd }}</div></div>
-<div class="card stat"><div class="label">Interest rate</div><div class="value sm">{{ loan.note_rate|pct }}</div></div>
-<div class="card stat"><div class="label">Est. payoff today</div><div class="value sm">{{ x.payoff.total|usd }}</div><div class="small muted">call for an official quote</div></div></div>
+<div class="head"><div><h1>Loan {{ loan.loan_number }} {% if loan.status == 'paid_off' %}<span class="badge ok">Paid in full</span>{% elif x.ad and x.ad.past_due_installments %}<span class="badge err">Past due</span>{% elif loan.status == 'active' %}<span class="badge ok">Active</span>{% endif %}</h1><div class="sub">{{ loan.collateral or loan.loan_type }}</div></div></div>
+{% if x.ad %}
+<div class="portal-hero {{ 'past-due' if x.ad.past_due_installments }}">
+ <div>
+  <div class="ph-label">Amount due{% if x.ad and x.ad.estimated %} (estimate){% endif %}</div>
+  <div class="ph-amt">{{ x.ad.total|usd }}</div>
+  <div class="small muted">by {{ x.due|d }}{% if x.ad and x.ad.estimated %} · your bill is issued after the month ends{% endif %}</div>
+ </div>
+ <div class="ph-actions">
+  {% if s.portal_ach_enabled == '1' %}<a href="#pay-loan-{{ loan.id }}" class="btn" data-open-details="pay-loan-{{ loan.id }}">Make a payment</a>{% endif %}
+  {% if s.portal_bank_accounts == '1' and active_loans %}<a href="#bank" class="btn secondary">{{ 'Autopay & bank' if s.portal_autopay == '1' else 'Bank accounts' }}</a>{% endif %}
+  {% if loan.status == 'active' and not loan.frozen %}<a href="#payoff-loan-{{ loan.id }}" class="btn secondary" data-open-details="payoff-loan-{{ loan.id }}">Request payoff</a>{% endif %}
+ </div>
+</div>
+<div class="grid g3">
+<div class="card stat accent-brand"><div class="label">Principal balance</div><div class="value sm">{{ loan.principal_balance|usd }}</div></div>
+<div class="card stat accent-indigo"><div class="label">Interest rate</div><div class="value sm">{{ loan.note_rate|pct }}</div></div>
+<div class="card stat accent-ok"><div class="label">Est. payoff today</div><div class="value sm">{{ x.payoff.total|usd }}</div><div class="subline">call for an official quote</div></div></div>
 {% if x.ad.past_due_installments %}<div class="flash err">Your account is past due. Please pay {{ x.ad.total|usd }} as soon as possible.</div>{% endif %}
 {% if x.pending %}<div class="flash ok">Scheduled: {% for e in x.pending %}{{ e.amount|usd }} from ••••{{ e.account_last4 }}{% if e.requested_date %} on {{ e.requested_date|d }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
-{% if s.portal_ach_enabled == '1' %}<details class="box" {{ 'open' if not x.pending and x.billed and x.billed.total > 0 }}><summary>Make a payment from your bank account</summary>
+{% if s.portal_ach_enabled == '1' %}<details class="box" id="pay-loan-{{ loan.id }}" {{ 'open' if not x.pending and x.billed and x.billed.total > 0 }}><summary>Make a payment from your bank account</summary>
 <form method="post" action="/portal/loans/{{ loan.id }}/pay" style="margin-top:10px">
 <div class="row"><div class="field"><label>Amount</label><input name="amount" value="{{ x.billed.total if x.billed and x.billed.total else '' }}" required></div><div class="field"><label>Payment date</label><input type="date" name="date" value="{{ today }}" min="{{ today }}"></div>
 <div class="field"><label>From account</label><select name="auth_id" onchange="document.getElementById('newacct{{ loan.id }}').style.display=this.value?'none':''">{% for a in x.auths %}<option value="{{ a.id }}">{{ a.account_type }} ••••{{ a.account_last4 }}</option>{% endfor %}<option value="">New bank account…</option></select></div></div>
@@ -19,8 +29,8 @@
 <label style="font-weight:400;color:var(--ink)"><input type="checkbox" name="agree" value="1" required> I authorize {{ s.company_name }} to electronically debit my account for the amount and date above. This authorization is for a single payment. I can revoke it by contacting {{ s.company_name }} before the payment date.</label>
 <div style="margin-top:10px"><button class="btn">Schedule payment</button></div></form></details>{% endif %}{% endif %}
 {% if loan.status == 'active' and not loan.frozen %}{% set openp = requests|selectattr('loan_id', 'equalto', loan.id)|selectattr('kind', 'equalto', 'payoff')|selectattr('is_open')|list %}
-{% if openp %}<div class="flash ok">Payoff statement requested {{ openp[0].created_at|d }} (good through {{ openp[0].requested_date|d }}) — we'll email it to you shortly.</div>
-{% else %}<details class="box"><summary>Request a payoff statement</summary>
+{% if openp %}<div class="flash ok" id="payoff-loan-{{ loan.id }}">Payoff statement requested {{ openp[0].created_at|d }} (good through {{ openp[0].requested_date|d }}) — we'll email it to you shortly.</div>
+{% else %}<details class="box" id="payoff-loan-{{ loan.id }}"><summary>Request a payoff statement</summary>
 <form method="post" action="/portal/payoff-request" style="margin-top:10px"><input type="hidden" name="loan_id" value="{{ loan.id }}">
 <p class="small muted" style="margin-top:0">We'll email you an official payoff statement showing the exact amount to pay loan {{ loan.loan_number }} in full on the date you choose.</p>
 <div class="row"><div class="field"><label>Payoff date (good through)</label><input type="date" name="good_through" required min="{{ today }}" value="{{ default_payoff }}"></div>
@@ -29,11 +39,16 @@
 <div class="row"><div class="field"><label>Name / company</label><input name="contact_name"></div><div class="field"><label>Email</label><input type="email" name="contact_email"></div><div class="field"><label>Phone</label><input name="contact_phone"></div></div>
 <div class="field"><label>Notes</label><textarea name="notes" style="min-height:50px"></textarea></div>
 <button class="btn">Request payoff statement</button></form></details>{% endif %}{% endif %}
+{% if loop.first and notices %}<h2>Notices</h2><div class="tablewrap"><table><tr><th>Date</th><th>Message</th></tr>
+{% for r in notices %}<tr><td style="white-space:nowrap">{{ r.notification.created_at|d }}</td><td><details><summary style="cursor:pointer">{{ r.subject }}{% if r.amount %} — {{ r.amount|usd }}{% endif %}</summary><div style="white-space:pre-wrap;margin-top:8px">{{ r.body }}</div>{% if r.notification.attachment_path %}<div style="margin-top:6px"><a href="/portal/notices/{{ r.id }}/attachment">📎 Download attachment</a></div>{% endif %}</details></td></tr>{% endfor %}</table></div>{% endif %}
 <div class="grid g2"><div><h2>Payment history</h2><div class="tablewrap"><table><tr><th>Date</th><th class="n">Amount</th><th class="n">Principal</th><th class="n">Interest</th></tr>
 {% for t in x.txns %}<tr class="{{ 'muted' if t.reversed }}"><td>{{ t.effective_date|d }}</td><td class="n">{{ t.amount|usd }}</td><td class="n">{{ t.principal|usd }}</td><td class="n">{{ t.interest|usd }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No payments yet.</td></tr>{% endfor %}</table></div></div>
-<div><h2>Statements</h2><div class="tablewrap"><table><tr><th>Date</th><th>Due</th><th class="n">Amount due</th></tr>
-{% for st in x.stmts %}<tr><td><a target="_blank" href="/portal/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No statements yet.</td></tr>{% endfor %}</table></div></div></div>
-{% else %}<div class="card">No loans to show.</div>{% endfor %}
+<div><h2>Statements</h2><div class="tablewrap"><table><tr><th>Date</th><th>Due</th><th class="n">Amount due</th><th><span class="sr">PDF</span></th></tr>
+{% for st in x.stmts %}<tr><td><a target="_blank" href="/portal/statements/{{ st.id }}.pdf">{{ st.statement_date|d }}</a></td><td>{{ st.due_date|d }}</td><td class="n">{{ st.amount_due|usd }}</td><td class="n"><a class="badge blue" target="_blank" href="/portal/statements/{{ st.id }}.pdf">PDF</a></td></tr>{% else %}<tr><td colspan="4" class="muted">No statements yet.</td></tr>{% endfor %}</table></div></div></div>
+{% else %}
+{% if notices %}<h2>Notices</h2><div class="tablewrap"><table><tr><th>Date</th><th>Message</th></tr>
+{% for r in notices %}<tr><td style="white-space:nowrap">{{ r.notification.created_at|d }}</td><td><details><summary style="cursor:pointer">{{ r.subject }}{% if r.amount %} — {{ r.amount|usd }}{% endif %}</summary><div style="white-space:pre-wrap;margin-top:8px">{{ r.body }}</div>{% if r.notification.attachment_path %}<div style="margin-top:6px"><a href="/portal/notices/{{ r.id }}/attachment">📎 Download attachment</a></div>{% endif %}</details></td></tr>{% endfor %}</table></div>{% endif %}
+<div class="card">No loans to show.</div>{% endfor %}
 {% set prefix = '/portal' %}{% include "portal/_docs.html" %}
 {% if requests %}<h2 id="requests">Your requests</h2><div class="tablewrap"><table><tr><th>Requested</th><th>Request</th><th>Loan</th><th>Status</th><th><span class="sr">Actions</span></th></tr>
 {% for r in requests %}<tr><td>{{ r.created_at|d }}</td><td>Payoff statement, good through {{ r.requested_date|d }}</td><td>{{ r.loan.loan_number }}</td>

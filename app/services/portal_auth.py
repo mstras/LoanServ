@@ -20,6 +20,7 @@ from datetime import timedelta
 from sqlalchemy import func
 
 from .. import config
+from ..db import current_company
 from ..models import Borrower, Investor, now
 from ..security import check_password, hash_password, token
 from . import email_templates as et
@@ -101,6 +102,10 @@ class Limiter:
 per_email = Limiter(limit=5, window=15 * 60, lock=15 * 60)
 per_ip = Limiter(limit=30, window=15 * 60, lock=15 * 60)
 sends = Limiter(limit=3, window=60 * 60, lock=60 * 60)  # reset / code emails per address per hour
+twofa_fails = Limiter(limit=5, window=CODE_MINUTES * 60, lock=15 * 60)
+
+_challenges: dict[str, dict] = {}
+_challenges_mx = threading.Lock()
 
 
 def lockout_message(email_key: str, ip_key: str) -> str:
@@ -184,76 +189,107 @@ def _code_hash(code: str) -> str:
     return hmac.new(config.SECRET_KEY.encode(), code.encode(), hashlib.sha256).hexdigest()
 
 
-def start_code(db, request, kind: Kind, people: list) -> bool:
-    """Email a sign-in code and park the half-finished sign-in in the session."""
+def start_code(db, request, kind: Kind, people: list, company: str = "") -> bool:
+    """Email a sign-in code and park the half-finished sign-in server-side (bound to company)."""
+    company = company or current_company.get() or ""
     email = people[0].email.strip().lower()
-    key = f"code:{kind.key}:{email}"
-    if sends.locked(key):
+    key = f"code:{company}:{kind.key}:{email}"
+    if sends.locked(key) or twofa_fails.locked(f"2fa:{company}:{kind.key}:{email}"):
         return False
     sends.fail(key)
     code = f"{secrets.randbelow(1_000_000):06d}"
-    request.session["pending_2fa"] = {"kind": kind.key, "ids": [p.id for p in people], "email": email,
-                                      "hash": _code_hash(code), "exp": time.time() + CODE_MINUTES * 60, "tries": 0}
+    cid = secrets.token_urlsafe(24)
+    now_ts = time.time()
+    exp = now_ts + CODE_MINUTES * 60
+    with _challenges_mx:
+        if len(_challenges) > 1000:
+            for k in [k for k, v in _challenges.items() if v["exp"] <= now_ts]:
+                _challenges.pop(k, None)
+        _challenges[cid] = {"kind": kind.key, "company": company, "ids": [p.id for p in people],
+                            "email": email, "hash": _code_hash(code), "exp": exp, "tries": 0}
+    request.session["pending_2fa"] = {"cid": cid, "kind": kind.key, "company": company, "email": email}
     et.send_system(db, kind.code_template, people[0].email, {**party_ctx(people[0]), "code": code,
                                                              "expires_minutes": CODE_MINUTES})
     return True
 
 
-def check_code(request, kind: Kind, code: str) -> list[int] | str:
-    """Returns the record ids on success, or an error message."""
+def check_code(request, kind: Kind, code: str, company: str = "") -> list[int] | str:
+    """Returns the record ids on success, or an error message. Attempts are tracked server-side."""
+    company = company or current_company.get() or ""
     pend = request.session.get("pending_2fa") or {}
-    if pend.get("kind") != kind.key:
+    cid = pend.get("cid") or ""
+    if pend.get("kind") != kind.key or (company and pend.get("company") != company) or not cid:
+        request.session.pop("pending_2fa", None)
         return "Please sign in again."
-    if time.time() > pend.get("exp", 0):
-        request.session.pop("pending_2fa", None)
-        return "That code expired. Please sign in again."
-    pend["tries"] = pend.get("tries", 0) + 1
-    request.session["pending_2fa"] = pend
-    if pend["tries"] > 5:
-        request.session.pop("pending_2fa", None)
-        return "Too many wrong codes. Please sign in again."
-    if not hmac.compare_digest(_code_hash((code or "").strip().replace(" ", "")), pend.get("hash", "")):
-        return "That code isn't right — check the latest email from us."
+    with _challenges_mx:
+        ch = _challenges.get(cid)
+        if not ch or ch["kind"] != kind.key or (company and ch["company"] != company):
+            request.session.pop("pending_2fa", None)
+            return "Please sign in again."
+        if time.time() > ch["exp"]:
+            _challenges.pop(cid, None)
+            request.session.pop("pending_2fa", None)
+            return "That code expired. Please sign in again."
+        fail_key = f"2fa:{ch['company']}:{kind.key}:{ch['email']}"
+        if twofa_fails.locked(fail_key) or ch["tries"] >= 5:
+            _challenges.pop(cid, None)
+            request.session.pop("pending_2fa", None)
+            return "Too many wrong codes. Please sign in again."
+        ch["tries"] += 1
+        if not hmac.compare_digest(_code_hash((code or "").strip().replace(" ", "")), ch["hash"]):
+            twofa_fails.fail(fail_key)
+            if ch["tries"] >= 5 or twofa_fails.locked(fail_key):
+                _challenges.pop(cid, None)
+                request.session.pop("pending_2fa", None)
+                return "Too many wrong codes. Please sign in again."
+            return "That code isn't right — check the latest email from us."
+        _challenges.pop(cid, None)
+        twofa_fails.ok(fail_key)
+        ids = list(ch["ids"])
     request.session.pop("pending_2fa", None)
-    return pend["ids"]
+    return ids
 
 
 def remember_cookie_name(kind: Kind) -> str:
     return f"ls_device_{kind.key}"
 
 
-def remember_value(kind: Kind, email: str) -> str:
+def remember_value(kind: Kind, email: str, company: str = "") -> str:
+    company = company or current_company.get() or ""
     exp = int(time.time()) + REMEMBER_DAYS * 86400
-    body = f"{kind.key}|{email.strip().lower()}|{exp}"
+    body = f"{kind.key}|{company}|{email.strip().lower()}|{exp}"
     sig = hmac.new(config.SECRET_KEY.encode(), body.encode(), hashlib.sha256).hexdigest()
     return f"{body}|{sig}"
 
 
-def remembered(request, kind: Kind, email: str) -> bool:
+def remembered(request, kind: Kind, email: str, company: str = "") -> bool:
+    company = company or current_company.get() or ""
     raw = request.cookies.get(remember_cookie_name(kind)) or ""
     try:
-        k, e, exp, sig = raw.split("|")
+        k, c, e, exp, sig = raw.split("|")
     except ValueError:
         return False
-    good = hmac.compare_digest(sig, hmac.new(config.SECRET_KEY.encode(), f"{k}|{e}|{exp}".encode(),
+    good = hmac.compare_digest(sig, hmac.new(config.SECRET_KEY.encode(), f"{k}|{c}|{e}|{exp}".encode(),
                                              hashlib.sha256).hexdigest())
-    return good and k == kind.key and e == email.strip().lower() and int(exp) > time.time()
+    return good and k == kind.key and c == company and e == email.strip().lower() and int(exp) > time.time()
 
 
 # ------------------------------------------------------------------ session
 def start_session(db, request, kind: Kind, ids: list[int]):
     """Sign in to the portal without touching a staff session in the same browser."""
-    for k in (BORROWER.id_key, BORROWER.ids_key, INVESTOR.id_key, INVESTOR.ids_key, "pending_2fa"):
+    for k in (BORROWER.id_key, BORROWER.ids_key, f"{BORROWER.key}_session_company",
+              INVESTOR.id_key, INVESTOR.ids_key, f"{INVESTOR.key}_session_company", "pending_2fa"):
         request.session.pop(k, None)
     request.session[kind.ids_key] = list(ids)
     request.session[kind.id_key] = ids[0]
+    request.session[f"{kind.key}_session_company"] = current_company.get() or ""
     for p in db.query(kind.model).filter(kind.model.id.in_(ids)):
         p.portal_last_login = now()
         audit(db, f"{kind.key} portal:{p.email}", "portal.login", kind.key, p.id)
 
 
 def end_session(request, kind: Kind):
-    for k in (kind.id_key, kind.ids_key, "pending_2fa"):
+    for k in (kind.id_key, kind.ids_key, f"{kind.key}_session_company", "pending_2fa"):
         request.session.pop(k, None)
 
 

@@ -20,13 +20,16 @@ def test_version_compare():
 def test_background_check_and_indicator(monkeypatch):
     monkeypatch.setattr(updates, "ENABLED", True)
     monkeypatch.setattr(updates, "_state", {"checked": 0.0, "next": 0.0, "latest": None, "url": "", "running": False})
-    monkeypatch.setattr(updates, "fetch", lambda: ("v99.1.0", "https://example.com/rel"))
+    monkeypatch.setattr(updates, "fetch", lambda: ("v99.1.0", "https://github.com/mstras/LoanServ/releases/tag/v99.1.0"))
     assert updates.available() is None  # first call only starts the check; it never blocks a page
     for _ in range(50):
         if not updates._state["running"]:
             break
         time.sleep(0.02)
-    assert updates.available() == {"version": "99.1.0", "url": "https://example.com/rel"}
+    assert updates.available() == {"version": "99.1.0",
+                                   "url": "https://github.com/mstras/LoanServ/releases/tag/v99.1.0"}
+    updates._state["url"] = "https://evil.example.com/rel"  # only GitHub links are ever shown
+    assert updates.available()["url"] == "https://github.com/mstras/LoanServ/releases/latest"
     html = env.from_string('{% set upd = update_available() %}{% if upd %}Update available: v{{ upd.version }}{% endif %}').render()
     assert "Update available: v99.1.0" in html
 

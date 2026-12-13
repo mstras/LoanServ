@@ -1,10 +1,13 @@
 from contextlib import asynccontextmanager
+import hmac
 import logging
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__, config
@@ -36,7 +39,67 @@ async def lifespan(app: FastAPI):
             scheduler.shutdown(wait=False)
 
 
+class SecurityMiddleware:
+    """Pure-ASGI CSRF defense (Sec-Fetch-Site / Origin / Referer + X-CSRF-Token) and security headers."""
+
+    _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        method = scope.get("method", "GET").upper()
+        headers = Headers(scope=scope)
+        if method in self._UNSAFE:
+            host = (headers.get("host") or "").strip().lower()
+            sfs = (headers.get("sec-fetch-site") or "").strip().lower()
+            origin = (headers.get("origin") or "").strip()
+            referer = (headers.get("referer") or "").strip()
+            csrf_hdr = headers.get("x-csrf-token")
+            blocked = False
+            if sfs and sfs not in ("same-origin", "none"):
+                blocked = True
+            elif origin:
+                if origin.lower() == "null" or (host and urlparse(origin).netloc.lower() != host):
+                    blocked = True
+            elif referer and host and urlparse(referer).netloc.lower() != host:
+                blocked = True
+            if not blocked and csrf_hdr is not None:
+                expected = (scope.get("session") or {}).get("csrf") or ""
+                if not expected or not hmac.compare_digest(csrf_hdr, expected):
+                    blocked = True
+            if blocked:
+                resp = HTMLResponse("<h3>Forbidden</h3><p>Cross-site request blocked.</p>", status_code=403)
+                self._apply_headers(resp.headers)
+                return await resp(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                mh = MutableHeaders(scope=message)
+                self._apply_headers(mh)
+            await send(message)
+
+        return await self.app(scope, receive, send_with_headers)
+
+    @staticmethod
+    def _apply_headers(headers):
+        defaults = [
+            ("x-frame-options", "DENY"),
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "same-origin"),
+            ("permissions-policy", "camera=(), microphone=(), geolocation=()"),
+        ]
+        if config.SECURE_COOKIES:
+            defaults.append(("strict-transport-security", "max-age=31536000; includeSubDomains"))
+        for k, v in defaults:
+            if k not in headers:
+                headers[k] = v
+
+
 app = FastAPI(title="LoanServ", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
+app.add_middleware(SecurityMiddleware)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="loanserv",
                    same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")

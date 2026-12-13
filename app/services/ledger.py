@@ -13,6 +13,7 @@ Passwords, sign-in tokens and encrypted bank and tax numbers are never written: 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 import uuid
@@ -91,11 +92,37 @@ def acting_as(name: str, kind: str = "system", id: str = "", bulk: bool = False,
         _actor.reset(token)
 
 
+def _is_trusted_proxy(host: str) -> bool:
+    if not host or host == "testclient":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_private
+    except ValueError:
+        return False
+
+
+def _client_ip(request) -> str:
+    peer = request.client.host if request.client else ""
+    if _is_trusted_proxy(peer):
+        hops = [h.strip() for h in (request.headers.get("x-forwarded-for") or "").split(",") if h.strip()]
+        if hops:
+            # Prefer rightmost public hop (added by our reverse proxy) over spoofable leftmost values.
+            for h in reversed(hops):
+                try:
+                    ip = ipaddress.ip_address(h)
+                    if not (ip.is_loopback or ip.is_private):
+                        return h
+                except ValueError:
+                    continue
+            return hops[-1]
+    return peer
+
+
 def from_request(request, user_email: str = "", user_id=None, user_name: str = "") -> Actor:
     """The actor for a web request: the signed-in staff user, or the portal borrower/investor."""
     path = request.url.path
-    fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    ip = fwd or (request.client.host if request.client else "")
+    ip = _client_ip(request)
     a = Actor(ip=ip[:64], device=(request.headers.get("user-agent") or "")[:300],
               request=f"{request.method} {path}"[:300])
     sess = request.session if "session" in request.scope else {}

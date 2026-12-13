@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 
 from ..db import get_sysdb
-from ..deps import flash, redirect, render, safe_redirect_url, user_companies
+from ..deps import flash, pw_version, redirect, render, safe_redirect_url, user_companies
 from ..security import check_password
 from ..system_models import User
 
@@ -36,6 +36,7 @@ async def login(request: Request, sdb=Depends(get_sysdb)):
         return render(request, "login.html", next=nxt, error="Your account has no company access yet. Ask an administrator.")
     request.session.clear()
     request.session["uid"] = user.id
+    request.session["pwv"] = pw_version(user.password_hash)
     pick = next((c for c, _ in companies if c.slug == user.last_company), None) or (companies[0][0] if companies else None)
     if pick:
         request.session["company"] = pick.slug

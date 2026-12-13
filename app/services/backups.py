@@ -14,7 +14,6 @@ from __future__ import annotations
 import calendar
 import contextlib
 import hashlib
-import io
 import json
 import logging
 import os
@@ -319,6 +318,7 @@ def _restore(path, db_key, slug, by, progress) -> dict:
         skipped = sorted(n[5:-6] for n in names if n.startswith("data/") and n.endswith(".jsonl")
                          and n[5:-6] not in known)
         progress("Replacing the company's data…")
+        unpacked = [0]
         sqlite = eng.dialect.name == "sqlite"
         conn = eng.connect()
         try:
@@ -326,7 +326,7 @@ def _restore(path, db_key, slug, by, progress) -> dict:
                 conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
                 conn.commit()  # a pragma that can only change outside a transaction
             with conn.begin():
-                _replace(conn, zf, names, eng, old_root, new_root, counts, progress)
+                _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacked)
         finally:
             if sqlite:
                 conn.rollback()
@@ -338,12 +338,13 @@ def _restore(path, db_key, slug, by, progress) -> dict:
         if diff:
             log.warning("restore [%s]: row counts differ: %s", slug, diff)
         progress("Restoring files…")
-        nfiles = _restore_files(zf, slug)
+        nfiles = _restore_files(zf, slug, unpacked)
     return {"rows": sum(counts.values()), "tables": counts, "files": nfiles, "skipped_tables": skipped,
             "count_mismatch": diff, "key_matches": m.get("key_fingerprint") == key_fingerprint(), "manifest": m}
 
 
-def _replace(conn, zf, names, eng, old_root, new_root, counts, progress):
+def _replace(conn, zf, names, eng, old_root, new_root, counts, progress, unpacked=None):
+    unpacked = unpacked if unpacked is not None else [0]
     tables = Base.metadata.sorted_tables
     if eng.dialect.name == "postgresql":
         conn.execute(text("TRUNCATE " + ", ".join(f'"{t.name}"' for t in tables) + " RESTART IDENTITY CASCADE"))
@@ -359,7 +360,11 @@ def _replace(conn, zf, names, eng, old_root, new_root, counts, progress):
                     and not isinstance(c.type, Rate)}
             batch = []
             with zf.open(member) as fh:
-                for line in io.TextIOWrapper(fh, encoding="utf-8"):
+                for raw_line in fh:
+                    unpacked[0] += len(raw_line)
+                    if unpacked[0] > MAX_UNPACKED:
+                        raise BackupError("The backup is too large to restore")
+                    line = raw_line.decode("utf-8")
                     if not line.strip():
                         continue
                     raw = json.loads(line)
@@ -393,7 +398,8 @@ def _replace(conn, zf, names, eng, old_root, new_root, counts, progress):
             raise BackupError(f"The backup's records don't line up ({len(bad)} broken links); nothing was changed")
 
 
-def _restore_files(zf: zipfile.ZipFile, slug: str) -> int:
+def _restore_files(zf: zipfile.ZipFile, slug: str, unpacked=None) -> int:
+    unpacked = unpacked if unpacked is not None else [0]
     root = storage_root(slug)
     root.parent.mkdir(parents=True, exist_ok=True)
     staging = root.with_name(f".{slug}-restore-{uuid.uuid4().hex[:6]}")
@@ -409,7 +415,11 @@ def _restore_files(zf: zipfile.ZipFile, slug: str) -> int:
                 raise BackupError("The backup contains an unsafe file path")
             dest.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as src, open(dest, "wb") as out:
-                shutil.copyfileobj(src, out, 1 << 20)
+                while chunk := src.read(1 << 20):
+                    unpacked[0] += len(chunk)
+                    if unpacked[0] > MAX_UNPACKED:
+                        raise BackupError("The backup is too large to restore")
+                    out.write(chunk)
             n += 1
         if root.exists():  # files that are never in backups stay where they are
             for keep in SKIP_FILES:
@@ -530,7 +540,7 @@ def describe_schedule(s: dict) -> str:
     if sched == "off":
         return "Off"
     hour = int(s.get("backup_hour") or 1)
-    when = datetime(2000, 1, 1, hour).strftime("%-I %p").lower()
+    when = datetime(2000, 1, 1, hour).strftime("%I %p").lstrip("0").lower()
     if sched == "daily":
         return f"Every day at {when}"
     if sched == "weekly":

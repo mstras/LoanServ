@@ -178,11 +178,25 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
         due, ad, billed = servicing.due_for_display(loan, today)
     else:
         due, ad, billed = loan.next_due_date, None, None
-    accrued = servicing.payoff_quote(loan, today)["items"]["interest"] if loan.status == "active" and not loan.frozen \
-        else None
+    payoff_q = servicing.payoff_quote(loan, today) if loan.status == "active" and not loan.frozen else None
+    accrued = payoff_q["items"]["interest"] if payoff_q else None
+    payoff_today = payoff_q["total"] if payoff_q else None
+    days_to_maturity = (loan.maturity_date - today).days if loan.maturity_date else None
     ctx = dict(loan=loan, tab=tab, today=today, ad=ad, due=due, dq=servicing.days_delinquent(loan, today),
                per_diem=servicing.per_diem(loan), ytd=documents.ytd(db, loan.id, today.year), accrued=accrued,
-               billed=billed)
+               payoff_today=payoff_today, days_to_maturity=days_to_maturity, billed=billed)
+    if tab == "overview":
+        if loan.commitment and not loan.frozen:
+            drawn_tot = draws.total_drawn(db, loan)
+            ctx["ov_drawn"] = drawn_tot
+            ctx["ov_holdback"] = draws.holdback(db, loan)
+            ctx["ov_drawn_pct"] = min(100.0, round(float(drawn_tot / loan.commitment * 100), 1)) if loan.commitment > 0 else 0.0
+        parts = [p for p in loan.participations if (p.pct is not None and p.pct > 0) or (p.balance and p.balance > 0)]
+        if parts and loan.principal_balance > 0:
+            inv_funded = sum((p.balance if p.pct is None else (p.pct * loan.principal_balance) for p in parts), ZERO)
+            ctx["ov_investor_funded"] = inv_funded
+            ctx["ov_investor_count"] = len(parts)
+            ctx["ov_investor_pct"] = min(100.0, round(float(inv_funded / loan.principal_balance * 100), 1))
     if tab == "ledger":
         ctx["txns"] = (db.query(Transaction).filter(Transaction.loan_id == loan.id)
                        .order_by(Transaction.effective_date.desc(), Transaction.id.desc()).all())

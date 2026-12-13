@@ -27,6 +27,10 @@
   }
   window.LoanServ = window.LoanServ || {};
   window.LoanServ.labelFields = labelFields;
+  window.LoanServ.csrfToken = function () {
+    var m = document.querySelector('meta[name="csrf-token"]');
+    return m ? (m.getAttribute("content") || "") : "";
+  };
   // A form sent back with problems: refill what was typed and show each message under its field.
   function applyFormState() {
     var tag = document.getElementById("form-state");
@@ -105,13 +109,184 @@
       form.submit();
     });
   }, true);
-  // "/" jumps to search (unless you're typing somewhere).
+  // "/" and Cmd/Ctrl+K open the instant Command Palette (with graceful fallback to /search).
+  var cmdDlg = null, cmdTimer = null, cmdIdx = -1;
+  var IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+  var CMD_KEY = IS_MAC ? "⌘K" : "Ctrl K";
+  var ALL_ACTIONS = [
+    { label: "Board a new loan", sub: "Loans", url: "/loans/new", roles: ["admin", "staff"] },
+    { label: "Build an ACH file", sub: "Money movement", url: "/ach" },
+    { label: "Investor distributions", sub: "Investors", url: "/ach/distributions" },
+    { label: "Reports and tax forms", sub: "Insights", url: "/reports" },
+    { label: "Open requests", sub: "Requests", url: "/requests" },
+    { label: "Company settings", sub: "Administration", url: "/settings", roles: ["admin"] }
+  ];
+  // Only offer what this person is allowed to do.
+  function quickActions() {
+    var f = document.querySelector(".navsearch");
+    var role = f ? f.getAttribute("data-role") || "" : "";
+    return ALL_ACTIONS.filter(function (a) { return !a.roles || a.roles.indexOf(role) >= 0; });
+  }
+  document.querySelectorAll("kbd.cmdkey").forEach(function (k) { k.textContent = CMD_KEY; });
+  function escHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+  }
+  function cmdItems() { return cmdDlg ? Array.prototype.slice.call(cmdDlg.querySelectorAll(".cmditem")) : []; }
+  function cmdHighlight(idx) {
+    var items = cmdItems();
+    if (!items.length) { cmdIdx = -1; return; }
+    cmdIdx = (idx + items.length) % items.length;
+    items.forEach(function (el, i) { el.classList.toggle("sel", i === cmdIdx); });
+    items[cmdIdx].scrollIntoView({ block: "nearest" });
+  }
+  function renderCmdResults(q, data) {
+    var body = cmdDlg.querySelector(".cmdbody");
+    if (!q) {
+      body.innerHTML = '<div class="cmdgrp">Quick actions</div>' + quickActions().map(function (a) {
+        return '<a class="cmditem" href="' + a.url + '"><span>' + escHtml(a.label) + '</span><span class="cm-sub">' + escHtml(a.sub) + '</span></a>';
+      }).join("");
+      cmdHighlight(0);
+      return;
+    }
+    var html = "";
+    if (data.loans && data.loans.length) {
+      html += '<div class="cmdgrp">Loans</div>' + data.loans.map(function (l) {
+        return '<a class="cmditem" href="' + escHtml(l.url) + '"><span><b>' + escHtml(l.loan_number) + '</b> · ' + escHtml(l.borrower) + '</span><span class="cm-sub">' + escHtml(l.balance) + '</span></a>';
+      }).join("");
+    }
+    if (data.borrowers && data.borrowers.length) {
+      html += '<div class="cmdgrp">Borrowers</div>' + data.borrowers.map(function (b) {
+        return '<a class="cmditem" href="' + escHtml(b.url) + '"><span>' + escHtml(b.name) + '</span><span class="cm-sub">' + escHtml(b.email || "Borrower") + '</span></a>';
+      }).join("");
+    }
+    if (data.investors && data.investors.length) {
+      html += '<div class="cmdgrp">Investors</div>' + data.investors.map(function (i) {
+        return '<a class="cmditem" href="' + escHtml(i.url) + '"><span>' + escHtml(i.name) + '</span><span class="cm-sub">' + escHtml(i.email || "Investor") + '</span></a>';
+      }).join("");
+    }
+    if (!html) {
+      html = '<div class="cmdempty">Nothing matches “' + escHtml(q) + '”. Press Enter to search everything.</div>';
+    }
+    html += '<a class="cmditem" href="/search?q=' + encodeURIComponent(q) + '"><span>All results for “' + escHtml(q) + '”</span><span class="cm-sub">Enter</span></a>';
+    body.innerHTML = html;
+    cmdHighlight(0);
+  }
+  function openCmdPalette(initial) {
+    if (!document.querySelector(".navsearch")) return;
+    if (!cmdDlg) {
+      cmdDlg = document.createElement("dialog");
+      cmdDlg.className = "cmdmodal";
+      cmdDlg.setAttribute("aria-label", "Quick search");
+      cmdDlg.innerHTML =
+        '<div class="cmdhead"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
+        '<input type="search" placeholder="Search loans, borrowers, investors, or jump…" autocomplete="off" aria-label="Quick search">' +
+        '<kbd>Esc</kbd></div><div class="cmdbody"></div>' +
+        '<div class="cmdfoot"><span>↑↓ to move · Enter to open</span><span>' + CMD_KEY + ' or / from anywhere</span></div>';
+      document.body.appendChild(cmdDlg);
+      var inp = cmdDlg.querySelector("input");
+      cmdDlg.addEventListener("click", function (ev) { if (ev.target === cmdDlg) cmdDlg.close(); });
+      inp.addEventListener("input", function () {
+        var q = inp.value.trim();
+        clearTimeout(cmdTimer);
+        if (!q) { renderCmdResults("", {}); return; }
+        cmdTimer = setTimeout(function () {
+          fetch("/search?format=json&q=" + encodeURIComponent(q), { credentials: "same-origin" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { if (d && inp.value.trim() === q) renderCmdResults(q, d); })
+            .catch(function () {});
+        }, 120);
+      });
+      inp.addEventListener("keydown", function (ev) {
+        if (ev.key === "ArrowDown") { ev.preventDefault(); cmdHighlight(cmdIdx + 1); }
+        else if (ev.key === "ArrowUp") { ev.preventDefault(); cmdHighlight(cmdIdx - 1); }
+        else if (ev.key === "Enter") {
+          var items = cmdItems();
+          if (items.length && cmdIdx >= 0 && items[cmdIdx]) { ev.preventDefault(); location.href = items[cmdIdx].getAttribute("href"); }
+          else if (inp.value.trim()) { ev.preventDefault(); location.href = "/search?q=" + encodeURIComponent(inp.value.trim()); }
+        }
+      });
+    }
+    var input = cmdDlg.querySelector("input");
+    input.value = initial || "";
+    renderCmdResults("", {});
+    if (!cmdDlg.open) cmdDlg.showModal();
+    input.focus();
+    if (initial) input.dispatchEvent(new Event("input"));
+  }
   document.addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (document.querySelector(".navsearch")) { e.preventDefault(); openCmdPalette(""); }
+      return;
+    }
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
     var t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    var box = document.querySelector(".navsearch input");
-    if (box && box.offsetParent !== null) { e.preventDefault(); box.focus(); box.select(); }
-    else if (box) { e.preventDefault(); location.href = "/search"; }
+    if (document.querySelector(".navsearch")) { e.preventDefault(); openCmdPalette(""); }
+  });
+  document.addEventListener("click", function (e) {
+    // Click on sidebar search input opens the instant command palette (desktop).
+    var navInp = e.target.closest && e.target.closest(".navsearch input");
+    if (navInp && window.innerWidth > 820 && !document.body.classList.contains("navopen")) {
+      e.preventDefault();
+      openCmdPalette(navInp.value || "");
+      return;
+    }
+    // Quick-fill payment chips on Loan Overview.
+    var chip = e.target.closest && e.target.closest("[data-fill-amount]");
+    if (chip) {
+      var form = chip.closest("form");
+      var amt = form && form.querySelector('input[name="amount"]');
+      if (amt) {
+        amt.value = chip.getAttribute("data-fill-amount") || "";
+        amt.focus();
+        var payoffBox = form.querySelector('input[name="is_payoff"]');
+        if (payoffBox) payoffBox.checked = chip.getAttribute("data-fill-payoff") === "1";
+        chip.parentElement.querySelectorAll("[data-fill-amount]").forEach(function (c) { c.classList.toggle("active", c === chip); });
+      }
+      return;
+    }
+    // Dashboard interactive aging bucket filter.
+    var bbtn = e.target.closest && e.target.closest("[data-aging-bucket]");
+    if (bbtn) {
+      var bucket = bbtn.getAttribute("data-aging-bucket");
+      var active = bbtn.classList.contains("active");
+      document.querySelectorAll("[data-aging-bucket]").forEach(function (b) { b.classList.remove("active"); });
+      var target = active ? "" : bucket;
+      if (target) bbtn.classList.add("active");
+      var rows = document.querySelectorAll("[data-dq-row]");
+      var badge = document.getElementById("dq-filter-badge");
+      if (target === "Current") {
+        location.href = "/loans?status=active";
+        return;
+      }
+      var shown = 0;
+      rows.forEach(function (tr) {
+        var match = !target || tr.getAttribute("data-dq-row") === target;
+        tr.hidden = !match;
+        if (match) shown++;
+      });
+      var emptyRow = document.getElementById("dq-filter-empty");
+      if (emptyRow) emptyRow.hidden = shown > 0 || !rows.length;
+      if (badge) {
+        badge.textContent = target ? ("Filtered: " + target + " days") : "";
+        badge.hidden = !target;
+      }
+      return;
+    }
+    // Borrower/Investor portal CTA buttons that open & scroll to a <details> section.
+    var openTarget = e.target.closest && e.target.closest("[data-open-details]");
+    if (openTarget) {
+      var el = document.getElementById(openTarget.getAttribute("data-open-details"));
+      if (el) {
+        e.preventDefault();
+        if (el.tagName === "DETAILS") el.open = true;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        var firstInp = el.querySelector("input:not([type=hidden]), select");
+        if (firstInp) setTimeout(function () { firstInp.focus({ preventScroll: true }); }, 250);
+      }
+      return;
+    }
   });
   // Light, dark, or match the device. Kept per browser.
   var media = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;

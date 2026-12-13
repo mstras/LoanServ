@@ -145,6 +145,9 @@ async def save_member(request: Request, user=Depends(admin_only)):
             sdb.flush()
         elif f.get("password") and not u.is_superadmin and len(u.memberships) == 1 and u.memberships[0].company_id == comp.id:
             u.password_hash = hash_password(f["password"])  # only for users who belong solely to this company
+            if u.id == user.id:
+                from ..deps import pw_version
+                request.session["pwv"] = pw_version(u.password_hash)
         if u.id == user.id:
             role = "admin"
         m = sdb.query(Membership).filter_by(user_id=u.id, company_id=comp.id).first()

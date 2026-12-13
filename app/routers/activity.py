@@ -14,6 +14,7 @@ from ..deps import admin_only, redirect, render
 from ..models import ActivityChange, ActivityEvent, Loan
 from ..services import ledger, listing
 from ..templating import local_zone, to_local
+from .reports import _csv_cell
 
 router = APIRouter(prefix="/activity")
 KINDS = {"staff": "Staff", "borrower": "Borrower", "investor": "Investor", "visitor": "Visitor",
@@ -249,8 +250,9 @@ def export(request: Request, who: str = "", kind: str = "", what: str = "", loan
                         KINDS.get(e.actor_kind, e.actor_kind), e.ip, e.device, e.request, e.summary]
                 lines = [(c, r) for c in chs.get(e.id, []) for r in (change_rows(c) or [None])]
                 for c, r in lines or [(None, None)]:
-                    w.writerow(base + ([c.label, OPS.get(c.op, c.op)] if c else ["", ""])
-                               + ([r["field"], r["before"], r["after"]] if r else ["", "", ""]) + [e.hash])
+                    row = (base + ([c.label, OPS.get(c.op, c.op)] if c else ["", ""])
+                           + ([r["field"], r["before"], r["after"]] if r else ["", "", ""]) + [e.hash])
+                    w.writerow([_csv_cell(v) for v in row])
                 buf.seek(0)
                 yield buf.read()
                 buf.seek(0)

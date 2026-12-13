@@ -337,7 +337,7 @@ SYSTEM: dict[str, dict] = {
     "portal_login_code": dict(
         name="Borrower sign-in code", audience="borrower", setting="portal_2fa",
         when="At sign-in to the borrower portal when two-step verification is on.",
-        subject="Your {{ company_name }} sign-in code: {{ code }}",
+        subject="Your {{ company_name }} sign-in code",
         body="Hello {{ first_name }},\n\nYour {{ company_name }} borrower portal sign-in code is:\n\n    {{ code }}\n\n"
              "It expires in {{ expires_minutes }} minutes. If you didn't just try to sign in, change your password and "
              "call us at {{ company_phone }}.\n\n{{ company_name }}\n",
@@ -380,7 +380,7 @@ SYSTEM: dict[str, dict] = {
     "investor_login_code": dict(
         name="Investor sign-in code", audience="investor", setting="investor_2fa",
         when="At sign-in to the investor portal when two-step verification is on.",
-        subject="Your {{ company_name }} sign-in code: {{ code }}",
+        subject="Your {{ company_name }} sign-in code",
         body="Hello {{ first_name }},\n\nYour {{ company_name }} investor portal sign-in code is:\n\n    {{ code }}\n\n"
              "It expires in {{ expires_minutes }} minutes. If you didn't just try to sign in, change your password and "
              "call us at {{ company_phone }}.\n\n{{ company_name }}\n",

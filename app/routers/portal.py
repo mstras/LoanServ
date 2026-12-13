@@ -150,8 +150,9 @@ def notice_attachment(rid: int, db=Depends(get_db), b=Depends(portal_borrower)):
     r = db.get(NotificationRecipient, rid)
     if not r or r.borrower_id != b.id or not r.notification.show_in_portal or not r.notification.attachment_path:
         raise HTTPException(404)
-    p = Path(r.notification.attachment_path)
-    if not p.exists():
+    p = Path(r.notification.attachment_path).resolve()
+    allowed = (config.company_storage() / "notifications").resolve()
+    if not p.is_file() or allowed not in p.parents:
         raise HTTPException(404)
     return Response(p.read_bytes(), media_type="application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{p.name.split("_", 1)[-1]}"'})

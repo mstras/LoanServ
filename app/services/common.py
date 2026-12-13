@@ -111,8 +111,9 @@ def send_email(db, to: str, subject: str, body: str, kind: str, loan_id=None, at
                html: str | None = None) -> tuple[bool, str]:
     if not to:
         return False, "no recipient email"
+    logged_subject = "(sign-in code)" if (kind or "").endswith("_login_code") else subject
     if not smtp_configured():
-        db.add(EmailLog(to=to, subject=subject, kind=kind, loan_id=loan_id, status="skipped",
+        db.add(EmailLog(to=to, subject=logged_subject, kind=kind, loan_id=loan_id, status="skipped",
                         error="SMTP not configured"))
         return False, "SMTP not configured"
     msg = EmailMessage()
@@ -133,9 +134,9 @@ def send_email(db, to: str, subject: str, body: str, kind: str, loan_id=None, at
             if config.SMTP_USER:
                 s.login(config.SMTP_USER, config.SMTP_PASSWORD)
             s.send_message(msg)
-        db.add(EmailLog(to=to, subject=subject, kind=kind, loan_id=loan_id, status="sent"))
+        db.add(EmailLog(to=to, subject=logged_subject, kind=kind, loan_id=loan_id, status="sent"))
         return True, ""
     except Exception as e:  # noqa: BLE001
         log.exception("email failed")
-        db.add(EmailLog(to=to, subject=subject, kind=kind, loan_id=loan_id, status="error", error=str(e)))
+        db.add(EmailLog(to=to, subject=logged_subject, kind=kind, loan_id=loan_id, status="error", error=str(e)))
         return False, str(e)

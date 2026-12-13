@@ -93,7 +93,8 @@ async def preview(request: Request, db=Depends(get_db), user=Depends(current_use
             attachment = str(dest)
         elif f.get("attachment_path"):
             cand = Path(f.get("attachment_path")).resolve()
-            if config.company_storage().resolve() in cand.parents:
+            notif_dir = (config.company_storage() / "notifications").resolve()
+            if cand.is_file() and notif_dir in cand.parents:
                 attachment = str(cand)
     except Exception as e:  # noqa: BLE001
         flash(request, str(e), "err")
@@ -120,8 +121,11 @@ async def send(request: Request, db=Depends(get_db), user=Depends(current_user))
         flash(request, "No recipients selected.", "err")
         return redirect(f"/notifications/new?audience={audience}")
     attachment = f.get("attachment_path") or ""
-    if attachment and config.company_storage().resolve() not in Path(attachment).resolve().parents:
-        attachment = ""
+    if attachment:
+        cand = Path(attachment).resolve()
+        notif_dir = (config.company_storage() / "notifications").resolve()
+        if not cand.is_file() or notif_dir not in cand.parents:
+            attachment = ""
     try:
         n = nt.create(db, kind="mass", audience=audience, subject=f.get("subject") or "", body=f.get("body") or "",
                       recipients=recips, actor=user.email, audience_desc=desc, attachment_path=attachment,

@@ -164,6 +164,14 @@ def _plain(v):
 def _secret(table: str, key: str, obj) -> bool:
     if _SECRET_COL.search(key):
         return True
+    if table == "ach_batches" and key == "content":
+        return True
+    if table == "email_log" and key == "subject" and (getattr(obj, "kind", "") or "").endswith("_login_code"):
+        return True
+    if table == "notification_recipients" and key == "body":
+        body = getattr(obj, "body", "") or ""
+        if "/invite/" in body:
+            return True
     return table == "settings" and key == "value" and bool(_SECRET_SETTING.search(getattr(obj, "key", "") or ""))
 
 

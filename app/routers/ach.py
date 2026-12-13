@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from ..db import get_db, money
-from ..deps import current_user, fdate, fdec, flash, redirect, render
+from ..deps import Forbidden, current_user, fdate, fdec, flash, redirect, render
 from ..models import AchBatch, AchEntry
 from ..services import ach
 from ..services.common import audit
@@ -59,6 +59,8 @@ def batch_detail(request: Request, bid: int, db=Depends(get_db), user=Depends(cu
 
 @router.get("/batches/{bid}/download")
 def batch_download(bid: int, db=Depends(get_db), user=Depends(current_user)):
+    if user.role == "readonly":
+        raise Forbidden()
     b = db.get(AchBatch, bid)
     if not b:
         raise HTTPException(404)

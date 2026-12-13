@@ -8,6 +8,7 @@ delivered by email in the background, and shown in the borrower / investor porta
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections import defaultdict
 from datetime import date, timedelta
@@ -163,10 +164,12 @@ def create(db, *, kind: str, audience: str, subject: str, body: str, recipients:
 def deliver(db, n: Notification) -> dict:
     """Email every queued recipient. Safe to call again: only queued/failed ones are retried."""
     attach = []
-    if n.attachment_path and Path(n.attachment_path).exists():
-        p = Path(n.attachment_path)
-        attach = [(p.name.split("_", 1)[-1], p.read_bytes(),
-                   "application/pdf" if p.suffix.lower() == ".pdf" else "application/octet-stream")]
+    if n.attachment_path:
+        p = Path(n.attachment_path).resolve()
+        allowed_dir = (config.company_storage() / "notifications").resolve()
+        if p.is_file() and allowed_dir in p.parents:
+            attach = [(p.name.split("_", 1)[-1], p.read_bytes(),
+                       "application/pdf" if p.suffix.lower() == ".pdf" else "application/octet-stream")]
     sent = failed = 0
     for r in n.recipients:
         if r.status not in ("queued", "failed"):
@@ -174,6 +177,8 @@ def deliver(db, n: Notification) -> dict:
         ok, err = send_email(db, r.email, r.subject, r.body, f"notice_{n.kind}", attachments=attach)
         if ok:
             r.status, r.sent_at, r.error = "sent", now(), ""
+            if n.kind == "invite" and r.body:
+                r.body = re.sub(r"(/invite/)[A-Za-z0-9_\-]+", r"\1(redacted)", r.body)
             sent += 1
         else:
             r.status, r.error = "failed", err

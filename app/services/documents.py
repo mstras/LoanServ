@@ -60,7 +60,7 @@ def statement_context(db, loan: Loan, statement_date: date) -> dict:
 def generate_statement(db, loan: Loan, statement_date: date) -> Statement:
     ctx = statement_context(db, loan, statement_date)
     pdf = render_pdf("pdf/statement.html", **ctx)
-    safe_num = re.sub(r"[^A-Za-z0-9._-]", "_", loan.loan_number) or str(loan.id)
+    safe_num = re.sub(r"[^A-Za-z0-9._-]", "_", loan.loan_number).strip(".") or str(loan.id)
     path = _storage("statements", safe_num, f"{safe_num}_{statement_date:%Y-%m-%d}.pdf")
     path.write_bytes(pdf)
     st = (db.query(Statement).filter(Statement.loan_id == loan.id, Statement.statement_date == statement_date).first())

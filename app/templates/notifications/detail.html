@@ -9,5 +9,5 @@
 {% for r in n.recipients %}<tr><td>{% if r.investor_id %}<a href="/investors/{{ r.investor_id }}">{{ r.name }}</a>{% elif r.borrower_id %}<a href="/borrowers/{{ r.borrower_id }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td><td>{{ r.email or '—' }}</td>
 {% if n.kind == 'deposit' %}<td class="n">{{ r.amount|usd }}</td>{% endif %}
 <td>{% if r.status == 'sent' %}<span class="badge ok">Sent {{ r.sent_at|d('%m/%d %H:%M') }}</span>{% elif r.status == 'failed' %}<span class="badge err" title="{{ r.error }}">Failed</span><div class="small muted">{{ r.error[:80] }}</div>{% elif r.status == 'no_email' %}<span class="badge">Portal only</span>{% else %}<span class="badge warn">Queued</span>{% endif %}</td>
-<td><details><summary class="small" style="cursor:pointer">{{ r.subject }}</summary><div class="small" style="white-space:pre-wrap;margin-top:6px;max-width:560px">{{ r.body }}</div></details></td></tr>{% endfor %}</table></div>
+<td>{% if n.kind == 'invite' and user.role == 'readonly' %}<span class="small muted">(invite link hidden)</span>{% else %}<details><summary class="small" style="cursor:pointer">{{ r.subject }}</summary><div class="small" style="white-space:pre-wrap;margin-top:6px;max-width:560px">{{ r.body }}</div></details>{% endif %}</td></tr>{% endfor %}</table></div>
 {% endblock %}

@@ -103,3 +103,75 @@ def test_c2_pdf_html_escaping_url_fetcher_and_svg_validation(sec_env, tmp_path):
         branding.save(sec_env["slug"], "logo", b'<svg><foreignObject><body/></foreignObject></svg>')
     with pytest.raises(ValueError):
         branding.save(sec_env["slug"], "logo", b'<svg><style>@import url("http://evil/x.css");</style></svg>')
+
+
+def test_c7_secrets_not_leaked_to_readonly_or_ledger(sec_env):
+    from app.models import AchBatch, ActivityChange, EmailLog
+    from app.services.common import send_email
+
+    db = company_session(sec_env["key"], sec_env["slug"])
+    b = Borrower(name="Secret Borr", email=f"secb-{sec_env['tag']}@example.com")
+    db.add(b)
+    db.flush()
+    # 2FA code subject is redacted in EmailLog and ActivityChange
+    send_email(db, b.email, "Your Co sign-in code: 987654", "Code 987654", "portal_login_code")
+    batch = AchBatch(kind="debit", effective_date=date(2026, 3, 1), content="101 SECRETACCT123456789",
+                     entry_count=1, total=100, created_by="admin", file_name="test.txt")
+    db.add(batch)
+    db.commit()
+    bid, batch_id = b.id, batch.id
+    logs = db.query(EmailLog).filter(EmailLog.kind == "portal_login_code").all()
+    assert logs and all("987654" not in l.subject for l in logs)
+    changes = db.query(ActivityChange).all()
+    blob = " ".join(c.fields for c in changes)
+    assert "SECRETACCT123456789" not in blob and "987654" not in blob
+    db.close()
+
+    # Readonly cannot download raw NACHA batch or see raw NACHA content
+    with TestClient(app) as ro:
+        ro.post("/login", data={"email": sec_env["ro_email"], "password": "ro-pass-1234"})
+        assert ro.get(f"/ach/batches/{batch_id}/download").status_code == 403
+        page = ro.get(f"/ach/batches/{batch_id}").text
+        assert "SECRETACCT123456789" not in page
+
+    # Invite fallback renders directly without storing live token in session cookie
+    r = sec_env["admin"].post(f"/borrowers/{bid}/portal", data={"action": "invite"}, follow_redirects=False)
+    assert r.status_code == 200 and "/portal/invite/" in r.text
+
+
+def test_h2_notification_attachment_and_portal_storage_boundaries(sec_env):
+    from app.models import InvestorStatement, Notification
+
+    db = company_session(sec_env["key"], sec_env["slug"])
+    b = Borrower(name="Boundary Borr", email=f"hb-{sec_env['tag']}@example.com")
+    inv = Investor(name="Boundary Inv", email=f"hi-{sec_env['tag']}@example.com",
+                   portal_password_hash=hash_password("inv-good-pass1"))
+    db.add_all([b, inv])
+    db.flush()
+    st = InvestorStatement(investor_id=inv.id, period_start=date(2026, 1, 1), period_end=date(2026, 1, 31),
+                           pdf_path="")
+    db.add(st)
+    db.commit()
+    bid, st_id, iemail = b.id, st.id, inv.email
+    db.close()
+
+    # Create a private file outside notifications/ (inside documents/)
+    priv = config.STORAGE_DIR / sec_env["slug"] / "documents" / "1" / "private.pdf"
+    priv.parent.mkdir(parents=True, exist_ok=True)
+    priv.write_bytes(b"%PDF-1.4 secret")
+
+    sec_env["admin"].post(
+        "/notifications/send",
+        data={"audience": "borrower", "mode": "all", f"r_{bid}": "1", "subject": "Hi", "body": "Body",
+              "attachment_path": str(priv)},
+    )
+    db = company_session(sec_env["key"], sec_env["slug"])
+    n = db.query(Notification).order_by(Notification.id.desc()).first()
+    assert n is not None and n.attachment_path == ""
+    db.close()
+
+    # Empty pdf_path on InvestorStatement returns 404 (not 500 IsADirectoryError)
+    with TestClient(app) as ip:
+        ip.get(f"/investor/login?c={sec_env['slug']}")
+        ip.post("/investor/login", data={"email": iemail, "password": "inv-good-pass1"})
+        assert ip.get(f"/investor/statements/{st_id}.pdf").status_code == 404

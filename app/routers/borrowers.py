@@ -111,9 +111,15 @@ async def portal_access(request: Request, bid: int, db=Depends(get_db), user=Dep
                                      {**party_ctx(b), "reset_link": link, "expires_minutes": pa.RESET_HOURS * 60,
                                       "account_count": 1})
         what = "Invite" if action == "invite" else "Password reset link"
-        flash(request, f"{what} emailed to {b.email}" if ok else
-              f"Email not sent ({err}). Give them this link yourself — it works once and expires "
-              f"{'in 7 days' if action == 'invite' else 'in 1 hour'}: {link}", "ok" if ok else "warn")
+        audit(db, user.email, f"borrower.portal_{action}", "borrower", bid)
+        db.commit()
+        back = f.get("next") or ""
+        back_url = back if back.startswith("/loans/") else f"/borrowers/{bid}"
+        if not ok:
+            return render(request, "portal_link.html", title=f"{what} — {b.name}", person_name=b.name, email=b.email,
+                          err=err, link=link, expires="in 7 days" if action == "invite" else "in 1 hour", back=back_url)
+        flash(request, f"{what} emailed to {b.email}")
+        return redirect(back_url)
     elif action == "disable":
         b.portal_password_hash = b.portal_invite_token = ""
         b.portal_token_expires = None

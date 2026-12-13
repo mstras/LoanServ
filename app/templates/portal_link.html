@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}{{ title }}{% endblock %}{% block content %}
+<div class="head"><div><h1>{{ title }}</h1><div class="sub">{{ person_name }}{% if email %} · {{ email }}{% endif %}</div></div>
+<div class="actions"><a class="btn secondary" href="{{ back }}">Back</a></div></div>
+<div class="flash warn">Email not sent ({{ err }}). Give them this link yourself — it works once and expires {{ expires }}:</div>
+<div class="card"><code style="word-break:break-all;font-size:13.5px">{{ link }}</code></div>
+{% endblock %}

@@ -6,26 +6,31 @@ Self-hosted loan servicing for private lenders: payments, monthly daily-balance 
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
+*Dashboard: portfolio totals, an aging bar you can filter by, what needs attention, and six months of collections.*
+
 ## Screenshots
 
 | | |
 |---|---|
-| **Loan overview** — post payments, what's due, loan summary<br>![Loan overview](docs/screenshots/loan-overview.png) | **Monthly daily-balance billing** — bills issued on the average daily balance<br>![Billing](docs/screenshots/billing.png) |
-| **Draws** — construction budget, holdback, draw requests<br>![Draws](docs/screenshots/draws.png) | **Loan investors** — dollar funding, per-investor rates and spread, lock-ups, transfers<br>![Investors](docs/screenshots/investors.png) |
+| **Loan overview** — post payments with quick-fill amounts, what's due, construction progress, investor coverage<br>![Loan overview](docs/screenshots/loan-overview.png) | **Payment review** — how a payment will be applied, and warnings, before anything is posted<br>![Payment review](docs/screenshots/payment-review.png) |
+| **Quick search** — Ctrl K (⌘K on a Mac) finds loans, borrowers and investors from anywhere<br>![Quick search](docs/screenshots/quick-search.png) | **Activity ledger** — every change, who made it and when, field by field, with a tamper check<br>![Activity](docs/screenshots/activity.png) |
+| **Monthly daily-balance billing** — bills issued on the average daily balance<br>![Billing](docs/screenshots/billing.png) | **Dark mode** — light, dark, or match your device<br>![Dark mode](docs/screenshots/dark-mode.png) |
+| **Draws** — construction budget, holdback, draw requests<br>![Draws](docs/screenshots/draws.png) | **Loan investors** — dollar funding, per-investor rates and spread, lock-ups, transfers, ending a participation<br>![Investors](docs/screenshots/investors.png) |
 | **Investor distributions** — due now vs. not yet due on each investor's schedule<br>![Distributions](docs/screenshots/distributions.png) | **NACHA file** — investor credit file with deposit notices<br>![ACH file](docs/screenshots/ach-file.png) |
 | **Requests** — payoff statements and returns of funds asked for in the portals<br>![Requests](docs/screenshots/requests.png) | **Payoff request** — quote for the requested date, send the letter to the borrower and closing agent<br>![Payoff request](docs/screenshots/payoff-request.png) |
 | **Notifications** — mass notices and deposit notices, with delivery history<br>![Notifications](docs/screenshots/notifications.png) | **Deposit notices** — per-investor amounts and delivery status<br>![Deposit notices](docs/screenshots/deposit-notices.png) |
 | **Compose** — pick an audience, start from a template, preview before sending<br>![Compose](docs/screenshots/compose.png) | **Email templates** — edit every automatic email, plus custom templates<br>![Email templates](docs/screenshots/email-templates.png) |
 | **Template editor** — merge fields and a live preview on sample data<br>![Template editor](docs/screenshots/template-editor.png) | **Trust account** — automatic custodial ledger and reconciliation<br>![Trust account](docs/screenshots/trust.png) |
 | **Billing statement PDF** — emailed to borrowers, with remittance coupon<br>![Statement](docs/screenshots/statement.png) | **Payoff letter PDF**<br>![Payoff letter](docs/screenshots/payoff-letter.png) |
-| **Borrower portal** — balance, notices, history, statements, ACH payments<br>![Portal](docs/screenshots/portal.png) | **Borrower portal: requests & bank accounts** — payoff requests, saved accounts, autopay<br>![Portal requests](docs/screenshots/portal-requests.png) |
-| **Investor portal** — positions, notices, distributions, statements, 1099s<br>![Investor portal](docs/screenshots/investor-portal.png) | **Investor portal: return of funds & deposit account**<br>![Investor portal funds](docs/screenshots/investor-portal-funds.png) |
+| **Borrower portal** — amount due up front, pay, autopay, payoff requests, history and statements<br>![Portal](docs/screenshots/portal.png) | **Borrower portal: requests & bank accounts** — payoff requests, saved accounts, autopay<br>![Portal requests](docs/screenshots/portal-requests.png) |
+| **Investor portal** — capital allocation, blended yield, lock-ups, distributions, statements, 1099s<br>![Investor portal](docs/screenshots/investor-portal.png) | **Investor portal: return of funds & deposit account**<br>![Investor portal funds](docs/screenshots/investor-portal-funds.png) |
 | **Investor statements** — batch run, saved and emailed PDFs<br>![Investor statements](docs/screenshots/investor-statements.png) | **Investor statement PDF** — opening/closing position, earnings, payouts, activity<br>![Investor statement](docs/screenshots/investor-statement.png) |
 | **Loan list**<br>![Loans](docs/screenshots/loans.png) | **Settings** — logo, company details, automation<br>![Settings](docs/screenshots/settings.png) |
 | **Import from The Mortgage Office** (Settings tab)<br>![TMO import](docs/screenshots/import.png) | **Companies** — separate company files, switch from the sidebar<br>![Companies](docs/screenshots/companies.png) |
 | **Users & access** — one sign-in, a role per company<br>![Users](docs/screenshots/users.png) | **Borrowers** — portal status, bulk invites, names to review<br>![Borrowers](docs/screenshots/borrowers.png) |
 | **Borrower record** — individual or business, contact person, state dropdowns, portal access<br>![Borrower](docs/screenshots/borrower-form.png) | **Portal sign-in** — forgot password, optional emailed sign-in codes<br>![Portal sign-in](docs/screenshots/portal-signin.png) |
 | **Backups** — back up now, schedule, download, upload and restore<br>![Backups](docs/screenshots/backups.png) | **Loan documents** — upload several at once, sorted by type, shared to portals<br>![Loan documents](docs/screenshots/loan-documents.png) |
+| **On a phone** — lists become cards; a slim header with search and a full-screen menu<br><img src="docs/screenshots/phone-loans.png" width="300" alt="Loans on a phone"> | **A loan on a phone** — everything stacks into one column; works as an installed app<br><img src="docs/screenshots/phone-loan.png" width="300" alt="A loan on a phone"> |
 
 All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/demo python scripts/seed_demo.py ["Company name"]`, then sign in as `demo@example.com` / `demo` (borrower portal `ap@maple.example` / `demo`, investor portal `coastal@example.com` / `demo`). `scripts/screenshots.py` regenerates these images from a running demo.
 

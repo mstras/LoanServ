@@ -108,10 +108,11 @@ def main(name="Harborline Capital LLC"):
         if not adb:
             db.add(EscrowItem(loan_id=loan.id, kind="Property tax", payee="Springfield Tax Collector",
                               amount=D("3150"), frequency="quarterly", next_due=TODAY + timedelta(days=21)))
-        share = D(prin) / len(mix) if mix else 0
-        for name in mix:
+        share = (D(prin) / len(mix)).quantize(D("0.01"), rounding="ROUND_DOWN") if mix else 0
+        for k, name in enumerate(mix):
             inv, irate = investors[name]
-            draws.add_funding(db, loan, inv.id, share, funded, "seed", memo="Initial funding", lender_rate=irate)
+            amt = D(prin) - share * (len(mix) - 1) if k == len(mix) - 1 else share  # pennies to the last one
+            draws.add_funding(db, loan, inv.id, amt, funded, "seed", memo="Initial funding", lender_rate=irate)
         if commit:
             for cat, frac in [("Demolition & site", "0.12"), ("Framing & structure", "0.28"), ("Roofing", "0.14"),
                               ("Mechanical / electrical / plumbing", "0.24"), ("Kitchen & baths", "0.22")]:

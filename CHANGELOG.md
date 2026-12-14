@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.10 — 2026-12-14
 
 **Investors**
 - **End participation**: take an investor out of a loan without transferring their position to another investor. The house takes it over. Use **End** under the investor's name on the loan's Investors tab.

@@ -29,7 +29,7 @@ def sec_env():
     ro_u = User(email=f"v19-ro-{tag}@example.com", password_hash=hash_password("ro-pass-1234"))
     s.add_all([admin, staff_u, ro_u])
     s.commit()
-    aid, sid, rid = admin.id, staff_u.id, ro_u.id
+    sid, rid = staff_u.id, ro_u.id
     s.close()
     with TestClient(app) as c_admin:
         c_admin.post("/login", data={"email": f"v19-admin-{tag}@example.com", "password": "admin-pass-1"})

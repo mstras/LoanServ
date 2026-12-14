@@ -76,8 +76,10 @@ def sync_distributions(db, loan: Loan):
                                          Transaction.historical.is_(False)).all())
     # FundingEvents linked to a transaction (e.g., draws) sort by transaction_id alongside same-day payments;
     # standalone funding events (e.g., initial buy-ins) sort before same-day payments.
+    # An investor leaving the loan ("exit") sorts after that day's payments, so they keep that day's share.
     timeline = [
-        (e.effective_date, 1 if e.transaction_id else 0, e.transaction_id or e.id, 0, e.id, "e", e)
+        (e.effective_date, 2 if e.kind == "exit" else (1 if e.transaction_id else 0),
+         e.transaction_id or e.id, 0, e.id, "e", e)
         for e in events if e.transaction_id not in reversed_ids
     ]
     timeline += [(t.effective_date, 1, t.id, 1, t.id, "t", t) for t in pays]
@@ -100,7 +102,7 @@ def sync_distributions(db, loan: Loan):
         raw_shares: list[tuple[Participation, Decimal]] = []
         for p in parts:
             if p.pct is not None:
-                share = max(p.pct, Decimal(0))
+                share = ZERO if (p.ended_on and t.effective_date >= p.ended_on) else max(p.pct, Decimal(0))
             else:
                 share = (bal[p.id] / before) if before > 0 else ZERO
                 share = min(max(share, Decimal(0)), Decimal(1))
@@ -137,7 +139,10 @@ def sync_distributions(db, loan: Loan):
             if p.pct is None:
                 bal[p.id] -= prin
     for p in parts:
-        p.balance = money(p.pct * loan.principal_balance) if p.pct is not None else bal[p.id]
+        if p.pct is not None:
+            p.balance = ZERO if p.ended_on else money(p.pct * loan.principal_balance)
+        else:
+            p.balance = bal[p.id]
 
     have = defaultdict(lambda: [ZERO, ZERO, ZERO, ZERO])
     for d in existing_rows:

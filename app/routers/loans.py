@@ -209,7 +209,8 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
             ctx["ov_drawn"] = drawn_tot
             ctx["ov_holdback"] = draws.holdback(db, loan)
             ctx["ov_drawn_pct"] = min(100.0, round(float(drawn_tot / loan.commitment * 100), 1)) if loan.commitment > 0 else 0.0
-        parts = [p for p in loan.participations if (p.pct is not None and p.pct > 0) or (p.balance and p.balance > 0)]
+        parts = [p for p in loan.participations
+                 if p.active and ((p.pct is not None and p.pct > 0) or (p.balance and p.balance > 0))]
         if parts and loan.principal_balance > 0:
             inv_funded = sum((p.balance if p.pct is None else (p.pct * loan.principal_balance) for p in parts), ZERO)
             ctx["ov_investor_funded"] = inv_funded
@@ -233,6 +234,15 @@ def loan_detail(request: Request, loan_id: int, tab: str = "overview", db=Depend
     if tab == "investors":
         ctx["investors"] = db.query(Investor).order_by(Investor.name).all()
         ctx["rates"] = {p.id: investor_rate(loan, p) for p in loan.participations}
+        from ..models import Distribution
+        from sqlalchemy import func as _f
+        got = {inv: (pr or ZERO, it or ZERO, n or ZERO) for inv, pr, it, n in db.query(
+            Distribution.investor_id, _f.sum(Distribution.principal), _f.sum(Distribution.interest),
+            _f.sum(Distribution.net)).filter(Distribution.loan_id == loan.id).group_by(Distribution.investor_id)}
+        ctx["received"] = got  # per investor: principal, interest, net received on this loan
+        ctx["active_parts"] = sorted((p for p in loan.participations if p.active), key=lambda p: -p.balance)
+        ctx["ended_parts"] = sorted((p for p in loan.participations if not p.active),
+                                    key=lambda p: p.ended_on, reverse=True)
         ctx["default_lockup"] = get_settings(db).get("default_lockup_months") or "0"
         ctx["events"] = (db.query(FundingEvent).filter(FundingEvent.loan_id == loan.id)
                          .order_by(FundingEvent.effective_date.desc(), FundingEvent.id.desc()).limit(300).all())
@@ -677,13 +687,18 @@ async def add_participation(request: Request, loan_id: int, db=Depends(get_db), 
     try:
         inv_id = fint(f.get("investor_id"))
         rate = fpct(f.get("lender_rate")) if f.get("lender_rate") else None
-        if any(p.investor_id == inv_id for p in loan.participations):
-            raise ValueError("That investor already participates — use funding or transfer instead.")
+        prior = next((p for p in loan.participations if p.investor_id == inv_id), None)
+        if prior is not None and prior.active:
+            raise ValueError("That investor already participates. Use funding or transfer instead.")
+        if prior is not None and (f.get("mode") == "pct" or prior.pct is not None):
+            raise ValueError(f"{prior.investor.name} held a {'percentage' if prior.pct is not None else 'dollar'} "
+                             "share in this loan before. They can come back with dollar funding only "
+                             "if they had a dollar position.")
         if f.get("mode") == "pct":
             pct = fpct(f.get("amount"))
             dollar_pct = (sum((p.balance for p in loan.participations if p.pct is None), Decimal(0))
                           / loan.principal_balance) if loan.principal_balance > 0 else Decimal(0)
-            total = sum((p.pct or 0 for p in loan.participations), Decimal(0)) + pct + dollar_pct
+            total = sum((p.pct or 0 for p in loan.participations if p.active), Decimal(0)) + pct + dollar_pct
             if pct <= 0 or total > Decimal("1.000001"):
                 raise ValueError("Percentage must be > 0 and total participation cannot exceed 100%.")
             db.add(Participation(loan_id=loan.id, investor_id=inv_id, pct=pct, lender_rate=rate))
@@ -692,7 +707,7 @@ async def add_participation(request: Request, loan_id: int, db=Depends(get_db), 
             servicing.rebuild(db, loan)
         else:
             amt = money(fdec(f.get("amount")))
-            pct_used = sum((p.pct for p in loan.participations if p.pct is not None), Decimal(0))
+            pct_used = sum((p.pct for p in loan.participations if p.pct is not None and p.active), Decimal(0))
             max_dollar = money(loan.principal_balance * max(Decimal(0), Decimal(1) - pct_used))
             funded = sum((p.balance for p in loan.participations if p.pct is None), Decimal(0))
             if amt <= 0 or funded + amt > max_dollar:
@@ -763,6 +778,28 @@ async def participation_funding(request: Request, loan_id: int, pid: int, db=Dep
     return redirect(f"/loans/{loan_id}?tab=investors")
 
 
+@router.post("/{loan_id}/participations/{pid}/end")
+async def end_participation(request: Request, loan_id: int, pid: int, db=Depends(get_db),
+                            user=Depends(current_user)):
+    """Take an investor out of the loan without transferring their position to another investor."""
+    from ..services.capital import end_participation as end
+    loan = _loan(db, loan_id)
+    p = db.get(Participation, pid)
+    if not p or p.loan_id != loan.id:
+        raise HTTPException(404)
+    f = await request.form()
+    try:
+        msg = end(db, loan, p, fdate(f.get("effective_date"), date.today()), f.get("pay_by") or "",
+                  user.email, reference=f.get("reference") or "", notify=f.get("notify") == "1",
+                  memo=f.get("memo") or "")
+        db.commit()
+        flash(request, msg)
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        flash(request, f"The participation wasn't ended: {e}", "err")
+    return redirect(f"/loans/{loan_id}?tab=investors")
+
+
 @router.post("/{loan_id}/participations/{pid}/delete")
 def del_participation(request: Request, loan_id: int, pid: int, db=Depends(get_db), user=Depends(current_user)):
     from ..models import Distribution
@@ -772,7 +809,8 @@ def del_participation(request: Request, loan_id: int, pid: int, db=Depends(get_d
             Distribution.loan_id == loan_id, Distribution.investor_id == p.investor_id
         ).first()
         if has_dists:
-            flash(request, "Cannot remove a participation with distribution history — return capital or transfer instead.", "err")
+            flash(request, "This investor has distribution history, so the participation can't be deleted. "
+                           "Use End instead: it takes them out of the loan and keeps their history.", "err")
             return redirect(f"/loans/{loan_id}?tab=investors")
         loan = p.loan
         db.delete(p)

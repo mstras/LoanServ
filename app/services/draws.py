@@ -171,8 +171,10 @@ def add_funding(db, loan: Loan, investor_id: int, amount: Decimal, eff: date, ac
         db.refresh(loan)
     elif p.pct is not None:
         raise DrawError("This investor holds a percentage participation")
+    if amount > 0 and p.ended_on:
+        p.ended_on = None  # back in the loan
     if amount > 0:
-        pct_used = sum((x.pct for x in loan.participations if x.pct is not None), Decimal(0))
+        pct_used = sum((x.pct for x in loan.participations if x.pct is not None and x.active), Decimal(0))
         dollar_used = sum((x.balance for x in loan.participations if x.pct is None), ZERO)
         max_dollar = money(loan.principal_balance * max(Decimal(0), Decimal(1) - pct_used))
         if dollar_used + amount > max_dollar:

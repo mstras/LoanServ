@@ -477,3 +477,8 @@ dialog.cmdmodal::backdrop{background:rgba(10,18,30,.52);backdrop-filter:blur(2px
 @media print{.cmdmodal,.chiprow,.aging-grid .bucket-btn:not(.active){box-shadow:none}.portal-hero{box-shadow:none;background:#fff}}
 .progmeta a{text-decoration:underline;text-underline-offset:2px}
 main code{overflow-wrap:anywhere;word-break:break-all}
+tr.endrow>td{background:var(--panel2);padding:14px 16px}
+.endform{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;max-width:900px}
+.endform>p{flex:1 1 100%;margin:0}.endform .field{margin:0;min-width:180px}
+.endform .actions{margin:0!important}
+.partacts{margin-top:6px;display:flex;gap:6px}.partacts form{margin:0}.partacts .btn.sm{padding:3px 10px;font-size:12px;min-height:0}

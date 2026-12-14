@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**Investors**
+- **End participation**: take an investor out of a loan without transferring their position to another investor. The house takes it over. Use **End** under the investor's name on the loan's Investors tab.
+  - Dollar funding: their remaining balance comes back to the house on the end date, paid by ACH, check or wire, or settled outside LoanServ (no payment recorded). The end date can't be before the loan's last payment, so their balance is final. They keep their share of a payment made that same day.
+  - Fixed percentage: their share stops for payments on or after the end date. If the date is in the past, distributions already made for later payments move to the house.
+  - Their distributions, statements and 1099 figures stay as they were. They're listed under **Past investors** with what they received, their investor page shows the position as ended, and the portal no longer shows it.
+  - A dollar investor can come back later with new funding.
+- Delete is now offered only for investors who haven't received anything from the loan yet.
+
 ## 1.7.9 — 2026-12-13
 
 A security and accuracy release from a full code review. Upgrading is recommended for everyone.

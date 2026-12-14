@@ -146,8 +146,9 @@ def investor_detail(request: Request, iid: int, db=Depends(get_db), user=Depends
     owed = sum((d.net for d in db.query(Distribution).filter(Distribution.investor_id == iid,
                                                              Distribution.paid.is_(False))), ZERO)
     from ..services.investors import investor_rate
-    positions = [(p, investor_rate(p.loan, p)) for p in i.participations if p.balance or p.pct is not None]
-    positions.sort(key=lambda x: (x[0].loan.status != "active", -x[0].balance))
+    positions = [(p, investor_rate(p.loan, p)) for p in i.participations
+                 if p.balance or p.pct is not None or not p.active]
+    positions.sort(key=lambda x: (not x[0].active, x[0].loan.status != "active", -x[0].balance))
     from ..models import InvestorStatement
     from ..services.investor_statements import previous_month
     stmts = (db.query(InvestorStatement).filter(InvestorStatement.investor_id == iid)

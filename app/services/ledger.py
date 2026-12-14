@@ -261,7 +261,7 @@ ACTIONS = {
     "investor.paid_manual": "Distributions marked paid", "investor.save": "Investor saved",
     "investor_statements.run": "Investor statements run", "jobs.daily": "Nightly job ran",
     "loan.board": "Loan boarded", "loan.edit": "Loan terms edited", "participation.add": "Participation added",
-    "participation.delete": "Participation removed", "participation.lockup": "Participation lock-up changed",
+    "participation.delete": "Participation removed", "participation.end": "Participation ended", "participation.lockup": "Participation lock-up changed",
     "participation.transfer": "Participation transferred", "payment.post": "Payment posted",
     "portal.bank_add": "Portal bank account added", "portal.bank_remove": "Portal bank account removed",
     "portal.bulk_invite": "Portal invites sent", "portal.document": "Portal document opened",

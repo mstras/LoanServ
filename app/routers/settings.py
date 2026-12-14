@@ -80,7 +80,6 @@ async def save_settings(request: Request, db=Depends(get_db), user=Depends(admin
 @router.post("/late-share")
 async def late_share(request: Request, db=Depends(get_db), user=Depends(admin_only)):
     """Change the share of late charges passed through to investors, from a date (default today) forward."""
-    from datetime import date
     from decimal import Decimal, InvalidOperation
     from ..deps import fdate
     from ..services.investors import late_share_on, late_share_schedule

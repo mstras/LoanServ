@@ -12,7 +12,6 @@ from app.models import Borrower, Investor, Loan
 from app.security import hash_password
 from app.services import branding, email_templates as et
 from app.services import portal_auth as pa
-from app.services.boarding import board_loan
 from app.system_models import Company, Membership, User
 from app.templating import _pdf_url_fetcher, render_string
 

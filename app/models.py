@@ -366,9 +366,17 @@ class Participation(Base):
     external_id: Mapped[str] = mapped_column(String(64), default="")
     # lock-up: the investor can't request a return of funds in the portal before this date (None = any time)
     locked_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # ended: the investor left the loan on this date without transferring to another investor. A percentage
+    # share stops for payments on or after it; a dollar position was paid back (or settled outside LoanServ).
+    # The row stays so distribution history, statements and 1099s are unchanged.
+    ended_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     loan: Mapped[Loan] = relationship(back_populates="participations")
     investor: Mapped[Investor] = relationship(back_populates="participations")
 
+
+    @property
+    def active(self) -> bool:
+        return self.ended_on is None
 
     def is_locked(self, on: date | None = None) -> bool:
         return bool(self.locked_until and self.locked_until > (on or date.today()))

@@ -104,7 +104,7 @@ def statement_context(db, inv: Investor, start: date, end: date) -> dict:
                      "closing": closing.get(loan_id, ZERO),
                      "pct": (closing.get(loan_id, ZERO) / loan_bal)
                      if loan_bal > 0 else None})
-    pct_parts = [p for p in inv.participations if p.pct is not None and p.loan.status == "active"]
+    pct_parts = [p for p in inv.participations if p.pct is not None and p.active and p.loan.status == "active"]
     return {"s": s, "inv": inv, "start": start, "end": end, "dists": dists, "totals": totals, "rows": rows,
             "opening_total": sum(opening.values(), ZERO), "closing_total": sum(closing.values(), ZERO),
             "funded_total": sum(ev.values(), ZERO), "paid": Decimal(str(paid)), "owed": Decimal(str(owed)),

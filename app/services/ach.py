@@ -2,7 +2,7 @@
 and build credit batches for investor distributions."""
 import string
 from collections import defaultdict
-from datetime import date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func

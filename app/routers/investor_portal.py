@@ -40,7 +40,7 @@ def home(request: Request, db=Depends(get_db), inv=Depends(portal_investor)):
     positions = []
     for p in inv.participations:
         loan = p.loan
-        if loan.status != "active" or (p.pct is None and p.balance <= 0):
+        if loan.status != "active" or not p.active or (p.pct is None and p.balance <= 0):
             continue
         if not loan.frozen:
             servicing.rebuild(db, loan)

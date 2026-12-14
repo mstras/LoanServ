@@ -70,7 +70,7 @@ def investor_ctx(db, inv: Investor, base: dict) -> dict:
     pos = []
     for p in inv.participations:
         loan = p.loan
-        if loan.status != "active":
+        if loan.status != "active" or not p.active:
             continue
         bal = p.balance if p.pct is None else p.pct * loan.principal_balance
         if bal <= 0:

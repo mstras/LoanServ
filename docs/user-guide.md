@@ -42,6 +42,8 @@ The sidebar groups everything by job:
 
 **Switch companies** with the selector at the top of the sidebar. Everything you see and do applies to the company selected there.
 
+**Your account:** select your email address at the bottom of the sidebar to change your password, set up two-factor sign-in and see where you're signed in (see [Staff sign-in](configuration.md#staff-sign-in)).
+
 **Search.** Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac) or <kbd>/</kbd> anywhere to open quick search, with live results for loans, borrowers and investors and shortcuts to common pages. Press <kbd>Enter</kbd> for the full **Search** page. Typing an exact loan number opens that loan.
 
 ![Quick search](screenshots/quick-search.png)

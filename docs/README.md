@@ -11,7 +11,7 @@ You install LoanServ, keep it running, and set up companies, users and integrati
 | Guide | What's in it |
 |---|---|
 | [Installation](installation.md) | Docker Compose with PostgreSQL or SQLite, HTTPS behind a reverse proxy, installing the app on phones and desktops, local development, and a demo environment. |
-| [Configuration](configuration.md) | Every environment variable, a first-run checklist (company details, email, NACHA, payoff statements, portals), and the roles and permissions matrix. |
+| [Configuration](configuration.md) | Every environment variable, a first-run checklist (company details, email, NACHA, payoff statements, portals), staff sign-in and two-factor, and the roles and permissions matrix. |
 | [Operations](operations.md) | Nightly jobs and time zones, backups and restores, upgrades, and troubleshooting. |
 | [Migrating from The Mortgage Office](tmo-migration.md) | Importing a `.TMO` company file, what an archived import looks like, attachments, and names to review. |
 

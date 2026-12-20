@@ -31,9 +31,12 @@ All of these are optional. LoanServ starts with the defaults shown.
 |---|---|---|
 | `SECRET_KEY` | Generated on first start and saved as `DATA_DIR/.secret_key` | Signs sign-in cookies. If `ENCRYPTION_KEY` is unset, it also produces the key that encrypts bank account and tax ID numbers. |
 | `ENCRYPTION_KEY` | Derived from `SECRET_KEY` | Fernet key that encrypts bank account and tax ID numbers at rest. Must be a Fernet key: generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
-| `SECURE_COOKIES` | `false` | Set to `true` when LoanServ is served over HTTPS. The sign-in cookie is then only sent over HTTPS. Staff sessions last 12 hours. |
+| `SECURE_COOKIES` | `false` | Set to `true` when LoanServ is served over HTTPS. The sign-in cookie is then only sent over HTTPS. |
+| `SESSION_IDLE_MINUTES` | `60` | Staff are signed out after this many minutes without activity. |
+| `SESSION_MAX_HOURS` | `12` | Staff sign in again after this many hours, active or not. |
+| `CONFIRM_MINUTES` | `10` | How long a "Confirm it's you" lasts before [sensitive actions](#confirm-its-you) ask for the password again. |
 | `ADMIN_EMAIL` | `admin@example.com` | Email of the first super admin. **Used only on the first start**, when no user exists yet. |
-| `ADMIN_PASSWORD` | `change-me` | Password of the first super admin. **Used only on the first start.** The log prints a security warning if the default is used. Change the password on **Users & access** after signing in. |
+| `ADMIN_PASSWORD` | `change-me` | Password of the first super admin. **Used only on the first start.** The log prints a security warning if the default is used. You choose a new password the first time you sign in. |
 
 > [!CAUTION]
 > **Don't change or lose `SECRET_KEY` or `ENCRYPTION_KEY` once data exists.** If `ENCRYPTION_KEY` is unset, changing `SECRET_KEY` also changes the encryption key, and every stored bank account and tax ID number becomes unreadable. Everyone is also signed out. Keep a copy of both values (or of `/data/.secret_key`) somewhere safe, apart from your backups. See [Protect your keys](operations.md#protect-your-keys).
@@ -68,7 +71,7 @@ Email is sent only when both `SMTP_HOST` and `SMTP_FROM` are set. Until then, me
 
 Do these in order after the first sign-in. Unless noted, each is on the **Settings** page, which applies to the company selected at the top of the sidebar and is available to admins.
 
-1. **Change the admin password.** Open **Users & access** (super admins), select your account and set a new password. Changing a password signs that person out of their other sessions.
+1. **Secure your account.** At the first sign-in you choose a new password (at least 12 characters). Then open **Your account** (your email address at the bottom of the sidebar) and turn on two-factor sign-in. To require it for everyone, see [Staff sign-in](#staff-sign-in).
 
 2. **Rename the first company, or create your companies.** LoanServ starts with one company called **My Company** (short name `default`). Rename it on *Settings → Company & logo* (**Company name**). Create more on **Companies** (see [Companies](#companies)).
 
@@ -182,5 +185,41 @@ Every user has one account and a role in each company they can open. Super admin
 Read-only users can't save anything: every change is refused.
 
 A company admin can't change a super admin's role, and can't remove themselves. Removing someone from a company takes effect on their next click.
+
+### Staff sign-in
+
+Staff sign in at `/login` with their email and password. Borrower and investor portals have their own sign-in (see [Portals](portals.md#signing-in)).
+
+**Passwords** need at least 12 characters. Common passwords, and ones containing the person's email address, are refused. The first admin account, and any account still using the `ADMIN_PASSWORD` value or the default `change-me`, must choose a new password at the next sign-in.
+
+**Your account** (your email address at the bottom of the sidebar) is where each person:
+
+- changes their password (**Change password**), which signs them out on their other devices;
+- turns two-factor sign-in on or off, and gets **New recovery codes**;
+- sees **Where you're signed in** (device, IP address, when signed in, last active) and can **Sign out everywhere**.
+
+![Your account](screenshots/account.png)
+
+**Two-factor sign-in** adds a 6-digit code from an authenticator app (such as Google Authenticator, Microsoft Authenticator or 1Password) after the password. To set it up, choose **Set it up** under *Your account*, scan the QR code (or type the key), enter the code and choose **Turn on**. You then get 10 one-time recovery codes, shown only once. Each signs you in once if you lose your phone.
+
+- **Require two-factor for all staff** (super admins, on **Users & access**): anyone without it sets it up the next time they sign in, and nobody can turn it off.
+- **Reset two-factor** for someone who lost their phone and recovery codes: super admins on **Users & access**, or company admins on *Settings → People* for people who belong only to their company. They can then sign in with their password and set it up again.
+- **Ask for a new password at the next sign-in**: a super admin edits the user on **Users & access**.
+
+**Sessions** end after 60 minutes without activity and after 12 hours in any case (`SESSION_IDLE_MINUTES`, `SESSION_MAX_HOURS`). Signing out ends the session on the server.
+
+#### Confirm it's you
+
+These actions ask for your password (and two-factor code, if it's on) again if you haven't typed it in the last 10 minutes (`CONFIRM_MINUTES`):
+
+- changing the company's ACH settings or an investor's deposit account;
+- making or downloading a NACHA file;
+- downloading 1098 or 1099 files;
+- changing users;
+- restoring a backup.
+
+What you filled in is kept, and the action continues once you choose **Continue**.
+
+Sign-ins, failed sign-ins, password and two-factor changes and user changes are recorded in the [activity ledger](user-guide.md#activity-ledger) of every company the person belongs to.
 
 ![Users & access](screenshots/users.png)

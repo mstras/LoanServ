@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 — Unreleased
+## 1.8.0 — 2026-12-20
 
 Stronger staff sign-in. Portal sign-in for borrowers and investors is unchanged.
 
@@ -20,6 +20,10 @@ Stronger staff sign-in. Portal sign-in for borrowers and investors is unchanged.
 
 **Activity ledger**
 - Records staff sign-ins, failed sign-ins, password and two-factor changes, and user changes in every company the person belongs to.
+
+**Documentation**
+- New guides in [`docs/`](docs/README.md): installation, configuration (every setting, a first-run checklist, staff sign-in, roles), a user guide, a guide for borrowers and investors, migrating from TMO, and operations (nightly jobs, backups, keys, upgrades, troubleshooting). The README links to them.
+- The demo can import a small made-up TMO company (`seed_demo.py "Name" --with-tmo`), and the TMO importer now has tests.
 
 **Upgrade notes**
 - Staff are signed out once by this upgrade.

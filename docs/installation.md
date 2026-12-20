@@ -51,7 +51,7 @@ This is the recommended install. The published [`docker-compose.yml`](../docker-
    See [Configuration](configuration.md) for every setting.
 
    > [!WARNING]
-   > `ADMIN_EMAIL` and `ADMIN_PASSWORD` are only used the **first** time LoanServ starts, to create the first super admin. Changing them later has no effect: change the password on **Users & access** instead. Set `POSTGRES_PASSWORD` before the first start too. Postgres keeps the password it was created with.
+   > `ADMIN_EMAIL` and `ADMIN_PASSWORD` are only used the **first** time LoanServ starts, to create the first super admin. Changing them later has no effect: change the password under **Your account** instead. Set `POSTGRES_PASSWORD` before the first start too. Postgres keeps the password it was created with.
 
 3. Start it:
 
@@ -193,7 +193,7 @@ The app never stores pages or account data on the device. Without a connection i
    DATA_DIR=./data ENABLE_SCHEDULER=false uvicorn app.main:app --reload --port 8080
    ```
 
-   Without `DATABASE_URL` it uses SQLite in `./data`. Sign in with `admin@example.com` / `change-me` (the defaults) and change the password.
+   Without `DATABASE_URL` it uses SQLite in `./data`. Sign in with `admin@example.com` / `change-me` (the defaults); you're asked to choose a new password.
 
 ## Demo environment
 

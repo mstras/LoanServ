@@ -125,6 +125,7 @@ def main():
         shot(s, "settings-automation", "/settings?section=automation")
         shot(s, "companies", "/admin/companies")
         shot(s, "users", "/admin/users")
+        shot(s, "account", "/account")
         shot(s, "activity", "/activity", before=lambda pg: pg.locator(".lentry details summary").first.click())
         shot(s, "activity-entry", link(s, "/activity", ".lentry:has(details):has(a:has-text('Open loan')) a.lmore"))
         s.evaluate("localStorage.setItem('ls-theme', 'dark')")

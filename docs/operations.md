@@ -126,7 +126,7 @@ LoanServ encrypts stored bank account and tax ID numbers with a key:
 - If you set neither, `SECRET_KEY` is generated on first start and saved as `/data/.secret_key` in the data volume.
 
 > [!CAUTION]
-> **Without the key, stored bank account and tax ID numbers can't be decrypted.** Company backups don't contain it. Keep a copy of `SECRET_KEY` and `ENCRYPTION_KEY` (or of `/data/.secret_key`) somewhere safe, apart from your backups. A password manager or a sealed note in your disaster-recovery file works well.
+> **Without the key, stored bank account and tax ID numbers can't be decrypted**, and staff two-factor sign-in stops working. Company backups don't contain it. Keep a copy of `SECRET_KEY` and `ENCRYPTION_KEY` (or of `/data/.secret_key`) somewhere safe, apart from your backups. A password manager or a sealed note in your disaster-recovery file works well.
 
 To manage the keys yourself on an existing install, copy the generated value into `.env` before anything else changes:
 
@@ -149,7 +149,7 @@ Then set `SECRET_KEY=<that value>` in `.env`. Don't change `SECRET_KEY` on an in
 
 New database columns and tables are added automatically on start, for every company. There's no separate migration step.
 
-**Pinning a version.** `ghcr.io/mstras/loanserv:latest` follows the newest release. Images are also tagged with the full version (`1.7.10`) and the minor version (`1.7`). To pin, change the `image:` line in `docker-compose.yml`, for example `ghcr.io/mstras/loanserv:1.7`.
+**Pinning a version.** `ghcr.io/mstras/loanserv:latest` follows the newest release. Images are also tagged with the full version (`1.8.0`) and the minor version (`1.8`). To pin, change the `image:` line in `docker-compose.yml`, for example `ghcr.io/mstras/loanserv:1.8`.
 
 **Update notice.** The sidebar shows **Update available** above the version number when a newer release is published on GitHub. It checks every 6 hours. Turn it off with `LOANSERV_UPDATE_CHECK=false`.
 
@@ -188,8 +188,22 @@ Logos must be PNG, JPEG, WebP or a self-contained SVG, up to 2 MB. SVG logos tha
 ### I can't stay signed in, or I'm signed out right away
 
 - With `SECURE_COOKIES=true`, you must use `https://`. Over plain `http://` the sign-in cookie isn't kept.
-- Staff sessions last 12 hours. Changing your password signs out your other sessions.
+- Staff are signed out after 60 minutes without activity and after 12 hours in any case (`SESSION_IDLE_MINUTES`, `SESSION_MAX_HOURS`).
+- Changing your password, or someone choosing **Sign out everywhere**, signs you out on your other devices.
 - If `SECRET_KEY` changed (for example the data volume was recreated), everyone is signed out.
+
+### Locked out of a staff account
+
+- **Lost phone:** sign in with one of your recovery codes, or ask an admin to **Reset two-factor** (see [Staff sign-in](configuration.md#staff-sign-in)).
+- **Forgotten password:** a super admin can set a new one on **Users & access**.
+- **Nobody can sign in** (for example the only super admin lost their phone): reset from the server's command line. `reset-password` prints a temporary password, and the person chooses a new one when they sign in.
+
+  ```bash
+  docker compose exec loanserv python -m app.staff reset-2fa you@example.com
+  docker compose exec loanserv python -m app.staff reset-password you@example.com
+  ```
+
+Two-factor keys are encrypted with the same key as bank and tax ID numbers. If that key changes (see [Protect your keys](#protect-your-keys)), reset two-factor for your staff.
 
 ### "Too many failed sign-in attempts"
 

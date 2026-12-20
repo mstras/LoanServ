@@ -4,6 +4,18 @@
 
 Self-hosted loan servicing for private lenders: payments, monthly daily-balance billing, statements, draws, multi-investor funding, trust accounting, escrow, 1099s and NACHA ACH files, with a direct importer for The Mortgage Office (.TMO) databases. One Docker container (FastAPI). It stores data in SQLite, or in Postgres if you set `DATABASE_URL`.
 
+## Documentation
+
+| Guide | For |
+|---|---|
+| [Documentation home](docs/README.md) | Where to start, by role |
+| [Installation](docs/installation.md) | Docker Compose (PostgreSQL or SQLite), HTTPS behind a reverse proxy, installing the app, local development, demo |
+| [Configuration](docs/configuration.md) | Every environment variable, the first-run checklist, roles and permissions |
+| [User guide](docs/user-guide.md) | Day-to-day servicing: loans, payments, draws, investors, statements, payoffs, ACH, trust, reports, activity ledger |
+| [Borrower and investor portals](docs/portals.md) | A guide you can share with borrowers and investors |
+| [Migrating from The Mortgage Office](docs/tmo-migration.md) | Importing `.TMO` company files |
+| [Operations](docs/operations.md) | Nightly jobs, backups and restores, keys, upgrades, troubleshooting |
+
 ![Dashboard](docs/screenshots/dashboard.png)
 
 *Dashboard: portfolio totals, an aging bar you can filter by, what needs attention, and six months of collections.*

@@ -12,8 +12,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__, config
 from .db import NoCompany
-from .deps import Forbidden, LoginRequired, SwitchedCompany
-from .routers import (activity, admin, ach, backups, portal_find, pwa, search, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
+from .deps import ConfirmRequired, Forbidden, LoginRequired, SwitchedCompany
+from .routers import (account, activity, admin, ach, backups, portal_find, pwa, search, auth, borrowers, branding, dashboard, draws, investor_portal, investors, loans, notifications,
                       portal, reports, requests, settings, statements, trust)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -101,12 +101,12 @@ class SecurityMiddleware:
 app = FastAPI(title="LoanServ", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="loanserv",
-                   same_site="lax", https_only=config.SECURE_COOKIES, max_age=60 * 60 * 12)
+                   same_site="lax", https_only=config.SECURE_COOKIES, max_age=3600 * max(12, config.SESSION_MAX_HOURS))
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 app.include_router(portal_find.borrower_router)  # before the portals: /portal/find needs no company
 app.include_router(portal_find.investor_router)
-for r in (pwa, backups, search, activity, auth, branding, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
+for r in (pwa, backups, search, activity, auth, account, branding, admin, dashboard, loans, borrowers, ach, draws, investors, statements, trust, reports, settings, portal,
           investor_portal, notifications, requests):
     app.include_router(r.router)
 
@@ -118,6 +118,15 @@ async def _login(request: Request, exc: LoginRequired):
         comp = request.session.get("investor_company" if exc.portal == "investor" else "portal_company")
         return RedirectResponse(f"{prefix}/login" + (f"?c={comp}" if comp else ""), status_code=303)
     return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
+
+
+@app.exception_handler(ConfirmRequired)
+async def _confirm(request: Request, exc: ConfirmRequired):
+    from urllib.parse import quote
+    here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    if request.method in ("GET", "HEAD"):
+        return RedirectResponse(f"/confirm?next={quote(here, safe='')}", status_code=303)
+    return account.confirm_page(request, request.state.user, action=here, fields=exc.fields, error=exc.error)
 
 
 @app.exception_handler(NoCompany)

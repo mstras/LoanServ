@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 
 from .. import config
 from ..db import get_db
-from ..deps import admin_only, flash, redirect, render, send_back
+from ..deps import admin_only, confirmed_admin, flash, redirect, render, send_back
 from ..services import backup_crypto as bc
 from ..services import backups as bk
 from ..security import encrypt
@@ -179,7 +179,7 @@ def restore_page(request: Request, name: str, db=Depends(get_db), user=Depends(a
 
 
 @router.post("/{name}/restore")
-async def restore(request: Request, name: str, db=Depends(get_db), user=Depends(admin_only)):
+async def restore(request: Request, name: str, db=Depends(get_db), user=Depends(confirmed_admin)):
     comp = _comp(request)
     try:
         p = bk.safe_path(comp.slug, name)

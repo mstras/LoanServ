@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.8.0 — Unreleased
+
+Stronger staff sign-in. Portal sign-in for borrowers and investors is unchanged.
+
+**Signing in**
+- **Two-factor sign-in** for staff with any authenticator app: scan a QR code under *Your account* (your email address in the sidebar). Codes work once. You also get 10 one-time recovery codes.
+- **Require two-factor for all staff** on *Users & access*. Anyone without it sets it up the next time they sign in.
+- Admins can reset someone's two-factor sign-in. Company admins can do it for people who belong only to their company.
+- The first admin account, and any account still using the password from `ADMIN_PASSWORD` or the default `change-me`, must choose a new password at the next sign-in. Admins can ask for a new password from anyone.
+- New passwords need at least 12 characters. Common passwords and ones containing the person's email address are refused. Existing passwords keep working until they're changed.
+
+**Sessions**
+- Staff are signed out after 60 minutes without activity and after 12 hours in any case (`SESSION_IDLE_MINUTES`, `SESSION_MAX_HOURS`).
+- *Your account* lists where you're signed in, with **Sign out everywhere**. Signing out now ends the session on the server, not just in the browser.
+
+**Sensitive actions**
+- Company ACH settings, investors' deposit accounts, making or downloading a NACHA file, 1098/1099 files, user changes and restoring a backup ask for your password (and code) again if you haven't typed it in the last 10 minutes (`CONFIRM_MINUTES`). Your form is kept.
+
+**Activity ledger**
+- Records staff sign-ins, failed sign-ins, password and two-factor changes, and user changes in every company the person belongs to.
+
+**Upgrade notes**
+- Staff are signed out once by this upgrade.
+- If nobody can sign in, run `docker compose exec loanserv python -m app.staff reset-2fa EMAIL` or `reset-password EMAIL`.
+- Two-factor keys are encrypted with the same key as bank and tax numbers. If you change `SECRET_KEY` or `ENCRYPTION_KEY`, reset two-factor for your staff.
+
 ## 1.7.10 — 2026-12-14
 
 **Investors**

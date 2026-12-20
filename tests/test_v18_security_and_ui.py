@@ -205,7 +205,7 @@ def test_staff_session_invalidated_on_password_change(two_cos):
         assert worker.post("/login", data={"email": email, "password": "initial-pw1"}).status_code == 200
         assert worker.get("/").status_code == 200
         # Superadmin resets worker's password
-        staff.post("/admin/users", data={"id": str(uid), "email": email, "password": "rotated-pw2",
+        staff.post("/admin/users", data={"id": str(uid), "email": email, "password": "rotated-lantern-orchid",
                                          "active": "1", f"role_{cid_a}": "staff"})
         # Old worker session must be kicked back to /login
         r = worker.get("/", follow_redirects=False)

@@ -1,0 +1,9 @@
+{% extends "staff_auth/_page.html" %}{% block title %}Set up two-factor sign-in{% endblock %}{% block content %}<h1>Set up two-factor sign-in</h1>
+<p class="sub">{% if signing_in %}Your administrator requires it for all staff. {% endif %}You'll type a code from your phone after your password.</p>
+{% if error %}<div class="flash err" role="alert">{{ error }}</div>{% endif %}
+<ol style="padding-left:20px;margin:0 0 10px"><li>Open an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.</li><li>Add an account and scan this code.</li></ol>
+<div role="img" aria-label="QR code for your authenticator app" style="text-align:center;margin:10px 0">{{ qr|safe }}</div>
+<details class="small" style="margin-bottom:12px"><summary style="cursor:pointer">Can't scan it?</summary>Type this key into the app: <code style="word-break:break-word">{{ secret }}</code></details>
+<form method="post"><div class="field"><label>Code shown in the app</label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus style="font-size:22px;letter-spacing:4px;text-align:center"></div>
+<button class="btn" style="width:100%">Turn on</button></form>
+<p class="small"><a href="{{ '/logout' if signing_in else '/account' }}">Cancel</a></p>{% endblock %}

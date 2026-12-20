@@ -1,0 +1,7 @@
+{% extends "staff_auth/_page.html" %}{% block content %}<h1>Enter your code</h1>
+<p class="sub">Open your authenticator app and type the 6-digit code for this account.</p>
+{% if error %}<div class="flash err" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/login/verify"><div class="field"><label>Code</label><input name="code" autocomplete="one-time-code" maxlength="20" required autofocus style="font-size:22px;letter-spacing:4px;text-align:center"></div>
+<button class="btn" style="width:100%">Continue</button></form>
+<p class="small muted">No phone? Type one of your recovery codes instead. If you don't have those either, ask an administrator to reset your two-factor sign-in.</p>
+<p class="small"><a href="/logout">Start over</a></p>{% endblock %}

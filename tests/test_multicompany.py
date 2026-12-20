@@ -94,7 +94,7 @@ def test_company_admin_adds_member(env):
     c, tag, admin, (aid, aslug, bid, bslug) = env
     c.post("/switch-company", data={"slug": aslug})
     new = f"new-{tag}@example.com"
-    r = c.post("/settings/users", data={"email": new, "password": "pw3", "role": "staff"})
+    r = c.post("/settings/users", data={"email": new, "password": "violet-canoe-marble", "role": "staff"})
     assert "can now access" in r.text
     s = SystemSession()
     u = s.query(User).filter(User.email == new).one()

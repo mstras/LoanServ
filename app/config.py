@@ -60,6 +60,9 @@ SMTP_SSL = _bool("SMTP_SSL", False)
 ENABLE_SCHEDULER = _bool("ENABLE_SCHEDULER", True)
 DAILY_JOB_HOUR = int(os.getenv("DAILY_JOB_HOUR", "2"))
 SECURE_COOKIES = _bool("SECURE_COOKIES", False)
+SESSION_IDLE_MINUTES = max(1, int(os.getenv("SESSION_IDLE_MINUTES", "60")))  # staff: signed out after this long without activity
+SESSION_MAX_HOURS = max(1, int(os.getenv("SESSION_MAX_HOURS", "12")))  # staff: sign in again after this long, active or not
+CONFIRM_MINUTES = max(1, int(os.getenv("CONFIRM_MINUTES", "10")))  # how long "confirm it's you" lasts for sensitive actions
 
 STORAGE_DIR = DATA_DIR / "files"
 BACKUP_DIR = Path(os.getenv("LOANSERV_BACKUP_DIR") or (DATA_DIR / "backups"))  # one folder per company

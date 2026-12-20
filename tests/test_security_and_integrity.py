@@ -256,10 +256,10 @@ def test_cross_tenant_password_reset_and_portal_security():
     with TestClient(app) as ca_client:
         ca_client.post("/login", data={"email": f"admina-{tag}@example.com", "password": "adminpw"})
         ca_client.post("/settings/users", data={"email": f"victimb-{tag}@example.com",
-                                                "password": "hijacked-pw", "role": "staff"})
+                                                "password": "hijacked-lantern-orchid", "role": "staff"})
     # Victim B's password must NOT have changed
     with TestClient(app) as vb_client:
-        r_bad = vb_client.post("/login", data={"email": f"victimb-{tag}@example.com", "password": "hijacked-pw"})
+        r_bad = vb_client.post("/login", data={"email": f"victimb-{tag}@example.com", "password": "hijacked-lantern-orchid"})
         assert "Invalid email or password" in r_bad.text
         r_ok = vb_client.post("/login", data={"email": f"victimb-{tag}@example.com", "password": "secret-beta-pw"})
         assert "Invalid email or password" not in r_ok.text

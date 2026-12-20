@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 from ..db import get_db
-from ..deps import Forbidden, current_user, fdate, redirect, render
+from ..deps import Forbidden, confirm_identity, current_user, fdate, redirect, render
 from ..models import EmailLog, EscrowItem, Loan, Transaction
 from ..security import decrypt
 from ..services import documents, servicing
@@ -107,9 +107,11 @@ def payments(request: Request, start: str = "", end: str = "", fmt: str = "html"
 
 
 @router.get("/1098")
-def form_1098(request: Request, year: int, fmt: str = "html", db=Depends(get_db), user=Depends(current_user)):
+async def form_1098(request: Request, year: int, fmt: str = "html", db=Depends(get_db), user=Depends(current_user)):
     if fmt == "csv" and user.role == "readonly":
         raise Forbidden()
+    if fmt == "csv":
+        await confirm_identity(request, user)
     data = documents.interest_1098_rows(db, year)
     rows = []
     for r in data:
@@ -135,9 +137,11 @@ def form_1098(request: Request, year: int, fmt: str = "html", db=Depends(get_db)
 
 
 @router.get("/1099")
-def form_1099(request: Request, year: int, fmt: str = "html", db=Depends(get_db), user=Depends(current_user)):
+async def form_1099(request: Request, year: int, fmt: str = "html", db=Depends(get_db), user=Depends(current_user)):
     if fmt == "csv" and user.role == "readonly":
         raise Forbidden()
+    if fmt == "csv":
+        await confirm_identity(request, user)
     from ..services.tax import investor_1099_rows
     data = investor_1099_rows(db, year)
     rows = []

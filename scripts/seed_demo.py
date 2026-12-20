@@ -1,6 +1,8 @@
 """Seed a fictional demo portfolio (used for the README screenshots).
 
-    DATA_DIR=/tmp/demo python scripts/seed_demo.py ["Company name"]
+    DATA_DIR=/tmp/demo python scripts/seed_demo.py ["Company name"] [--with-tmo]
+
+--with-tmo also imports a small made-up TMO company into it (see demo_tmo.py), as archived loans.
 
 Every name, address and account number here is made up.
 """
@@ -28,7 +30,7 @@ def months_ago(n):
     return servicing.add_months(TODAY.replace(day=1), -n)
 
 
-def main(name="Harborline Capital LLC"):
+def main(name="Harborline Capital LLC", with_tmo=False):
     bootstrap()
     sdb = SystemSession()
     user = sdb.query(User).filter(User.email == "demo@example.com").first()
@@ -98,7 +100,8 @@ def main(name="Harborline Capital LLC"):
                           funding_date=funded, first_payment_date=servicing.add_months(funded, 1),
                           billing_method="adb" if adb else "scheduled", commitment=D(commit),
                           loan_type="Construction" if commit else ("Bridge" if adb else "Commercial"),
-                          collateral=f"{street}, Springfield NJ", grace_days=10, late_fee_value=D("0.05"))
+                          collateral=f"{street}, Springfield NJ", grace_days=10, late_fee_value=D("0.05"),
+                          escrow_payment=D("0") if adb else D("1050"))
         db.add(Property(loan_id=loan.id, street=street, city="Springfield", state="NJ", zip="07081",
                         county="Union", property_type="SFR" if n % 3 else "2-4 family", value=D(prin) * D("1.6")))
         exp = TODAY + timedelta(days=[12, 45, 200, -6, 90, 300, 20, 150, 260, 75][n - 1])
@@ -107,7 +110,7 @@ def main(name="Harborline Capital LLC"):
                                agent_name="Pat Agent", agent_email="agent@example.com"))
         if not adb:
             db.add(EscrowItem(loan_id=loan.id, kind="Property tax", payee="Springfield Tax Collector",
-                              amount=D("3150"), frequency="quarterly", next_due=TODAY + timedelta(days=21)))
+                              amount=D("3150"), frequency="quarterly", next_due=months_ago(-2) + timedelta(days=9)))
         share = (D(prin) / len(mix)).quantize(D("0.01"), rounding="ROUND_DOWN") if mix else 0
         for k, name in enumerate(mix):
             inv, irate = investors[name]
@@ -145,6 +148,12 @@ def main(name="Harborline Capital LLC"):
             if amt > 0:
                 servicing.post(db, loan, "seed", type="payment", amount=amt, effective_date=due + timedelta(days=2),
                                method="ach", reference=f"ACH {due:%m%y}")
+        if not adb:  # the quarterly tax bills already paid from escrow
+            for back in (7, 4, 1):
+                if back < ago:
+                    servicing.post(db, loan, "seed", type="escrow_disbursement", amount=D("3150"),
+                                   effective_date=months_ago(back) + timedelta(days=9), reference=f"Check {7700 + back}",
+                                   memo="Property tax — Springfield Tax Collector")
         servicing.assess_late_fees(db, loan, TODAY, "seed")
         if commit and loan.budget_lines:
             lines = loan.budget_lines
@@ -156,6 +165,11 @@ def main(name="Harborline Capital LLC"):
     _extras(db, {k: v[0] for k, v in investors.items()})
     db.commit()
     db.close()
+    if with_tmo:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from demo_tmo import import_demo
+        rid = import_demo(comp, user)
+        print(f"made-up TMO company imported (import run {rid})")
     print("demo data ready — sign in as demo@example.com / demo "
           "(borrower portal: ap@maple.example / demo, investor portal: coastal@example.com / demo)")
 
@@ -205,4 +219,5 @@ def _extras(db, inv):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:2])
+    args = [a for a in sys.argv[1:] if a != "--with-tmo"]
+    main(*args[:1], with_tmo="--with-tmo" in sys.argv[1:])

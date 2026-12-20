@@ -21,6 +21,8 @@ The import is an **archive**: every figure matches TMO to the penny because noth
 
 An archived loan shows **Archived from The Mortgage Office** at the top. Its history can't be changed, but you **can still add notes and documents**.
 
+![An archived TMO loan](screenshots/tmo-loan.png)
+
 > [!IMPORTANT]
 > Archived loans stay read-only: you can't post payments, change terms or add investors on them. Plan your cut-over: keep servicing live loans in TMO until you're ready, and use the archive for history, statements, 1099 figures and reports. For loans you'll service in LoanServ going forward, [board them](user-guide.md#boarding-a-loan) as existing loans transferring in, with their current balances.
 
@@ -80,6 +82,8 @@ With neither `--company` nor `--create`, the import goes into the only company i
 ## 3. Check the result
 
 When the import finishes, its page shows what was imported, with links to **View archived loans** and **Paid-off loans**. The log is also saved as `/data/files/<short-name>/imports/import_<number>.log`, and **Import history** on the import page lists every run.
+
+![A finished TMO import](screenshots/tmo-import-result.png)
 
 **Reconciliation check.** The importer adds up each loan's historical draws and principal payments and compares the total with TMO's principal balance. The log reports how many loans match, for example "principal from history matches TMO on 41 of 42 loans". If some don't, the warning says so. The balances shown are always TMO's own figures, so a mismatch usually means TMO's history for that loan is incomplete, not that the balance is wrong. Check those loans in TMO before relying on their history.
 

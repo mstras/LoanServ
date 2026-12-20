@@ -1,6 +1,6 @@
 """Capture the README screenshots from the demo data.
 
-    DATA_DIR=/tmp/demo python scripts/seed_demo.py && DATA_DIR=/tmp/demo python scripts/seed_demo.py "Seaside Bridge Lending"
+    DATA_DIR=/tmp/demo python scripts/seed_demo.py && DATA_DIR=/tmp/demo python scripts/seed_demo.py "Seaside Bridge Lending" --with-tmo
     DATA_DIR=/tmp/demo ENABLE_SCHEDULER=true LOANSERV_BACKUP_DIR=/backups uvicorn app.main:app --port 8811 &
     python scripts/screenshots.py [http://127.0.0.1:8811]
 
@@ -164,6 +164,17 @@ def main():
         shot(i, "investor-portal-bank", "/investor", before=lambda pg: (
             pg.locator("#bank + .card summary").click(),
             pg.locator("#bank").evaluate("e => e.scrollIntoView({block: 'start'})")))
+
+        print("TMO import (the second company)")
+        t = br.new_page(viewport={"width": W, "height": H})
+        sign_in(t, "/login", "demo@example.com", "demo")
+        t.goto(BASE + "/")
+        with t.expect_navigation():
+            t.select_option("form[action='/switch-company'] select", label="Seaside Bridge Lending")
+        shot(t, "tmo-import-result", link(t, "/settings/import", "a[href^='/settings/import/']"))
+        shot(t, "tmo-loan", link(t, "/loans?status=archived", "td a[href^='/loans/']"))
+        with t.expect_navigation():
+            t.select_option("form[action='/switch-company'] select", label="Harborline Capital LLC")  # back to the first
         br.close()
 
 

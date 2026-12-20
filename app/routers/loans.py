@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from ..db import get_db, money
-from ..deps import current_user, fdate, fdec, fint, flash, fpct, redirect, render, send_back
+from ..deps import confirm_identity, current_user, fdate, fdec, fint, flash, fpct, redirect, render, send_back
 from ..models import (PAYMENT_TYPES, AchAuthorization, BillingCycle, Borrower, Document, DrawRequest, EscrowItem, FundingEvent,
                       InsurancePolicy, Investor, Loan, LoanNote, Participation, Property, Statement, Transaction)
 from ..security import encrypt
@@ -875,7 +875,7 @@ def statement_email(request: Request, sid: int, db=Depends(get_db), user=Depends
 
 
 @router.get("/{loan_id}/interest-{year}.pdf")
-def interest_pdf(loan_id: int, year: int, db=Depends(get_db), user=Depends(current_user)):
+def interest_pdf(loan_id: int, year: int, db=Depends(get_db), user=Depends(confirm_identity)):
     loan = _loan(db, loan_id)
     return Response(documents.interest_statement_pdf(db, loan, year), media_type="application/pdf")
 

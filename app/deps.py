@@ -1,4 +1,3 @@
-import hashlib
 import json
 import re
 import secrets
@@ -11,6 +10,8 @@ from fastapi.responses import RedirectResponse
 
 from .db import SystemSession, current_company, get_db, resolve_company
 from .models import Borrower
+from .services import staff_auth
+from .services.staff_auth import pw_version  # noqa: F401 — also imported from here
 from .system_models import Company, User
 from .templating import templates
 
@@ -31,22 +32,15 @@ def user_companies(sdb, user: User) -> list[tuple[Company, str]]:
     return sorted([(m.company, m.role) for m in user.memberships if m.company.active], key=lambda x: x[0].name.lower())
 
 
-def pw_version(password_hash: str | None) -> str:
-    """Short fingerprint of a password hash so changing a password invalidates older sessions."""
-    return hashlib.sha256((password_hash or "").encode("utf-8")).hexdigest()[:16]
-
-
-def current_user(request: Request) -> User:
-    uid = request.session.get("uid")
+def signed_in(request: Request) -> User:
+    """The staff user behind this request, whatever their role. Most pages use current_user instead."""
     sdb = SystemSession()
     try:
-        user = sdb.get(User, uid) if uid else None
-        if not user or not user.active:
+        user, ses = staff_auth.find_session(request, sdb)
+        if not user:
+            staff_auth.forget(request)
             raise LoginRequired()
-        pwv = request.session.get("pwv")
-        if not pwv or pwv != pw_version(user.password_hash):
-            request.session.clear()
-            raise LoginRequired()
+        request.state.staff_session = ses
         comp = getattr(request.state, "company", None)
         if comp is None:
             resolve_company(request)
@@ -64,8 +58,48 @@ def current_user(request: Request) -> User:
         request.state.role = role
     finally:
         sdb.close()
-    if request.method == "POST" and role == "readonly":
+    return user
+
+
+def current_user(request: Request, user: User = Depends(signed_in)) -> User:
+    if request.method not in ("GET", "HEAD", "OPTIONS") and user.role == "readonly":
         raise Forbidden()
+    return user
+
+
+class ConfirmRequired(Exception):
+    """A sensitive action needs the password (and two-factor code) typed again first."""
+    def __init__(self, fields: list[tuple[str, str]] | None = None, error: str = ""):
+        self.fields, self.error = fields or [], error
+
+
+async def confirm_identity(request: Request, user: User = Depends(current_user)) -> User:
+    """For sensitive actions: continue if the password was typed in the last few minutes, otherwise ask for it.
+
+    A form that needs confirming comes back with its values kept and a password box (see confirm.html); sending that
+    again reaches the same route, and the password is checked here. Use as a dependency, or await it inside a route."""
+    ses = request.state.staff_session
+    if request.method in ("GET", "HEAD"):
+        if not staff_auth.recently_confirmed(ses):
+            raise ConfirmRequired()
+        return user
+    f = await request.form()
+    if staff_auth.recently_confirmed(ses):
+        return user
+    fields = [(k, v) for k, v in f.multi_items() if isinstance(v, str) and not k.startswith("_confirm_")]
+    if "_confirm_password" not in f:
+        raise ConfirmRequired(fields)
+    sdb = SystemSession()
+    try:
+        u, s = staff_auth.find_session(request, sdb)
+        if not u:
+            raise LoginRequired()
+        error = staff_auth.confirm(request, sdb, u, s, f.get("_confirm_password") or "", f.get("_confirm_code") or "")
+    finally:
+        sdb.close()
+    if error:
+        raise ConfirmRequired(fields, error)
+    request.state.staff_session = s
     return user
 
 
@@ -82,6 +116,14 @@ def admin_only(user: User = Depends(current_user)) -> User:
 def superadmin_only(user: User = Depends(current_user)) -> User:
     if not user.is_superadmin:
         raise Forbidden()
+    return user
+
+
+def confirmed_admin(user: User = Depends(admin_only), _=Depends(confirm_identity)) -> User:
+    return user
+
+
+def confirmed_superadmin(user: User = Depends(superadmin_only), _=Depends(confirm_identity)) -> User:
     return user
 
 

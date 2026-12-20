@@ -1,0 +1,5 @@
+{% extends "staff_auth/_page.html" %}{% block title %}Recovery codes{% endblock %}{% block content %}<h1>Save your recovery codes</h1>
+<p class="sub">If you lose your phone, each of these signs you in once. This is the only time they're shown. Keep them in a password manager or print them.</p>
+<pre id="codes" style="font-size:16px;line-height:1.7;text-align:center;user-select:all">{{ codes|join('\n') }}</pre>
+<form method="{{ 'get' if to == '/account' else 'post' }}" action="{{ to }}"><label style="font-weight:400;color:var(--ink)"><input type="checkbox" required> I've saved these codes</label>
+<button class="btn" style="width:100%;margin-top:10px">Continue</button></form>{% endblock %}

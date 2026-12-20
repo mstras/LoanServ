@@ -1,7 +1,7 @@
 """Shared (cross-company) tables: users, companies and which users can open which company."""
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import SystemBase
@@ -37,6 +37,11 @@ class User(SystemBase):
     last_company: Mapped[str] = mapped_column(String(50), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    totp_secret_enc: Mapped[str] = mapped_column(String(300), default="")
+    totp_pending_enc: Mapped[str] = mapped_column(String(300), default="")  # shown while setting up, not active yet
+    totp_last_step: Mapped[int] = mapped_column(Integer, default=0)  # the last code used: codes work once
     memberships: Mapped[list["Membership"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -49,3 +54,33 @@ class Membership(SystemBase):
     role: Mapped[str] = mapped_column(String(20), default="staff")  # admin | staff | readonly
     user: Mapped[User] = relationship(back_populates="memberships")
     company: Mapped[Company] = relationship(back_populates="memberships")
+
+
+class RecoveryCode(SystemBase):
+    """One-time codes for signing in without the authenticator app. Only hashes are kept."""
+    __tablename__ = "recovery_codes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    salt: Mapped[str] = mapped_column(String(32))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class StaffSession(SystemBase):
+    """A signed-in browser. Deleting the row signs it out."""
+    __tablename__ = "staff_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, default=now)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # password (+ code) last typed
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    device: Mapped[str] = mapped_column(String(300), default="")
+
+
+class SystemSetting(SystemBase):
+    """Settings for the whole server, not one company."""
+    __tablename__ = "system_settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(String(2000), default="")

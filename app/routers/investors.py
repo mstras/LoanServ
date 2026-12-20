@@ -6,7 +6,7 @@ from fastapi.responses import Response
 
 from .. import config
 from ..db import get_db
-from ..deps import group_problems, current_user, fdate, flash, redirect, render, safe_redirect_url, send_back
+from ..deps import confirm_identity, group_problems, current_user, fdate, flash, redirect, render, safe_redirect_url, send_back
 from ..models import Distribution, Investor
 from ..security import encrypt
 from ..services import ach, bank
@@ -166,6 +166,12 @@ def investor_detail(request: Request, iid: int, db=Depends(get_db), user=Depends
                   next_date=sched.next_payable(freq, date.today()))
 
 
+def _bank_changes(i: Investor, f) -> bool:
+    routing = (f.get("routing") or "").strip()
+    return bool((f.get("account") or "").strip() or (routing and routing != i.routing)
+                or (i.account_enc and (f.get("account_type") or "checking") != i.account_type))
+
+
 @router.post("/save")
 async def save_investor(request: Request, db=Depends(get_db), user=Depends(current_user)):
     f = await request.form()
@@ -173,6 +179,8 @@ async def save_investor(request: Request, db=Depends(get_db), user=Depends(curre
     i = db.get(Investor, iid) if iid else Investor()
     if not i:
         raise HTTPException(404)
+    if _bank_changes(i, f):  # where this investor's money is sent
+        await confirm_identity(request, user)
     from ..services.parties import apply_form
     problems = apply_form(i, f)
     if problems:
@@ -219,6 +227,7 @@ async def bank_pending(request: Request, iid: int, db=Depends(get_db), user=Depe
         raise HTTPException(404)
     f = await request.form()
     if f.get("action") == "approve":
+        await confirm_identity(request, user)
         bank.approve_pending(db, i, user.email)
         flash(request, f"New deposit account ••••{i.account_last4} approved.")
     else:
@@ -315,7 +324,7 @@ async def investor_portal_access(request: Request, iid: int, db=Depends(get_db),
 
 
 @router.get("/{iid}/1099-{year}.pdf")
-def investor_1099_pdf(iid: int, year: int, db=Depends(get_db), user=Depends(current_user)):
+def investor_1099_pdf(iid: int, year: int, db=Depends(get_db), user=Depends(confirm_identity)):
     from ..services.tax import investor_1099_rows
     from ..templating import render_pdf
     i = db.get(Investor, iid)
@@ -323,5 +332,7 @@ def investor_1099_pdf(iid: int, year: int, db=Depends(get_db), user=Depends(curr
         raise HTTPException(404)
     row = next((r for r in investor_1099_rows(db, year) if r["investor"].id == iid), None)
     amount = row["interest"] if row else ZERO
+    audit(db, user.email, "report.1099_pdf", "investor", i.id, f"{i.name}, {year}")
+    db.commit()
     pdf = render_pdf("pdf/1099int.html", s=get_settings(db), inv=i, year=year, amount=amount)
     return Response(pdf, media_type="application/pdf")

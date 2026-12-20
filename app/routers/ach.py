@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from ..db import get_db, money
-from ..deps import Forbidden, current_user, fdate, fdec, flash, redirect, render
+from ..deps import Forbidden, confirm_identity, current_user, fdate, fdec, flash, redirect, render
 from ..models import AchBatch, AchEntry
 from ..services import ach
 from ..services.common import audit
@@ -30,7 +30,7 @@ def ach_home(request: Request, eff: str = "", all: int = 0, db=Depends(get_db), 
 
 
 @router.post("/debit")
-async def make_debit(request: Request, db=Depends(get_db), user=Depends(current_user)):
+async def make_debit(request: Request, db=Depends(get_db), user=Depends(confirm_identity)):
     f = await request.form()
     eff = fdate(f.get("eff"))
     sel = []
@@ -59,9 +59,10 @@ def batch_detail(request: Request, bid: int, db=Depends(get_db), user=Depends(cu
 
 
 @router.get("/batches/{bid}/download")
-def batch_download(bid: int, db=Depends(get_db), user=Depends(current_user)):
+async def batch_download(request: Request, bid: int, db=Depends(get_db), user=Depends(current_user)):
     if user.role == "readonly":
         raise Forbidden()
+    await confirm_identity(request, user)
     b = db.get(AchBatch, bid)
     if not b:
         raise HTTPException(404)
@@ -160,7 +161,7 @@ def cancel_capital(request: Request, eid: int, db=Depends(get_db), user=Depends(
 
 
 @router.post("/credit")
-async def make_credit(request: Request, db=Depends(get_db), user=Depends(current_user)):
+async def make_credit(request: Request, db=Depends(get_db), user=Depends(confirm_identity)):
     f = await request.form()
     ids = [int(k[4:]) for k in f.keys() if k.startswith("inv_")]
     caps = [int(k[4:]) for k in f.keys() if k.startswith("cap_")]

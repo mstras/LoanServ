@@ -1,0 +1,10 @@
+{% extends "staff_auth/_page.html" %}{% block title %}Confirm it's you{% endblock %}{% block content %}<h1>Confirm it's you</h1>
+<p class="sub">This step needs your password{{ ' and a two-factor code' if twofa }} again. You won't be asked again for {{ minutes }} minute{{ '' if minutes == 1 else 's' }}.</p>
+{% if error %}<div class="flash err" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="{{ action }}">{% for k, v in fields %}<textarea name="{{ k }}" hidden>
+{{ v }}</textarea>{% endfor %}{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+<input type="email" value="{{ user.email if user }}" autocomplete="username" hidden>
+<div class="field"><label>Password</label><input name="_confirm_password" type="password" required autofocus autocomplete="current-password"></div>
+{% if twofa %}<div class="field"><label>Code from your authenticator app</label><input name="_confirm_code" autocomplete="one-time-code" maxlength="20" required></div>{% endif %}
+<button class="btn" style="width:100%">Continue</button></form>
+<p class="small"><a href="/">Cancel</a></p>{% endblock %}

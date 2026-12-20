@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Your account{% endblock %}{% block content %}
+<h1>Your account</h1><div class="sub">{{ u.name or u.email }}{% if u.name %} · {{ u.email }}{% endif %}</div>
+<div class="grid g2"><div class="card"><h2 class="h3" style="margin-top:0">Two-factor sign-in {% if u.totp_enabled %}<span class="badge ok">On</span>{% else %}<span class="badge warn">Off</span>{% endif %}</h2>
+{% if u.totp_enabled %}<p>You type a code from your authenticator app after your password. {{ recovery }} recovery code{{ '' if recovery == 1 else 's' }} left.</p>
+<div class="actions"><form method="post" action="/account/recovery-codes" class="inline" data-confirm="Make 10 new recovery codes? Your old ones stop working." data-confirm-ok="Make new codes"><button class="btn secondary">New recovery codes</button></form>
+{% if not required %}<form method="post" action="/account/two-factor/off" class="inline" data-confirm="Turn off two-factor sign-in? Your password alone will open your account." data-confirm-ok="Turn off" data-danger><button class="btn danger">Turn off</button></form>{% endif %}</div>
+{% if required %}<p class="small muted">Required for all staff, so it can't be turned off.</p>{% endif %}
+{% else %}<p>Add a code from your phone to your password, so a stolen password isn't enough to sign in.</p><a class="btn" href="/account/two-factor">Set it up</a>{% endif %}</div>
+<div class="card"><h2 class="h3" style="margin-top:0">Password</h2>
+<form method="post" action="/account/password"><input type="email" value="{{ u.email }}" autocomplete="username" hidden><div class="field"><label>New password</label><input name="password" type="password" required minlength="12" autocomplete="new-password"><div class="small muted">At least 12 characters. A few unrelated words work well.</div></div>
+<div class="field"><label>Type it again</label><input name="confirm" type="password" required minlength="12" autocomplete="new-password"></div><button class="btn">Change password</button></form></div></div>
+<div class="card"><h2 class="h3" style="margin-top:0">Where you're signed in</h2>
+<div class="tablewrap"><table><tr><th>Device</th><th>IP address</th><th>Signed in</th><th>Last active</th></tr>{% for r in sessions %}<tr><td>{{ r.device }}{% if r.current %} <span class="badge blue">This device</span>{% endif %}</td><td>{{ r.ip }}</td><td>{{ r.since|d('%m/%d/%Y %H:%M') }}</td><td>{{ r.seen|d('%m/%d/%Y %H:%M') }}</td></tr>{% endfor %}</table></div>
+<form method="post" action="/account/sign-out-everywhere" style="margin-top:12px" data-confirm="Sign out on every device, including this one?" data-confirm-ok="Sign out everywhere"><button class="btn secondary">Sign out everywhere</button></form></div>
+{% endblock %}

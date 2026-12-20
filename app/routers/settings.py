@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import config
 from ..db import get_db
-from ..deps import admin_only, flash, redirect, render
+from ..deps import admin_only, confirm_identity, confirmed_admin, flash, redirect, render
 from ..system_models import ROLES, Membership, User
 from ..db import SystemSession
 from ..security import encrypt, hash_password
+from ..services import passwords, staff_auth
 from ..services import nacha
 from ..services.common import DEFAULTS, audit, get_settings, set_setting, smtp_configured
 from ..services.jobs import run_daily
@@ -35,7 +36,8 @@ def settings_page(request: Request, section: str = "company", db=Depends(get_db)
         comp = request.state.company
         members = [(m.user, m.role) for m in sdb.query(Membership).filter(Membership.company_id == comp.id)]
         members.sort(key=lambda x: x[0].email)
-        members = [({"id": u.id, "email": u.email, "name": u.name, "active": u.active, "super": u.is_superadmin}, r)
+        members = [({"id": u.id, "email": u.email, "name": u.name, "active": u.active, "super": u.is_superadmin,
+                    "twofa": u.totp_enabled}, r)
                    for u, r in members]
     finally:
         sdb.close()
@@ -58,6 +60,8 @@ _PROTECTED_SETTINGS = {"nacha_offset_account_enc", "backup_password_enc", "inves
 async def save_settings(request: Request, db=Depends(get_db), user=Depends(admin_only)):
     f = await request.form()
     section = f.get("section")
+    if section == "nacha" or any(k.startswith("nacha_") for k in f):  # which bank account files are drawn on
+        await confirm_identity(request, user)
     sec_keys = {k.strip() for k in (f.get("section_keys") or "").split(",") if k.strip()}
     for key in DEFAULTS:
         if key in _PROTECTED_SETTINGS:
@@ -130,7 +134,7 @@ async def save_logo(request: Request, db=Depends(get_db), user=Depends(admin_onl
 
 
 @router.post("/users")
-async def save_member(request: Request, db=Depends(get_db), user=Depends(admin_only)):
+async def save_member(request: Request, db=Depends(get_db), user=Depends(confirmed_admin)):
     """Company admins add people to (or change their role in) the current company."""
     f = await request.form()
     email = (f.get("email") or "").strip().lower()
@@ -146,7 +150,12 @@ async def save_member(request: Request, db=Depends(get_db), user=Depends(admin_o
             if not f.get("password"):
                 flash(request, "New users need a password.", "err")
                 return _back("users")
-            u = User(email=email, name=f.get("name") or "", password_hash=hash_password(f["password"]))
+            bad = passwords.problem(f["password"], email)
+            if bad:
+                flash(request, bad, "err")
+                return _back("users")
+            u = User(email=email, name=f.get("name") or "", password_hash=hash_password(f["password"]),
+                     must_change_password=f.get("must_change_password") == "1")
             sdb.add(u)
             sdb.flush()
         else:
@@ -154,10 +163,15 @@ async def save_member(request: Request, db=Depends(get_db), user=Depends(admin_o
                 flash(request, "Only a superadmin can modify a superadmin account.", "err")
                 return _back("users")
             if f.get("password") and not u.is_superadmin and len(u.memberships) == 1 and u.memberships[0].company_id == comp.id:
-                u.password_hash = hash_password(f["password"])  # only for users who belong solely to this company
+                # only for users who belong solely to this company
+                bad = staff_auth.password_problem(u, f["password"])
+                if bad:
+                    flash(request, bad, "err")
+                    return _back("users")
+                staff_auth.set_password(sdb, u, f["password"],
+                                        must_change=u.id != user.id and f.get("must_change_password") == "1")
                 if u.id == user.id:
-                    from ..deps import pw_version
-                    request.session["pwv"] = pw_version(u.password_hash)
+                    staff_auth.open_session(request, sdb, u)
         if u.id == user.id or u.is_superadmin:
             role = "admin"
         m = sdb.query(Membership).filter_by(user_id=u.id, company_id=comp.id).first()
@@ -175,7 +189,7 @@ async def save_member(request: Request, db=Depends(get_db), user=Depends(admin_o
 
 
 @router.post("/users/{uid}/remove")
-def remove_member(request: Request, uid: int, user=Depends(admin_only)):
+def remove_member(request: Request, uid: int, db=Depends(get_db), user=Depends(confirmed_admin)):
     comp = request.state.company
     if uid == user.id:
         flash(request, "You can't remove yourself.", "err")
@@ -184,11 +198,38 @@ def remove_member(request: Request, uid: int, user=Depends(admin_only)):
     try:
         m = sdb.query(Membership).filter_by(user_id=uid, company_id=comp.id).first()
         if m:
+            email = m.user.email
             sdb.delete(m)
             sdb.commit()
+            audit(db, user.email, "settings.user_remove", "user", uid, email)
+            db.commit()
     finally:
         sdb.close()
     flash(request, "Access removed.")
+    return _back("users")
+
+
+@router.post("/users/{uid}/reset-2fa")
+def reset_member_twofa(request: Request, uid: int, db=Depends(get_db), user=Depends(confirmed_admin)):
+    """Same reach as password changes here: only for people who belong solely to this company."""
+    comp = request.state.company
+    sdb = SystemSession()
+    try:
+        u = sdb.get(User, uid)
+        if not u or not any(m.company_id == comp.id for m in u.memberships):
+            raise HTTPException(404)
+        if u.id == user.id:
+            flash(request, "Use Your account to change your own two-factor sign-in.", "err")
+            return _back("users")
+        if not user.is_superadmin and (u.is_superadmin or len(u.memberships) != 1):
+            flash(request, f"{u.email} also works in other companies, so a super admin has to reset it.", "err")
+            return _back("users")
+        staff_auth.reset_twofa(sdb, u)
+        sdb.commit()
+        staff_auth.record(request, u.email, "staff.2fa_reset", f"for {u.email}", user=u, by=user.email)
+        flash(request, f"Two-factor sign-in reset for {u.email}. They're signed out and can sign in with their password.")
+    finally:
+        sdb.close()
     return _back("users")
 
 

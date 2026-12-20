@@ -57,6 +57,7 @@ All data in the screenshots is fictional. To recreate the demo: `DATA_DIR=/tmp/d
 | **Bank accounts** | Borrowers add and remove bank accounts and sign up for autopay in the portal. Investors change their deposit account (password required); by default the change is held until staff approve it, and every change is emailed to the account holder and the company. |
 | **Borrowers & investors** | Each is an individual (first / middle / last / suffix) or a business, trust or IRA (legal name, entity type, state of formation, and a contact person with title). Mobile and main phone, US state dropdowns, email and ZIP checks. Older records and TMO imports are split into these fields automatically; a "Names to review" filter lists any that need a look. |
 | **Portal sign-in** | Invites by email (or in bulk from the Borrowers / Investors lists, or from a loan's page); invite links expire in 7 days. "Forgot password" emails a 1-hour reset link. One email can reach several records — an owner with several LLCs picks which to view and can switch. Repeated failed sign-ins lock out for 15 minutes (staff sign-in too). Optional two-step sign-in with emailed codes and "remember this device for 30 days" (on by default for investors). Staff never see or set portal passwords; removing access signs the person out immediately. |
+| **Staff sign-in** | Passwords of at least 12 characters, with common ones refused. Two-factor sign-in with any authenticator app, with 10 one-time recovery codes; a super admin can require it for all staff on *Users & access*. Sessions end after an hour without activity or 12 hours in any case (both adjustable), and *Your account* shows where you're signed in and signs you out everywhere. Bank and ACH settings, NACHA files, 1098/1099 exports, user changes and restoring a backup ask for the password (and code) again if it wasn't typed in the last 10 minutes. Sign-ins, failed sign-ins and these actions are in the activity ledger. |
 | **Branding** | Upload a logo per company (plus an optional version for the dark sidebar). It's shown in the sidebar, the portals, sign-in pages and on statements, letters and tax forms. |
 | **Users** | Admin / staff / read-only roles. Every change is written to the audit log. |
 | **Backups** | Back up a company from *Settings → Backups* — data and files in one .zip — or on a schedule (daily, weekly or monthly, keeping the last N). Download backups, upload them, and restore either over the company (its current data is saved first) or as a new company, e.g. to move to another server. Optional password protection (AES-256) for every new backup. Backups work across SQLite and Postgres. |
@@ -118,11 +119,18 @@ curl -fsSLO https://raw.githubusercontent.com/mstras/LoanServ/main/docker-compos
 docker compose up -d
 ```
 
-That's all: Docker creates the `loanserv-data` and `loanserv-db` volumes, and LoanServ creates its folders and a random secret key on first start. Open `http://<server>:8080` and sign in with **admin@example.com / change-me**, then change the password on *Users & access*.
+That's all: Docker creates the `loanserv-data` and `loanserv-db` volumes, and LoanServ creates its folders and a random secret key on first start. Open `http://<server>:8080` and sign in with **admin@example.com / change-me**, where you'll choose a new password. Then turn on two-factor sign-in under *Your account* (your email address at the bottom of the sidebar).
 
 Optional configuration — copy [`.env.example`](.env.example) to `.env` next to `docker-compose.yml` to set the admin login used on first start, the port (`LOANSERV_PORT`), the time zone (`TZ`, default `America/New_York` — business dates and the nightly jobs follow it; each company can also choose how times are shown in Settings), `BASE_URL` for portal links, SMTP for email, `SECURE_COOKIES=true` when serving over HTTPS behind a reverse proxy, and `LOANSERV_UPDATE_CHECK=false` to stop the sidebar from checking GitHub for new releases. Then fill in **Settings → Company** and **Settings → NACHA** from your bank's ACH origination setup sheet.
 
 Prefer SQLite? Remove the `db` service, the `DATABASE_URL` line and `depends_on` from the compose file; data then lives entirely in the `loanserv-data` volume.
+
+**Locked out?** An administrator can set a new password or reset two-factor sign-in on *Users & access*. If nobody can sign in, do it on the server:
+
+```bash
+docker compose exec loanserv python -m app.staff reset-2fa you@example.com
+docker compose exec loanserv python -m app.staff reset-password you@example.com
+```
 
 **Install as an app:** LoanServ is a progressive web app. In Chrome or Edge use *Install* in the address bar; on iPhone or iPad use *Share → Add to Home Screen*; on Android use *Add to Home screen*. Staff get the LoanServ app; borrowers and investors who install from their portal get an app that opens their company's portal. Installing needs HTTPS (or `localhost`). Pages and account data are never stored on the device: without a connection the app shows an "offline" page.
 

@@ -79,6 +79,11 @@ def main():
         shot(s, "billing", "/loans/1?tab=billing")
         shot(s, "draws", "/loans/1?tab=draws")
         shot(s, "investors", "/loans/1?tab=investors")
+        shot(s, "loan-ach", "/loans/1?tab=ach")
+        shot(s, "loan-escrow", "/loans/9?tab=escrow")
+        shot(s, "loan-statements", "/loans/1?tab=statements")
+        shot(s, "payoff-quote", "/loans/1/payoff")
+        shot(s, "search", "/search?q=maple")
         s.goto(BASE + "/loans/1?tab=documents")  # a few loan documents to show
         pdf = b"%PDF-1.4\n%%EOF"
         for names, share in [([("Promissory Note - signed.pdf", 900), ("ALTA settlement statement.pdf", 1200),
@@ -115,10 +120,13 @@ def main():
         s.click("form[action='/settings/backups/create'] button")
         s.wait_for_selector("text=finished", timeout=60000)
         shot(s, "backups", "/settings/backups")
+        shot(s, "restore", link(s, "/settings/backups", "a[href$='/restore']"))
         shot(s, "settings", "/settings")
+        shot(s, "settings-automation", "/settings?section=automation")
         shot(s, "companies", "/admin/companies")
         shot(s, "users", "/admin/users")
         shot(s, "activity", "/activity", before=lambda pg: pg.locator(".lentry details summary").first.click())
+        shot(s, "activity-entry", link(s, "/activity", ".lentry:has(details):has(a:has-text('Open loan')) a.lmore"))
         s.evaluate("localStorage.setItem('ls-theme', 'dark')")
         shot(s, "dark-mode", "/")
         s.evaluate("localStorage.setItem('ls-theme', 'light')")
@@ -141,6 +149,10 @@ def main():
             pg.locator("summary:has-text('Request a payoff statement')").first.click()
             if pg.locator("summary:has-text('Request a payoff statement')").count() else None,
             pg.locator("#requests").evaluate("e => e.scrollIntoView({block: 'start'})")))
+        shot(b, "portal-bank", "/portal", before=lambda pg: (
+            pg.locator("summary:has-text('Add a bank account')").click()
+            if pg.locator("details:has(> summary:has-text('Add a bank account'))").get_attribute("open") is None else None,
+            pg.locator("#bank").evaluate("e => e.scrollIntoView({block: 'start'})")))
 
         print("investor portal")
         i = br.new_page(viewport={"width": W, "height": 1100})
@@ -149,6 +161,9 @@ def main():
         shot(i, "investor-portal-funds", "/investor", before=lambda pg: (
             pg.locator("summary:has-text('Request a return of funds')").click(),
             pg.locator("#requests").evaluate("e => e.scrollIntoView({block: 'start'})")))
+        shot(i, "investor-portal-bank", "/investor", before=lambda pg: (
+            pg.locator("#bank + .card summary").click(),
+            pg.locator("#bank").evaluate("e => e.scrollIntoView({block: 'start'})")))
         br.close()
 
 

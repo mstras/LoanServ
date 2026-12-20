@@ -118,6 +118,8 @@ Do these in order after the first sign-in. Unless noted, each is on the **Settin
    | **Default investor lock-up (months)** | 0 (any time) |
    | **Investors changing their deposit account in the portal** | Allowed, held until staff approve |
 
+   ![Automation & portals settings](screenshots/settings-automation.png)
+
    Two-step sign-in needs email (SMTP); until it's set up, portals sign in with a password only.
 
 9. **Investors and late charges.** On *Settings → Investors*, optionally pass a share of late charges collected through to investors (**New share (%)**, **For payments dated on or after**). Earlier distributions are never rewritten.

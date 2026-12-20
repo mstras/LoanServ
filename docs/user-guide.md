@@ -46,6 +46,8 @@ The sidebar groups everything by job:
 
 ![Quick search](screenshots/quick-search.png)
 
+![Search page](screenshots/search.png)
+
 **Lists** (Loans, Borrowers, Investors) sort by any column header and show 25, 50, 100 or 200 per page. On a phone each row becomes a card.
 
 **Theme.** Choose **Light**, **Dark** or **Auto** (match your device) at the bottom of the sidebar. The choice is remembered per browser.
@@ -216,6 +218,8 @@ The **Construction draws** page in the sidebar shows draws awaiting a decision, 
 
 **Money → Escrow** lists tax and insurance items with payee, policy or parcel number, frequency, next due date and amount. Add one with **Add escrow item**, and pay one with **Pay**. The escrow balance can go negative (an advance). The tab compares the monthly amount needed (no cushion) with what's collected.
 
+![Escrow tab](screenshots/loan-escrow.png)
+
 **Collateral → Property & insurance**:
 
 - **Add property** for each property (address, county, APN, type, occupancy, value and appraisal date). A loan can have several.
@@ -284,6 +288,8 @@ The **Distributions** page shows what's **Due now** and what's **Collected, not 
 
 On the loan's **Activity → Statements** tab, choose a **Statement date** and **Generate** (tick the box to email it). **Preview statement** in the loan's header shows one without saving.
 
+![Statements tab](screenshots/loan-statements.png)
+
 ### The whole portfolio
 
 1. Open **Borrower statements**.
@@ -304,6 +310,8 @@ Statements show the amount due, a past-due breakdown, a delinquency notice, year
 
 To post the payoff when it arrives, post a payment with **This is a payoff** ticked.
 
+![Payoff quote](screenshots/payoff-quote.png)
+
 ![Payoff letter](screenshots/payoff-letter.png)
 
 ## ACH and NACHA files
@@ -323,6 +331,8 @@ flowchart LR
 ### Set up a borrower's ACH
 
 On the loan's **Money → ACH** tab, under **Add recurring ACH authorization**, enter the **Name on account**, **Routing #**, **Account #**, **Type**, **Draft day of month**, **Amount** (**Regular amount due** or **Fixed amount**), **SEC code** (**PPD (consumer, signed)** or **CCD (business account)**) and **Authorized via**. Keep the signed authorization on file. Account numbers are encrypted.
+
+![ACH tab](screenshots/loan-ach.png)
 
 Borrowers can also add accounts, sign up for autopay and schedule one-time payments in the portal (WEB entries).
 
@@ -445,6 +455,9 @@ Most reports can be downloaded as CSV. Read-only users can't download the 1098 a
 - **Filter** by person, user **Type**, **Record type**, **Loan**, date range or text. Select a record's name to see its whole history.
 - **History** buttons on each loan, borrower and investor open that record's history.
 - **Details** on an entry shows everything, including its fingerprint.
+
+  ![Activity entry details](screenshots/activity-entry.png)
+
 - **Export CSV** downloads the filtered entries.
 - Passwords, sign-in links and bank and tax ID numbers are never written to the ledger, only the fact that they changed.
 

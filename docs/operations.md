@@ -77,6 +77,8 @@ LOANSERV_BACKUP_DIR=/backups
    - **Create and restore** (super admins): creates a separate company from the backup and leaves the current one untouched.
 3. Enter the **Backup password** if it's protected. A wrong password stops the restore before anything changes.
 
+![Restore a backup](screenshots/restore.png)
+
 ### Move a company to another server
 
 1. On the old server, **Back up now** and **Download** the backup.

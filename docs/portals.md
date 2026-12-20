@@ -69,6 +69,8 @@ Under **Bank accounts & automatic payments**:
 3. To pay automatically, tick **Pay automatically each month** and choose the **Draft day of the month**. Your regular amount due is drafted each month. This replaces any automatic payment already set up on that loan.
 4. Tick the authorization and choose **Save bank account**.
 
+![Bank accounts and automatic payments](screenshots/portal-bank.png)
+
 Remove an account from the list at any time to stop using it, including for automatic payments. One-time payments already scheduled from that account are still drafted, so call your lender to cancel those. To stop an automatic draft, remove the account or call your lender at least 3 business days before the draft date.
 
 ### Request a payoff statement
@@ -126,6 +128,8 @@ To change it (if your lender allows it):
 1. Expand **Add deposit account** or **Change deposit account**, and enter the **Routing number**, **Account number** (twice) and **Account type**.
 2. Enter **Your portal password** to confirm it's you, and tick the authorization.
 3. Choose **Submit for approval** (or **Save account**, if your lender applies changes right away).
+
+![Deposit account](screenshots/investor-portal-bank.png)
 
 Usually your lender confirms the change with you before using the new account, and payments keep going to the old one until then. You can **Cancel request** while it's pending. You'll get an email for every change. If you ever get a confirmation you didn't expect, call your lender right away.
 

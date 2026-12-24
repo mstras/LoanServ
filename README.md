@@ -167,3 +167,7 @@ pip install -r requirements.txt pytest httpx
 pytest -q
 DATA_DIR=./data ENABLE_SCHEDULER=false uvicorn app.main:app --reload --port 8080
 ```
+
+## License
+
+Copyright © 2026 Michael Strasser. All rights reserved. The source code is published for viewing only: it may not be used, copied, modified, hosted or redistributed without written permission. See [LICENSE](LICENSE).
